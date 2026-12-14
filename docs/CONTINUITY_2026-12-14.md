@@ -3,6 +3,14 @@
 Fecha de corte: 2026-12-14. Documento de traspaso entre chats y Codex.
 **No es una release ni acredita resultados adicionales.** Los PASS físicos y de laboratorio aquí recogidos proceden de informes de Codex comunicados por el operador; consultar los logs y artefactos locales antes de reproducirlos. Las recetas upstream citadas fueron inspeccionadas durante la investigación. La rama remota master conserva el addon histórico; el desarrollo activo y sus evidencias están en el laboratorio local. No sustituir ese trabajo por esta rama documental.
 
+## Actualización R12 — Super Mario Galaxy PortMaster PASS físico NG
+
+Informe del operador/Codex del 14-12-2026: primer port 3D de Wii validado físicamente en NG, con juego efectivo confirmado por operador y mando Bluetooth recuperado. AArch64, Mali-G31, OpenGL ES 3.2, salida HDMI 1080p50 (no confundir con resolución interna). 2372 archivos preparados coinciden con manifiesto. Originales Galaxy y Luigi conservados.
+
+Segunda sesión: 8049 cuadros en 233 s, 34,51 FPS medios, 1% low 16,40 FPS, P95 35,48 ms, P99 41,48 ms, máximos RSS 314 MiB / PSS 227 MiB, SoC 58,7 °C. Muestra mixta menús y partida, no benchmark de gameplay aislado. ALSA abrió HDMI y registró tres recuperaciones por underrun. No afirmar audio perfecto ni velocidad original del juego. Revisar metodología del 1% low y de timestamps antes de comparar.
+
+Recuperación Kodi y Cloud PASS; SSH, Tvheadend y montajes rclone operativos; sin reinicio. Luigi permanece BLOCKED #5532; no es requisito para continuar PortMaster. Siguiente propuesta: conservar y reproducir configuración exacta funcional, documentar integración PortMaster/mandos, medir gameplay separado de menús con condiciones reproducibles y ajustar una variable por vez (resolución interna si configurable, frecuencia HDMI compatible, caché de shaders y audio), sin overclock ni cambios globales. Confirmar velocidad de simulación y objetivo FPS del port. No declarar 60 FPS, 1080p interno ni compatibilidad NE sin pruebas. Consolidación del addon y demás pruebas pendientes después de asegurar reproducibilidad.
+
 ## Actualización R12 — Paddle PASS físico, Luigi #5532 BLOCKED
 
 Según informe del operador/Codex: red pública IPv4 funcionó con LAN bloqueada; Luigi llegó al logo y terminó con identificador #5532 y código de salida 1. Recuperación automática de Kodi, Cloud, SSH y política de red acreditada en esa ventana, sin reinicio ni pérdida de Tvheadend, BlueZ o ambos montajes rclone.
