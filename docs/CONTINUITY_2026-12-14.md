@@ -3,6 +3,16 @@
 Fecha de corte: 2026-12-14. Documento de traspaso entre chats y Codex.
 **No es una release ni acredita resultados adicionales.** Los PASS físicos y de laboratorio aquí recogidos proceden de informes de Codex comunicados por el operador; consultar los logs y artefactos locales antes de reproducirlos. Las recetas upstream citadas fueron inspeccionadas durante la investigación. La rama remota master conserva el addon histórico; el desarrollo activo y sus evidencias están en el laboratorio local. No sustituir ese trabajo por esta rama documental.
 
+## Última actualización — instalación Luigi's Mansion PASS; arranque pendiente de Orbit
+
+Informe del operador/Codex: Luigi's Mansion instalado mediante el Hub original en NG. PACK y DISK originales conservan sus hashes. La instalación oficial está acreditada; no inferir que se haya aclarado el significado de binary_md5 ni que el juego sea ejecutable todavía.
+
+- El Hub mostró antes una advertencia que exige desactivar SSH para jugar. Respetar esta condición; no ocultar SSH ni alterar comprobaciones. Recuperación autónoma validada: Hub cerrado tras 6 min 35 s; Kodi, SSH y Cloud restaurados automáticamente, Tvheadend, BlueZ y dos montajes rclone conservaron sus procesos, sin reinicio.
+- Arranque BLOCKED: pantalla solicita conexión para actualizar «orbit». El registro confirma fallos DNS del catálogo, pero no identifica el componente ni acredita que sea guardado en nube. No atribuirle una función sin documentación.
+- 194 muestras del Hub; ningún FPS, frame pacing ni audio del juego acreditados.
+- Siguiente paso: identificar texto exacto del aviso y documentación oficial de Orbit; si exige red, solicitar autorización explícita para la conexión temporal mínima necesaria a destinos oficiales verificados, preservando aislamiento, TLS, integridad, originales y recuperación. Usar exclusivamente actualización oficial. Probar juego instalado después, sin nuevas descargas de PACK/DISK salvo necesidad acreditada. No declarar quiesce Cloud de producción PASS: recuperar detalle de la pausa usada en laboratorio.
+- No se ha encontrado explicación pública de Orbit en la guía oficial consultada. Mantener el bloqueo si el proveedor no ofrece un procedimiento autorizado o no se pueden verificar los destinos/requisitos.
+
 ## Actualización posterior — R12: Mali AArch64 PASS físico y Hub visible
 
 Esta actualización prevalece sobre los estados pendientes del snapshot histórico inferior. Informe comunicado por el operador; consultar registros locales para evidencia original.
