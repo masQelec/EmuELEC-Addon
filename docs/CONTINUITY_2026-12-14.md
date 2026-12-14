@@ -3,6 +3,22 @@
 Fecha de corte: 2026-12-14. Documento de traspaso entre chats y Codex.
 **No es una release ni acredita resultados adicionales.** Los PASS físicos y de laboratorio aquí recogidos proceden de informes de Codex comunicados por el operador; consultar los logs y artefactos locales antes de reproducirlos. Las recetas upstream citadas fueron inspeccionadas durante la investigación. La rama remota master conserva el addon histórico; el desarrollo activo y sus evidencias están en el laboratorio local. No sustituir ese trabajo por esta rama documental.
 
+## Actualización R12 — optimización Galaxy NG: cinco variantes, decisión pendiente
+
+Informe del operador/Codex 14-12-2026: PASS físico parcial. Cinco sesiones con escenas sin clasificar; no permiten seleccionar frecuencia HDMI definitiva ni atribuir causalidad a pequeñas diferencias entre sesiones.
+
+| Variante | FPS medios | 1% low FPS | P99 ms | Underruns ALSA |
+| --- | ---: | ---: | ---: | ---: |
+| 50 Hz referencia | 34,79 | 16,62 | 34,14 | 0 |
+| 60 Hz | 46,82 | 13,93 | 37,24 | 0 |
+| Caché fría | 33,93 | 12,21 | 42,20 | 2 |
+| VSync off | 33,82 | 12,09 | 42,03 | 1 |
+| Búfer 1024 frames | 36,09 | 16,84 | 34,18 | 0 |
+
+Configuración provisional 1080p50, caché caliente persistente, VSync on, búfer SDL 512 frames. Caché fría añadió 10 s de preparación de shaders; búfer 1024 duplicó capacidad ALSA aproximadamente 32 a 64 ms, sin mejora de underruns respecto a referencia. Framebuffer interno fijo 640x456 según informe; no contador GPU fiable en firmware. No confundir presentación HDMI, cuadros únicos y velocidad de simulación. A 60 Hz media +34,6%, 1% low -16,2% frente a referencia; comparaciones descriptivas de muestras mixtas, no benchmark causal. Próximo: misma escena de gameplay, mismo guardado, ruta y duración, caché caliente, 512 frames y VSync on; alternar 50/60 Hz con al menos tres repeticiones por variante, separar carga/menús, medir distribución de frame times, velocidad del juego, audio y temperatura; verificar metodología 1% low y origen de timestamps. Mantener perfil configurable si no hay ganador claro, sin cambios globales. 
+
+Recuperación PASS: Kodi 1080p50, Cloud reanudado, SSH/Tvheadend/BlueZ/dos rclone activos, boot ID estable, hashes Galaxy/Luigi coinciden, 16 regresiones locales PASS. No declarar NE, Luigi #5532 ni release 0.0.7 validados. Conservar configuración reproducible y consolidar integración tras prueba comparativa.
+
 ## Actualización R12 — Super Mario Galaxy PortMaster PASS físico NG
 
 Informe del operador/Codex del 14-12-2026: primer port 3D de Wii validado físicamente en NG, con juego efectivo confirmado por operador y mando Bluetooth recuperado. AArch64, Mali-G31, OpenGL ES 3.2, salida HDMI 1080p50 (no confundir con resolución interna). 2372 archivos preparados coinciden con manifiesto. Originales Galaxy y Luigi conservados.
