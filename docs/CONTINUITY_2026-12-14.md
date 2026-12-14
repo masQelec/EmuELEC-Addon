@@ -3,6 +3,16 @@
 Fecha de corte: 2026-12-14. Documento de traspaso entre chats y Codex.
 **No es una release ni acredita resultados adicionales.** Los PASS físicos y de laboratorio aquí recogidos proceden de informes de Codex comunicados por el operador; consultar los logs y artefactos locales antes de reproducirlos. Las recetas upstream citadas fueron inspeccionadas durante la investigación. La rama remota master conserva el addon histórico; el desarrollo activo y sus evidencias están en el laboratorio local. No sustituir ese trabajo por esta rama documental.
 
+## Actualización posterior — R12: Mali AArch64 PASS físico y Hub visible
+
+Esta actualización prevalece sobre los estados pendientes del snapshot histórico inferior. Informe comunicado por el operador; consultar registros locales para evidencia original.
+
+- Sonda gráfica: ARM Mali-G31, OpenGL ES 3.2, 50,49 FPS, P99 20,355 ms en 250 cuadros. PASS físico de aceleración nativa AArch64 sobre NG ARM32; no equivale a benchmark de Luigi's Mansion.
+- OldBits Hub: PASS de visualización confirmado por operador; mando detectado, Mali y framebuffers abiertos. Terminó por sí solo con exit 0; causa no demostrada. Registro con fallos DNS bajo aislamiento. No asumir que DNS causó el cierre.
+- Kodi y Cloud restaurados; SSH mantuvo acceso de recuperación, boot ID estable, Tvheadend, BlueZ y dos montajes rclone conservaron sus procesos. El informe no especifica cómo se resolvió la pausa Cloud en esta ventana; recuperar mecanismo exacto y verificarlo antes de reutilizarlo. No declarar quiesce de producción PASS.
+- Luigi's Mansion: aún sin instalar/ejecutar, sin FPS. Copias verificadas PACK/DISK en carpeta privada indicada por Hub; originales intactos. Pendiente instalación manual oficial en interfaz, manteniendo acceso SSH y controles originales.
+- Próximo objetivo: reproducir la ventana segura ya utilizada, abrir Hub original, registrar duración y causa de salida si se repite, probar instalación manual con archivos locales, medir juego real si es aceptado. No repetir sonda ya acreditada salvo cambios relevantes. Mantener aislamiento; si proveedor exige conexión, documentar necesidad y valorar política mínima específica autorizada, sin alterar verificaciones. Restaurar Kodi/Cloud y comprobar servicios. R09 5/8 y 0.0.7 siguen pendientes, NE no validado físicamente.
+
 ## 1. Objetivo y restricciones permanentes
 
 Recuperar el addon EmuELEC para KodiELEC 21 Omega, con ejecución nativa NG ARM32 y NE AArch64. RetroArch y Libretro como motor inicial; EmulationStation como frontend; emuladores independientes y ports nativos como motores adicionales. Detener Kodi para liberar recursos y recuperarlo sin reiniciar el equipo. Mantener el acceso a la biblioteca, mandos, partidas y ajustes. Evitar tocar el firmware, sustituir bibliotecas globales, alterar frecuencias, detener servicios ajenos o ejecutar software de terceros con privilegios. No Docker/QEMU como motor en el equipo. No permitir actualizaciones del firmware desde EmulationStation. No publicar paquetes ni modificar otros proyectos sin autorización. Respetar licencias, autorizaciones e integridad de software de terceros.
