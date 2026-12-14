@@ -3,6 +3,15 @@
 Fecha de corte: 2026-12-14. Documento de traspaso entre chats y Codex.
 **No es una release ni acredita resultados adicionales.** Los PASS físicos y de laboratorio aquí recogidos proceden de informes de Codex comunicados por el operador; consultar los logs y artefactos locales antes de reproducirlos. Las recetas upstream citadas fueron inspeccionadas durante la investigación. La rama remota master conserva el addon histórico; el desarrollo activo y sus evidencias están en el laboratorio local. No sustituir ese trabajo por esta rama documental.
 
+## Actualización R12 — Paddle PASS físico, Luigi #5532 BLOCKED
+
+Según informe del operador/Codex: red pública IPv4 funcionó con LAN bloqueada; Luigi llegó al logo y terminó con identificador #5532 y código de salida 1. Recuperación automática de Kodi, Cloud, SSH y política de red acreditada en esa ventana, sin reinicio ni pérdida de Tvheadend, BlueZ o ambos montajes rclone.
+
+- Auditoría posterior: Hub localiza instalación mediante LBHUB_GAMES, directorio de trabajo correcto y archivos visibles. Lanzador original detecta noexec y usa su alternativa temporal /dev/shm. No hay evidencia de que renombrar las carpetas resuelva #5532 ni de que esta versión del juego admita esa ubicación. No atribuir el error a una protección concreta ni a noexec sin confirmación.
+- Informe de ayuda oficial: EmuELEC usa roms/ports para Hub y roms/ports_scripts para entradas de menú. Consulta al proveedor preparada pero no enviada: canal del Hub adjunta automáticamente datos del dispositivo y registros. Requiere revisión y consentimiento antes de transmitirlos.
+- Paddle propio: PASS físico Mali-G31, 50,048 FPS en 1500 cuadros, P95 20,413 ms, P99 20,690 ms, HDMI 1080p50. Kodi y Cloud restaurados, SSH activo, sin reinicio. No extrapolar a Luigi ni declarar rendimiento del juego acreditado.
+- Siguiente: consulta oficial sobre #5532 y plataforma/ubicación de ejecución soportada, sin alterar comprobaciones. En paralelo continuar mediciones con ports abiertos de mayor carga 3D y pruebas pendientes del addon; evitar repetir auditoría de rutas sin evidencia nueva.
+
 ## Última actualización — instalación Luigi's Mansion PASS; arranque pendiente de Orbit
 
 Informe del operador/Codex: Luigi's Mansion instalado mediante el Hub original en NG. PACK y DISK originales conservan sus hashes. La instalación oficial está acreditada; no inferir que se haya aclarado el significado de binary_md5 ni que el juego sea ejecutable todavía.
