@@ -3,6 +3,16 @@
 Fecha de corte: 2026-12-14. Documento de traspaso entre chats y Codex.
 **No es una release ni acredita resultados adicionales.** Los PASS físicos y de laboratorio aquí recogidos proceden de informes de Codex comunicados por el operador; consultar los logs y artefactos locales antes de reproducirlos. Las recetas upstream citadas fueron inspeccionadas durante la investigación. La rama remota master conserva el addon histórico; el desarrollo activo y sus evidencias están en el laboratorio local. No sustituir ese trabajo por esta rama documental.
 
+## Actualización R12 — comparativa cancelada por Cloud DRAINING; PortMaster 19 pruebas PASS
+
+Informe del operador/Codex: Kodi permanece activo a 1080p50. Cancelada la espera mientras Cloud estaba en DRAINING, liberada la pausa y desarmados temporizadores. Ninguna de las seis rondas comparativas llegó a iniciarse (0/6). No atribuir el DRAINING a una tarea concreta sin examinar evidencia local. No inferir que el mecanismo de pausa sea fiable para producción a partir de recuperaciones anteriores.
+
+Rondas preparadas: 45 s de gameplay por ronda, copias idénticas de guardado y caché, frecuencias alternadas 50/60 Hz. Se conservan cinco pruebas físicas anteriores y perfil provisional 1080p50, caché caliente, VSync on, SDL 512. Pendiente medir el mismo recorrido y avance real del juego, además de cuadros presentados.
+
+Integración PortMaster: 19 pruebas de laboratorio PASS según informe, no equivale a relevo físico ES -> port -> ES -> Kodi. Pendientes: dicho relevo, ensayos R09 restantes, consolidación 0.0.7 y NE físico. Luigi intacto y bloqueado #5532.
+
+Prioridad propuesta: diagnosticar causa del DRAINING mediante registros y estado de trabajadores, distinguir tareas críticas de aplazables, verificar cancelación y reanudación; diseñar espera acotada y diagnóstico por tarea, sin forzar cierre, matar rclone ni relajar guardas. Si requiere cambio de Cloud, preparar diff aislado, regresiones y rollback, sin publicación ni despliegue no autorizado. Reutilizar pausa validada para ensayar ES -> Galaxy -> ES -> Kodi antes de repetir benchmark; conservar benchmark preparado y perfil provisional. Separar compatibilidad de port de disponibilidad de Cloud. No declarar ninguna ronda nueva ni release PASS.
+
 ## Actualización R12 — optimización Galaxy NG: cinco variantes, decisión pendiente
 
 Informe del operador/Codex 14-12-2026: PASS físico parcial. Cinco sesiones con escenas sin clasificar; no permiten seleccionar frecuencia HDMI definitiva ni atribuir causalidad a pequeñas diferencias entre sesiones.
