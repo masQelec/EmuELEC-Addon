@@ -1,18 +1,24 @@
 # EmuELEC masQelec
 
 Aplicar la política del laboratorio en /home/ubuntu/GitHub/emuelec-lab/AGENTS.md.
-Usar búsquedas y diffs dirigidos y herramientas deterministas. Evitar
-duplicar documentación, contratos y diagnósticos. Mantener un estado
-compacto y registrar evidencia reproducible con SHA, entorno, hashes,
-ubicación original y condición de invalidación.
-Elegir, cuando esté disponible, razonamiento bajo para cambios mecánicos,
-medio para código ordinario y alto para concurrencia, seguridad, ABI
-y recuperación. Reusar evidencias y compilar solo los objetivos que
-haya afectado el diff. Diagnosticar un fallo antes de repetir y continuar
-las tareas independientes dentro del alcance autorizado.
 Preservar Cloud, KodiELEC, artefactos, datos personales y WIP. Los
 despliegues, cambios de firmware y pruebas físicas requieren
 autorización expresa.
+
+## Eficiencia y continuidad
+
+- Usar un único agente por defecto. Cuando el entorno permita elegir,
+  usar un modelo económico y razonamiento bajo o medio para tareas
+  ordinarias. Reservar el razonamiento alto para problemas complejos.
+- Consultar únicamente los archivos relevantes. Reutilizar la
+  documentación y evidencias acreditadas. Evitar auditorías generales
+  y diagnósticos duplicados.
+- Agrupar cambios relacionados antes de validar. Repetir pruebas PASS
+  solo ante una regresión justificada. Compilar solo componentes afectados.
+- Mantener un único estado compacto en `docs/STATUS.md` del addon.
+  Limitar los informes finales a resultados, HEAD, bloqueos y siguiente paso.
+- Publicar hitos acreditados en sus ramas de desarrollo sin acumular
+  commits locales. Continuar las tareas independientes autorizadas.
 
 ## Publicación en ramas de desarrollo
 

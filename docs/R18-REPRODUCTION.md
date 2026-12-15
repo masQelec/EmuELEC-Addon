@@ -66,3 +66,29 @@ directorio dispone de `SHA256SUMS`. El procedimiento físico controlado,
 la recuperación independiente y el rollback están en
 `docs/R17-JOINT-PILOT.md` del laboratorio. El ejercicio físico requiere
 autorización y exclusividad Cloud. [Resultados resumidos](STATUS.md).
+
+## Candidato de salida
+
+Usar el worktree de EmulationStation fijado a
+`3097bf6bcc08e25a24cc1f9067d9e04df801d96f`. La receta relinka R15
+con los objetos nuevos de GuiMenu y Platform sobre las dependencias
+acreditadas. Usar un directorio de salida nuevo.
+
+```sh
+python3 -B lab/build-es-r18-exit.py ng /ruta/nueva/relink
+python3 -B lab/stage-r18-exit.py ng /ruta/al/arbol/FIX5 /ruta/nueva/relink/ng/emulationstation --out /ruta/nueva/candidato
+PYTHONPATH=lab/tests python3 -B -m unittest -v test_r18_es_exit
+```
+
+Para NE, usar `ne` en la arquitectura y ruta del binario.
+SHA-256 de `SHA256SUMS`:
+
+| Candidato | Manifiesto |
+| --- | --- |
+| NG | `cd2aff6ccec752769a0514f35e6c5ebcb48c20270213c0fb16934edea53a92ca` |
+| NE | `7ddac61f29d0cf844941cf28865d811142c04cfe58c1e08758d33780aa6471c4` |
+
+En NG, volver del juego al catálogo y confirmar «Volver a Kodi» en
+EmulationStation. Acreditar salida normal, recuperación del supervisor,
+HDMI y sesión reconciliada antes de iniciar los escenarios R09.
+Mantener FIX5 como respaldo y la precondición de exclusividad Cloud.

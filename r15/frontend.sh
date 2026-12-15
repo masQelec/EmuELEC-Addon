@@ -107,7 +107,13 @@ while :; do
         run_es --home "$state" --no-splash --no-startup-game &
     fi
     frontend=$!
-    wait "$frontend"
+    if wait "$frontend"; then
+        :
+    else
+        status=$?
+        printf 'A6 ES_FAILED pid=%s status=%s\n' "$frontend" "$status" >&2
+        exit "$status"
+    fi
     printf 'A6 ES_EXIT %s pid=%s\n' "$(cut -d' ' -f1 /proc/uptime)" "$frontend"
     if [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
         exit 0

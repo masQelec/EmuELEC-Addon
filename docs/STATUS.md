@@ -60,3 +60,17 @@ grabaciones, servicios y montajes. [Arquitectura y mediciones](NATIVE-GAMING.md)
   en ES, 46756 KiB con FCEUmm y 62740 KiB con PCSX. Observaciones de
   una ventana física. Evidencias externas en
   `audit/r18-fix5/physical/RESULTS.md` del laboratorio.
+
+### Salida nativa posterior al piloto
+
+- ES `3097bf6bcc08e25a24cc1f9067d9e04df801d96f` corrige un fallo
+  reproducible al abrir una tubería y ofrece «Volver a Kodi» con
+  confirmación en el modo KodiELEC. El lanzador registra y conserva el
+  código de fallo. La traza física carece de pila para confirmar el
+  origen exacto del estado 11.
+- Tres pruebas dirigidas PASS. NG y NE relinkados con solo dos unidades
+  de ES recompiladas. Manifiestos congelados sobre FIX5.
+  [Receta y referencias](R18-REPRODUCTION.md#candidato-de-salida).
+- La prueba física de salida, USB y reapertura de partidas requiere una
+  nueva autorización. R09 sigue en 5/8. R19 partirá del punto de entrada
+  y Settings existentes cuando cierre el bloque A.
