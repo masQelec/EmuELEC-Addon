@@ -88,3 +88,22 @@ primer intento de RELEASE se rechazó porque Cloud exige que el
 cgroup del supervisor esté vacío. R09 sigue en 5/8. R19 empieza en
 laboratorio con este requisito de cierre y el acceso desde Juegos.
 Detalle en `audit/r18-exit/physical/RESULTS.md`.
+
+## R19 · Juegos y Ajustes
+
+PASS LAB del punto de entrada Juegos. El mando dispone de opciones
+LOCAL/USB y Ajustes. Se usan las carpetas y UUID configurados tras
+confirmación. El supervisor entrega las preferencias al dispatcher
+como credencial de solo lectura y aplica los gates del runtime.
+
+El recuperador independiente completa RELEASE después de que el
+supervisor salga de su cgroup. Seis pruebas dirigidas y una regresión
+del trayecto LOCAL/USB PASS. Candidatos preparados sobre R18 sin
+recompilar binarios con [la receta de R19](../lab/stage-r19.py).
+
+- NG: `bf1d2fc78619cde3f86ebc674676403d0b6ffacb11cc0a0fc6b078cd540dedae`.
+- NE: `5e0944178864350a1f5ce05b00ba65c51f98a564a78151fb66d6a63898b6001b`.
+
+Pendientes la navegación y el lanzamiento desde Kodi con el mando,
+la verificación física del nuevo cierre Gaming v1 y los tres casos
+R09 con sus autorizaciones. Evidencias en `audit/r19/RESULTS.md`.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Independent supervisor. Tests use an injected platform and never call systemd."""
 import argparse
+import base64
 import contextlib
 import fcntl
 import json
@@ -140,13 +141,13 @@ class Supervisor:
         self.journal.write("CLOUD_RETIRED", cloud_session=None)
 
 
-    def run(self):
+    def run(self, *, defer_release=False):
         with self.journal.lock():
             if self.journal.state["restore_pending"] or self.journal.state.get("cloud_session"):
                 raise RuntimeError("Una sesión previa requiere recuperación")
             failed = False
             try:
-                self.journal.write("IDLE", attempts=0, frontend_pending=False, error=None)
+                self.journal.write("IDLE", attempts=0, frontend_pending=False, error=None, cloud_exit_failed=None)
                 self.journal.write("PREFLIGHT")
                 self.platform.preflight()
                 self.admit()
@@ -161,24 +162,29 @@ class Supervisor:
             except Exception as error:
                 failed = True
                 self.journal.write("FAILED", error=str(error))
-            return self.restore(failed)
+            return self.restore(failed, defer_release=defer_release)
 
     def recover(self):
         with self.journal.lock():
             if not self.journal.state["restore_pending"]:
                 if self.journal.state.get("cloud_session"):
-                    return self.restore(True)
+                    return self.restore(self.journal.state.get("cloud_exit_failed", True) is not False)
                 return self.journal.state["phase"] != "FAILED"
             previous_boot = self.journal.state.get("boot_id")
             if previous_boot != self.journal.boot_id:
                 self.journal.write("RESTORING", previous_boot_id=previous_boot)
             for _ in range(MAX_RESTORE_ATTEMPTS):
-                self.restore(True)
+                self.restore(self.journal.state.get("cloud_exit_failed", True) is not False)
                 if not self.journal.state["restore_pending"]:
                     return True
             return False
 
-    def restore(self, failed):
+    def restore(self, failed, *, defer_release=False):
+        if defer_release and self.journal.state.get("cloud_session"):
+            # Cloud requires the supervisor unit to be out of its cgroup.
+            # ExecStopPost schedules the independent recovery after this exit.
+            self.journal.write("CLOUD_FINALIZING", cloud_exit_failed=failed)
+            return not failed
         if not self.journal.state["restore_pending"]:
             try:
                 self.retire_cloud()
@@ -215,6 +221,7 @@ class Systemd:
                  *, diagnostic=False):
         self.root = root
         self.manual_clearance = manual_clearance
+        self.source_preferences = None
         self.pvr_pids = {}
         self.admitted_source = None
         self.diagnostic = diagnostic
@@ -476,16 +483,20 @@ class Systemd:
         command = [SYSTEMD_RUN, f"--unit={FRONTEND}", *self.runtime_options(), *profile_b, *scope,
                    f"--property=BindsTo={SUPERVISOR}", f"--property=After={SUPERVISOR}"]
         launch = [str(self.root / "runtime/seccomp-launch"), *frontend]
-        if self.admitted_source != "USB":
-            self.call(*command, *launch)
-            return
-        from r13.storage import USB_PROTECTION, observed_mounts, usb_protection_snapshot
+        from r13.storage import SOURCE_PREFERENCES, USB_PROTECTION, observed_mounts, usb_protection_snapshot
 
-        snapshot = usb_protection_snapshot(observed_mounts())
-        with tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH) as credential:
-            json.dump(snapshot, credential)
-            credential.flush()
-            self.call(*command, f"--property=LoadCredential={USB_PROTECTION.name}:{credential.name}", *launch)
+        credentials = {}
+        if self.admitted_source == "USB":
+            credentials[USB_PROTECTION.name] = usb_protection_snapshot(observed_mounts())
+        if self.source_preferences is not None:
+            credentials[SOURCE_PREFERENCES.name] = self.source_preferences
+        with contextlib.ExitStack() as temporary:
+            for name, value in credentials.items():
+                file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
+                json.dump(value, file)
+                file.flush()
+                command.append(f"--property=LoadCredential={name}:{file.name}")
+            self.call(*command, *launch)
 
     def wait_frontend(self):
         while True:
@@ -568,6 +579,7 @@ def main():
     parser.add_argument("--gaming-cloud-addon", type=Path)
     parser.add_argument("--gaming-source", choices=("LOCAL", "USB"), default="LOCAL")
     parser.add_argument("--diagnostic", action="store_true")
+    parser.add_argument("--source-preferences")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     if args.action == "inspect":
@@ -581,6 +593,18 @@ def main():
         parser.error("Se requiere conformidad explícita de Tvheadend y Cloud")
     if args.action in {"launch", "run"} and bool(args.gaming_cloud_addon) == args.diagnostic:
         parser.error("Selecciona admisión Gaming v1 o diagnóstico explícito")
+    preferences = None
+    if args.source_preferences is not None:
+        from r13.storage import validate_source_preferences
+
+        if (args.action not in {"launch", "run"} or not args.gaming_cloud_addon
+                or len(args.source_preferences.encode()) > 8192):
+            parser.error("Las preferencias requieren una sesión Gaming v1 LOCAL/USB")
+        try:
+            preferences = validate_source_preferences(json.loads(
+                base64.b64decode(args.source_preferences, altchars=b"-_", validate=True)))
+        except (ValueError, RecursionError):
+            parser.error("Preferencias de almacenamiento inválidas")
     if os.geteuid() != 0:
         parser.error("La activación del servicio requiere el gestor del sistema")
     verify_trusted_install(root)
@@ -602,15 +626,26 @@ def main():
     elif args.diagnostic:
         gaming_options = ("--diagnostic",)
     if args.action == "launch":
-        subprocess.run(launch_command(sys.executable, Path(__file__).resolve(), gaming_options),
-                       check=True, timeout=12)
+        command = launch_command(sys.executable, Path(__file__).resolve(), gaming_options)
+        if preferences is not None:
+            command.extend(("--source-preferences", args.source_preferences))
+        subprocess.run(command, check=True, timeout=12)
         return 0
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     platform = Systemd(root, manual_clearance=args.confirm_pvr_cloud_idle, diagnostic=args.diagnostic)
+    platform.source_preferences = preferences
     journal = Journal(JOURNAL_PATH, LOCK_PATH)
     supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source)
-    result = supervisor.run() if args.action == "run" else supervisor.recover()
+    if args.action == "run":
+        group = f"/system.slice/{SUPERVISOR}"
+        in_supervisor = any(line.rsplit(":", 1)[-1] == group
+                            for line in Path("/proc/self/cgroup").read_text().splitlines())
+        result = supervisor.run(defer_release=in_supervisor)
+    else:
+        platform.wait_state(SUPERVISOR, {"inactive", "failed"}, 8)
+        platform.verify_empty_cgroup(f"/system.slice/{SUPERVISOR}")
+        result = supervisor.recover()
     if args.action == "recover" and not journal.state["restore_pending"]:
         return 0
     return 0 if result else 1

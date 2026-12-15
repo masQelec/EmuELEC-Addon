@@ -33,3 +33,39 @@ msgstr "Subcarpeta de ROM en USB"
 msgctxt "#31007"
 msgid "Prefer USB sources"
 msgstr "Dar prioridad a USB"
+
+msgctxt "#31010"
+msgid "Enable LOCAL or USB in Settings."
+msgstr "Activa LOCAL o USB en Ajustes."
+
+msgctxt "#31011"
+msgid "Choose the game source"
+msgstr "Elige la fuente de juegos"
+
+msgctxt "#31012"
+msgid "Start Gaming from {0}? Kodi will stop. Continue only during an authorized window with PVR and Cloud idle."
+msgstr "¿Iniciar Gaming desde {0}? Kodi se detendrá. Continúa solo en una ventana autorizada con PVR y Cloud en reposo."
+
+msgctxt "#31013"
+msgid "Could not start the Gaming session."
+msgstr "No se pudo iniciar la sesión Gaming."
+
+msgctxt "#31014"
+msgid "Stop playback before starting EmuELEC."
+msgstr "Detén la reproducción antes de iniciar EmuELEC."
+
+msgctxt "#31015"
+msgid "Check the storage settings."
+msgstr "Comprueba los ajustes de almacenamiento."
+
+msgctxt "#31016"
+msgid "The host does not provide Python 3."
+msgstr "El sistema no ofrece Python 3."
+
+msgctxt "#31017"
+msgid "Play from {0}"
+msgstr "Jugar desde {0}"
+
+msgctxt "#31018"
+msgid "Settings"
+msgstr "Ajustes"

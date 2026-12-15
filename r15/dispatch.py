@@ -15,7 +15,8 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 
 from r13.master import durable_replace
-from r13.storage import USB_PROTECTION, local_source, observed_block_devices, observed_mounts, resolve_usb
+from r13.storage import (SOURCE_PREFERENCES, USB_PROTECTION, local_source, observed_block_devices,
+                         observed_mounts, resolve_usb, validate_source_preferences)
 from r14.library import combine, file_under, references
 from r14.profiles import directory, read_profile, state_directory
 from r16.engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES
@@ -305,7 +306,16 @@ def main():
     run_dir = Path(os.environ["XDG_RUNTIME_DIR"])
     directory(run_dir, run_dir)
     root = Path(__file__).absolute().parents[2]
-    settings = read_profile(home / ".r15/sources.json", home)
+    profile = home / ".r15/sources.json"
+    try:
+        settings = read_profile(profile, home)
+    except FileNotFoundError:
+        if not SOURCE_PREFERENCES.exists():
+            raise
+        settings = {}
+    if SOURCE_PREFERENCES.exists():
+        preferences = read_profile(SOURCE_PREFERENCES, SOURCE_PREFERENCES.parent)
+        settings.update(validate_source_preferences(preferences))
     admitted = os.environ["MASQELEC_R15_SOURCE"]
     protection = None
     if admitted == "USB":

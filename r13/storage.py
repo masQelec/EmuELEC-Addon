@@ -13,6 +13,7 @@ from .master import durable_replace
 
 LOCAL_DEFAULT = Path("/storage/roms")
 USB_PROTECTION = Path("/run/credentials/masqelec-retro-frontend.service/usb-system-disks")
+SOURCE_PREFERENCES = USB_PROTECTION.with_name("source-preferences")
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 SUPPORTED = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "vfat", "exfat", "ntfs", "ntfs3", "fuseblk"}
 IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")
@@ -271,6 +272,32 @@ def observed_mounts(path=Path("/proc/self/mountinfo")):
         result.append(Mount(unescape(device), Path(unescape(target)), kind,
                             "ro" in options.split(",") or "ro" in super_options.split(","), number))
     return result
+
+
+def validate_source_preferences(values):
+    if not isinstance(values, dict) or set(values) != {"local_root", "usb_uuids", "usb_rom_root"}:
+        raise ValueError("Invalid source preferences")
+    for key in ("local_root", "usb_rom_root"):
+        text = values[key]
+        if (not isinstance(text, str) or not text or len(text) > 1024
+                or any(ord(char) < 32 for char in text) or ".." in Path(text).parts
+                or Path(text).is_absolute() != (key == "local_root")):
+            raise ValueError("Invalid ROM directory")
+    uuids = values["usb_uuids"]
+    if (not isinstance(uuids, list) or len(uuids) > 32
+            or any(not isinstance(uuid, str) or not IDENTITY.fullmatch(uuid) for uuid in uuids)):
+        raise ValueError("Invalid USB UUID selection")
+    return values
+
+
+def source_preferences(settings):
+    return validate_source_preferences({
+        "local_root": settings.getSettingString("r13_local_root") or str(LOCAL_DEFAULT),
+        "usb_uuids": list(dict.fromkeys(
+            uuid.strip() for uuid in settings.getSettingString("r13_usb_uuids").split(",") if uuid.strip()
+        )),
+        "usb_rom_root": settings.getSettingString("r13_usb_rom_root") or "roms",
+    })
 
 
 def sources_from_settings(settings, *, mounts=None, devices=None):

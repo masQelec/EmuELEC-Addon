@@ -33,3 +33,39 @@ msgstr "USB ROM subfolder"
 msgctxt "#31007"
 msgid "Prefer USB sources"
 msgstr "Prefer USB sources"
+
+msgctxt "#31010"
+msgid "Enable LOCAL or USB in Settings."
+msgstr "Enable LOCAL or USB in Settings."
+
+msgctxt "#31011"
+msgid "Choose the game source"
+msgstr "Choose the game source"
+
+msgctxt "#31012"
+msgid "Start Gaming from {0}? Kodi will stop. Continue only during an authorized window with PVR and Cloud idle."
+msgstr "Start Gaming from {0}? Kodi will stop. Continue only during an authorized window with PVR and Cloud idle."
+
+msgctxt "#31013"
+msgid "Could not start the Gaming session."
+msgstr "Could not start the Gaming session."
+
+msgctxt "#31014"
+msgid "Stop playback before starting EmuELEC."
+msgstr "Stop playback before starting EmuELEC."
+
+msgctxt "#31015"
+msgid "Check the storage settings."
+msgstr "Check the storage settings."
+
+msgctxt "#31016"
+msgid "The host does not provide Python 3."
+msgstr "The host does not provide Python 3."
+
+msgctxt "#31017"
+msgid "Play from {0}"
+msgstr "Play from {0}"
+
+msgctxt "#31018"
+msgid "Settings"
+msgstr "Settings"
