@@ -167,9 +167,11 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
             data = stream.read(512 * 1024 + 1)
         if len(data) != 512 * 1024 or hashlib.sha256(data).hexdigest() != expected:
             raise ValueError("BIOS verification failed")
-        if (bios / name).exists() and (bios / name).read_bytes() != data:
-            raise ValueError("BIOS selection conflicts with the personal profile")
-        if not (bios / name).exists():
+        installed = list(bios.iterdir())
+        if installed:
+            if installed != [bios / name] or file_under(bios, bios / name).read_bytes() != data:
+                raise ValueError("BIOS selection conflicts with the personal profile")
+        else:
             durable_replace(bios / name, data)
     elif any(bios.iterdir()):
         # A previous real BIOS must never become an unverified HLE dependency.
