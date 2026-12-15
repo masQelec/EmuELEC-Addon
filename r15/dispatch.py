@@ -63,7 +63,7 @@ def sources(settings, admitted, *, mounts=None, devices=None):
         uuids = settings.get("usb_uuids", [])
         if not isinstance(uuids, list) or not all(isinstance(item, str) and item for item in uuids):
             raise ValueError("Invalid USB selection")
-        return resolve_usb(observed_block_devices() if devices is None else devices, mounts, enabled=True,
+        return resolve_usb(observed_block_devices(mounts=mounts) if devices is None else devices, mounts, enabled=True,
                            selectors=tuple({"uuid": uuid} for uuid in uuids),
                            folder=settings.get("usb_rom_root", "roms"))
     raise ValueError("CLOUD_RESOURCE_UNVERIFIED")

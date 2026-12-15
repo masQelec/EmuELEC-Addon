@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Resolve existing local and USB sources without mounting or scanning the provider."""
 from collections import Counter
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ class Mount:
     root: Path
     fs: str
     readonly: bool
+    block_number: str = ""
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,7 @@ def resolve_usb(devices, mounts, *, enabled, selectors=(), folder="roms"):
             walk(device.get("children") or (), is_usb)
 
     walk(devices)
-    identities = {dev: item.get("uuid") or item.get("partuuid") for dev, item in matches.items()}
+    identities = {dev: item.get("uuid") for dev, item in matches.items()}
     duplicates = Counter(identities.values())
     selected = selectors or tuple({"device": name} for name in sorted(matches))
     sources = {}
@@ -79,13 +81,14 @@ def resolve_usb(devices, mounts, *, enabled, selectors=(), folder="roms"):
             continue
         identity = selector.get("id")
         found = identities[device]
+        if not found or duplicates[found] != 1 or not IDENTITY.fullmatch(found):
+            continue
         if identity is None:
-            if not found or duplicates[found] != 1 or not IDENTITY.fullmatch(found):
-                continue
             identity = found
         elif not IDENTITY.fullmatch(identity):
             raise ValueError("Invalid configured source identity")
-        candidates = [m for m in mounts if m.device == device and m.fs in SUPPORTED]
+        candidates = volume_mounts(device, matches[device].get("block_number"), mounts)
+        candidates = [m for m in candidates if m.fs in SUPPORTED]
         if len(candidates) != 1:
             continue
         mount, = candidates
@@ -103,13 +106,118 @@ def resolve_usb(devices, mounts, *, enabled, selectors=(), folder="roms"):
     return tuple(sources.values())
 
 
-def observed_block_devices():
-    """lsblk supplies hardware identity only. Mounts come from KodiELEC."""
-    result = subprocess.run(
-        ["/usr/bin/lsblk", "--json", "--paths", "--output", "PATH,TYPE,TRAN,UUID,PARTUUID"],
-        check=True, capture_output=True, timeout=5,
-    )
-    return json.loads(result.stdout)["blockdevices"]
+def read_attribute(path):
+    try:
+        return path.read_text(errors="replace").strip()
+    except OSError:
+        return ""
+
+
+# Adapted from KodiELEC Settings storage.py, blob 67894c9bda9a0a4f5f5c2a94075f973b90dd19e7.
+def usb_disks(block):
+    for link in sorted(block.iterdir()):
+        disk = link.resolve()
+        if not any((parent / "subsystem").resolve().name == "usb" for parent in disk.parents):
+            continue
+        if not read_attribute(disk / "dev") or not (disk / "size").is_file():
+            continue
+        try:
+            partitions = sorted(path for path in disk.iterdir() if (path / "partition").is_file())
+        except FileNotFoundError:
+            continue
+        yield disk, partitions
+
+
+def volume_mounts(device, number, mounts):
+    return [mount for mount in mounts if (number and mount.block_number == number)
+            or (mount.device == device and (not number or not mount.block_number
+                                           or mount.fs == "fuseblk"))]
+
+
+def system_disks_known(mounts, sys_devices):
+    disks = set()
+    for essential in (Path("/flash"), Path("/storage")):
+        # A sandbox can stack an inaccessible tmpfs over /flash. Use the block backing.
+        backings = {sys_devices / mount.block_number for mount in mounts
+                    if mount.root == essential and re.fullmatch(r"[0-9]+:[0-9]+", mount.block_number)
+                    and (sys_devices / mount.block_number).is_symlink()}
+        if len(backings) != 1:
+            return None
+        try:
+            backing = backings.pop().resolve(strict=True)
+            physical = backing.parent if (backing / "partition").is_file() else backing
+            if not read_attribute(physical / "dev") or any((physical / "slaves").iterdir()):
+                return None
+        except OSError:
+            return None
+        disks.add(physical)
+    return disks
+
+
+def partition_identity(disk, volume):
+    """Transient hotplug check, adapted from Settings. Never used as a source ID."""
+    try:
+        generation = read_attribute(disk / "diskseq") or next(
+            (serial for parent in disk.parents if (serial := read_attribute(parent / "serial"))), "")
+        return (read_attribute(volume / "dev"), read_attribute(volume / "start"),
+                read_attribute(volume / "size"), generation,
+                disk.stat().st_ino, volume.stat().st_ino)
+    except FileNotFoundError:
+        return None
+
+
+def filesystem_uuid(device, number, udev, uuid_links):
+    metadata = read_attribute(udev / f"b{number}")
+    for line in metadata.splitlines():
+        if line.startswith("E:ID_FS_UUID="):
+            uuid = line.partition("=")[2]
+            if IDENTITY.fullmatch(uuid):
+                return uuid
+    try:
+        aliases = {link.name for link in uuid_links.iterdir()
+                   if IDENTITY.fullmatch(link.name) and link.is_symlink() and link.resolve() == device}
+        if len(aliases) > 1:
+            return None
+        if aliases:
+            return aliases.pop()
+    except (OSError, RuntimeError):
+        pass
+    try:
+        if not stat.S_ISBLK(device.stat().st_mode):
+            return None
+        result = subprocess.run(["/usr/sbin/blkid", "-c", "/dev/null", str(device)], check=True,
+                                capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(r'(?:^|\s)UUID="([^"]+)"', result.stdout)
+    return match[1] if match and IDENTITY.fullmatch(match[1]) else None
+
+
+def observed_block_devices(*, mounts=None, block=Path("/sys/block"),
+                           sys_devices=Path("/sys/dev/block"), udev=Path("/run/udev/data"),
+                           uuid_links=Path("/dev/disk/by-uuid")):
+    """Observe mounted USB volumes without invoking a mount manager."""
+    mounts = observed_mounts() if mounts is None else mounts
+    system = system_disks_known(mounts, sys_devices)
+    if system is None:
+        return ()
+    devices = []
+    for disk, partitions in usb_disks(block):
+        if disk in system:
+            continue
+        for volume in partitions or [disk]:
+            identity = partition_identity(disk, volume)
+            device = Path("/dev") / volume.name
+            if identity is None or not re.fullmatch(r"[0-9]+:[0-9]+", identity[0]):
+                continue
+            number = identity[0]
+            if not any(mount.fs in SUPPORTED for mount in volume_mounts(str(device), number, mounts)):
+                continue
+            uuid = filesystem_uuid(device, number, udev, uuid_links)
+            if partition_identity(disk, volume) == identity:
+                devices.append({"type": "part" if partitions else "disk", "tran": "usb",
+                                "path": str(device), "uuid": uuid, "block_number": number})
+    return devices
 
 
 def observed_mounts(path=Path("/proc/self/mountinfo")):
@@ -121,10 +229,10 @@ def observed_mounts(path=Path("/proc/self/mountinfo")):
         details, separator, backend = line.partition(" - ")
         if not separator:
             raise ValueError("Invalid kernel mount table")
-        _, _, _, _, target, options, *_ = details.split()
+        _, _, number, _, target, options, *_ = details.split()
         kind, device, super_options = backend.split(maxsplit=2)
         result.append(Mount(unescape(device), Path(unescape(target)), kind,
-                            "ro" in options.split(",") or "ro" in super_options.split(",")))
+                            "ro" in options.split(",") or "ro" in super_options.split(","), number))
     return result
 
 
@@ -141,7 +249,7 @@ def sources_from_settings(settings, *, mounts=None, devices=None):
     if settings.getSettingBool("r13_usb_enabled"):
         manual = settings.getSettingString("r13_usb_uuids")
         selectors = tuple({"uuid": uuid.strip()} for uuid in manual.split(",") if uuid.strip())
-        result.extend(resolve_usb(observed_block_devices() if devices is None else devices, mounts,
+        result.extend(resolve_usb(observed_block_devices(mounts=mounts) if devices is None else devices, mounts,
                                   enabled=True, selectors=selectors,
                                   folder=settings.getSettingString("r13_usb_rom_root") or "roms"))
     if settings.getSettingBool("r13_usb_first"):
