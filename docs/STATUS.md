@@ -44,9 +44,9 @@ grabaciones, servicios y montajes. [Arquitectura y mediciones](NATIVE-GAMING.md)
 ### Piloto NG de FIX5
 
 - FCEUmm y PCSX arrancaron desde el catálogo LOCAL y volvieron a
-  EmulationStation. FCEUmm tuvo imagen, cruceta y audio confirmados.
-  PCSX escribió una tarjeta local de 128 KiB. Quedan por acreditar la
-  reapertura y los gestos de salida por motor.
+  EmulationStation. FCEUmm tuvo imagen, cruceta, audio y salida con L3 + R3
+  confirmados. PCSX escribió una tarjeta local de 128 KiB. Quedan por
+  acreditar la reapertura y las salidas de PCSX, 2048 y EmulationStation.
 - Kingston pasó lectura de una ROM propia en una sonda NG con
   DynamicUser, credencial de discos y restricciones systemd del
   runtime. Siguen pendientes la partida y la reconexión en una sesión
