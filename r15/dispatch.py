@@ -17,7 +17,7 @@ if __name__ == "__main__":
 from r13.master import durable_replace
 from r13.storage import local_source, observed_block_devices, observed_mounts, resolve_usb
 from r14.library import combine, file_under, references
-from r14.profiles import directory, private_file
+from r14.profiles import directory, read_profile, state_directory
 from r16.engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES
 
 TOKEN = re.compile(r"[a-f0-9]{64}")
@@ -297,12 +297,11 @@ def projection(entries, run_dir, home):
 
 def main():
     action, *options = sys.argv[1:]
-    home = Path(os.environ["MASQELEC_DATA"])
+    home = state_directory(os.environ["MASQELEC_DATA"])
     run_dir = Path(os.environ["XDG_RUNTIME_DIR"])
-    directory(home, home)
     directory(run_dir, run_dir)
     root = Path(__file__).absolute().parents[2]
-    settings = json.loads(private_file(home / ".r15/sources.json", home).read_bytes())
+    settings = read_profile(home / ".r15/sources.json", home)
     available = sources(settings, os.environ["MASQELEC_R15_SOURCE"])
     identities = {(row["source"], row["path"]): row["identity"]
                   for row in settings.get("identity_proofs", [])}
