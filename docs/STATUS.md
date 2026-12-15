@@ -40,3 +40,23 @@ grabaciones, servicios y montajes. [Arquitectura y mediciones](NATIVE-GAMING.md)
   [Receta FIX5](../lab/stage-fix5.py).
 - Pendientes salida y partidas físicas, Kingston en sandbox, R09
   5/8 y recorrido gráfico R19. [Protocolo de medición](NATIVE-GAMING.md).
+
+### Piloto NG de FIX5
+
+- FCEUmm y PCSX arrancaron desde el catálogo LOCAL y volvieron a
+  EmulationStation. FCEUmm tuvo imagen, cruceta y audio confirmados.
+  PCSX escribió una tarjeta local de 128 KiB. Quedan por acreditar la
+  reapertura y los gestos de salida por motor.
+- Kingston pasó lectura de una ROM propia en una sonda NG con
+  DynamicUser, credencial de discos y restricciones systemd del
+  runtime. Siguen pendientes la partida y la reconexión en una sesión
+  Gaming USB. 2048 conserva la evidencia física de FIX4.
+- El frontend terminó con estado 11. Kodi y HDMI se recuperaron,
+  Gaming v1 quedó en RELEASED/NORMAL y se restauraron ambos addons.
+  Multimedia y servicios se conservaron. R09 sigue en 5/8 y R19 espera
+  el cierre del bloque A.
+- La muestra inicial de Kodi registró 2902068 KiB disponibles y la
+  mediana con ES fue 3253168 KiB. El PSS del frontend fue 47653 KiB
+  en ES, 46756 KiB con FCEUmm y 62740 KiB con PCSX. Observaciones de
+  una ventana física. Evidencias externas en
+  `audit/r18-fix5/physical/RESULTS.md` del laboratorio.
