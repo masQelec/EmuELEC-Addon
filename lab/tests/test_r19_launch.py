@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from supervisor import Journal, Supervisor, Systemd
+from supervisor import DATA_MOUNT, Journal, Supervisor, Systemd, launch_command
 
 
 class KodiLaunch(unittest.TestCase):
@@ -145,6 +145,12 @@ class KodiLaunch(unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_launch_orders_the_private_data_mount_before_preflight(self):
+        command = launch_command("/usr/bin/python3", "/storage/addon/runtime/supervisor.py")
+        boundary = command.index("/usr/bin/python3")
+        self.assertIn(f"--property=Requires={DATA_MOUNT}", command[:boundary])
+        self.assertIn(f"--property=After={DATA_MOUNT}", command[:boundary])
+
     def test_external_recovery_releases_after_supervisor_exits(self):
         for fail in (False, True):
             with self.subTest(fail=fail), tempfile.TemporaryDirectory() as tmp:

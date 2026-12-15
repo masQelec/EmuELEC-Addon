@@ -565,6 +565,7 @@ def launch_command(python, script, gaming_options=()):
     ]
     return [
         SYSTEMD_RUN, f"--unit={SUPERVISOR}", "--collect", "--property=Type=exec",
+        f"--property=Requires={DATA_MOUNT}", f"--property=After={DATA_MOUNT}",
         "--property=KillMode=control-group", "--property=TimeoutStopSec=180s",
         "--property=Restart=no", "--property=ExecStopPost=" + " ".join(recovery),
         python, script, "run", "--authorize-device", "--confirm-pvr-cloud-idle", *gaming_options,
