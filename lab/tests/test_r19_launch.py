@@ -45,7 +45,7 @@ class KodiLaunch(unittest.TestCase):
             return run
 
     def test_games_directory_and_settings(self):
-        self.invoke("").assert_not_called()
+        self.invoke("?content_type=game").assert_not_called()
         targets = [call.args[1] for call in self.plugin.addDirectoryItem.call_args_list]
         self.assertEqual([url.split("=")[-1] for url in targets], ["USB", "LOCAL", "settings"])
         self.invoke("?action=settings").assert_not_called()

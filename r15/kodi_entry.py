@@ -33,7 +33,7 @@ def main():
     if sys.argv[0].startswith(f"plugin://{addon.getAddonInfo('id')}/"):
         handle = int(sys.argv[1])
         request = parse_qs(sys.argv[2][1:] if sys.argv[2].startswith("?") else sys.argv[2])
-        if not request:
+        if "action" not in request:
             options = [(source, text(31017).format(source)) for source in sources]
             options.append(("settings", text(31018)))
             for action, label in options:
