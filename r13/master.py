@@ -236,10 +236,15 @@ def main(action):
             raise ValueError("Editorial input changed while staging")
         frozen_plan = stage / "plan.json"
         frozen_plan.write_bytes(plan_raw)
-        subprocess.run(pinned_exporter(cloud) + [
+        published = subprocess.run(pinned_exporter(cloud) + [
             "--plan", str(frozen_plan), "--scrapes", str(stage), "--inbox", str(inbox),
             "--library-id", config["library_id"],
-        ], cwd=cloud, check=True, timeout=90)
+        ], cwd=cloud, check=True, timeout=90, stdout=subprocess.PIPE, text=True)
+        sha = published.stdout.strip()
+        if (not re.fullmatch(r"[a-f0-9]{64}", sha)
+                or json.loads(read(ready)) != {"schema": 1, "sha256": sha}
+                or hashlib.sha256(read(inbox / "generations" / sha / "editorial.json")).hexdigest() != sha):
+            raise ValueError("Cloud exporter did not close the expected generation")
     return True
 
 
