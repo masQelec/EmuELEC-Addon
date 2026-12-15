@@ -18,12 +18,11 @@ from r13.master import durable_replace
 from r13.storage import local_source, observed_block_devices, observed_mounts, resolve_usb
 from r14.library import combine, file_under, references
 from r14.profiles import directory, private_file
+from r16.engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES
 
 TOKEN = re.compile(r"[a-f0-9]{64}")
 ABI = {"Amlogic-ng.arm": (1, 40), "Amlogic-ne.aarch64": (2, 183)}
-GATED = {"nes": "fceumm", "psx": "pcsx", "ports": "native", "psp": "standalone"}
-LIBRETRO = {"fceumm": (".nes",), "pcsx": (".cue", ".chd", ".m3u", ".pbp")}
-STANDALONE = {"psp": (".iso", ".cso")}
+
 
 
 def key_for(entry):
@@ -122,13 +121,13 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
             raise ValueError("Unsupported standalone content")
         binary = artifacts(root, records, f"bin/standalone/{entry.system}", abi)
         command = [str(binary), str(file_under(source.roms, entry.path))]
-    elif engine in LIBRETRO and GATED.get(entry.system) == engine:
-        if entry.path.suffix.lower() not in LIBRETRO[engine]:
+    elif engine in SYSTEM_ENGINES.get(entry.system, ()):
+        if entry.path.suffix.lower() not in LIBRETRO[engine][1]:
             raise ValueError("Unsupported Libretro content")
         binary = artifacts(root, records, "bin/retroarch", abi)
-        core = ("fceumm" if engine == "fceumm" else "pcsx_rearmed") + "_libretro.so"
+        core = LIBRETRO[engine][0] + "_libretro.so"
         library = artifacts(root, records, "cores/" + core, abi)
-        config_name = "config/nes.cfg" if engine == "fceumm" else "config/pcsx.cfg"
+        config_name = "config/pcsx.cfg" if engine == "pcsx" else "config/nes.cfg"
         cfg = artifacts(root, records, config_name)
         references(source, entry.path)
         if entry.path.suffix.lower() == ".m3u":
@@ -152,20 +151,28 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
         environment.pop(variable, None)
     if engine == "standalone":
         return run(command, cwd=workspace, env=environment, check=False).returncode
+    return retroarch(command, entry.path, workspace, home, environment, engine, profile, run)
+
+
+def retroarch(command, content, workspace, home, environment, engine, profile, run):
+    """Reuse the same local persistence and configuration for games and Libretro ports."""
     bios = workspace / "bios"
     bios.mkdir(mode=0o700, exist_ok=True)
     directory(bios, home)
     name = profile.get("bios")
     if name is not None:
-        if engine != "pcsx" or name not in {"scph5500.bin", "scph5501.bin", "scph5502.bin"}:
+        sizes = {"pcsx": {"scph5500.bin": 524288, "scph5501.bin": 524288, "scph5502.bin": 524288},
+                 "gpsp": {"gba_bios.bin": 16384}}
+        size = sizes.get(engine, {}).get(name)
+        if size is None:
             raise ValueError("Unsupported BIOS selection")
         expected = profile.get("bios_sha256")
         if not isinstance(expected, str) or not TOKEN.fullmatch(expected):
             raise ValueError("Missing BIOS integrity proof")
         bios_root = directory(home / "bios", home)
         with file_under(bios_root, bios_root / name).open("rb") as stream:
-            data = stream.read(512 * 1024 + 1)
-        if len(data) != 512 * 1024 or hashlib.sha256(data).hexdigest() != expected:
+            data = stream.read(size + 1)
+        if len(data) != size or hashlib.sha256(data).hexdigest() != expected:
             raise ValueError("BIOS verification failed")
         installed = list(bios.iterdir())
         if installed:
@@ -173,7 +180,7 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
                 raise ValueError("BIOS selection conflicts with the personal profile")
         else:
             durable_replace(bios / name, data)
-    elif any(bios.iterdir()):
+    elif engine == "gpsp" or any(bios.iterdir()):
         # A previous real BIOS must never become an unverified HLE dependency.
         raise ValueError("Explicit BIOS approval required")
     remaps = workspace / "remaps"
@@ -190,20 +197,50 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
                     'sort_savefiles_enable = "false"\nsort_savestates_enable = "false"\n')
         extra.flush()
         command += ["--appendconfig", extra.name, "--save", str(workspace / "game.srm"),
-                    "--savestate", str(workspace / "game.state"), str(entry.path)]
+                    "--savestate", str(workspace / "game.state")]
+        if content is not None:
+            command.append(str(content))
         return run(command, cwd=workspace, env=environment, check=False).returncode
 
 
 def native_launcher(root, home, source, plan, *, run=subprocess.run):
     """Offer the existing R12 recipe only when its reviewed adapter is installed."""
-    if not plan.get("native_abis"):
+    if not (plan.get("ports") or plan.get("native_abis")):
         return None
     from native_ports import registry
+    from native_ports.prepared import resolve
 
     def launch(entry, profile, workspace):
         if profile.get("refresh", "auto") != "auto":
             raise ValueError("HDMI changes require the R12 supervisor profile")
         # A .native entry names an existing registration. It never names a command.
+        if entry.path.stem in plan.get("ports", {}):
+            abi = ABI[plan["platform"]]
+            def verified(path, *, executable=False):
+                return artifacts(root, plan["sha256"], path, abi if executable else None)
+            recipe = resolve(entry.path, source.roms, plan["ports"], verified)
+            env = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
+                   "XDG_CONFIG_HOME": str(workspace), "XDG_CACHE_HOME": str(workspace / "cache"),
+                   "LD_LIBRARY_PATH": os.pathsep.join(map(str, (*recipe.libraries, root / "lib")))}
+            for variable in ("LD_PRELOAD", "LD_AUDIT", "GLIBC_TUNABLES"):
+                env.pop(variable, None)
+            if recipe.core is not None:
+                binary = verified("bin/retroarch", executable=True)
+                config = verified("config/nes.cfg")
+                return retroarch([str(binary), "--config", str(config), "-L", str(recipe.core)],
+                                 recipe.content, workspace, home, env, "port", {}, run)
+            (workspace / "cache").mkdir(mode=0o700, exist_ok=True)
+            directory(workspace / "cache", home)
+            if recipe.content is not None:
+                saves = workspace / "saves"
+                saves.mkdir(mode=0o700, exist_ok=True)
+                directory(saves, home)
+                arguments = ["-iwad", str(recipe.content), "-savedir", str(saves)]
+            else:
+                arguments = []
+            return run([str(recipe.executable), *arguments], cwd=workspace, env=env, check=False).returncode
+        if not plan.get("native_abis"):
+            raise ValueError("R12 adapter unavailable for this port")
         game_id = registry.entry_id(entry.path, source.roms / "ports")
         for path in (workspace / "saves", workspace / "shadercache"):
             path.mkdir(mode=0o700, exist_ok=True)
@@ -275,9 +312,11 @@ def main():
         raise ValueError("Engine registry differs from the runtime platform")
     if action == "preflight":
         abi = ABI[engine_plan["platform"]]
+        native_elfs = {name for recipe in engine_plan.get("ports", {}).values()
+                       for name in (recipe["binary"], *recipe.get("libraries", ()))}
         for name in engine_plan["sha256"]:
-            artifacts(root, engine_plan["sha256"], name,
-                      abi if name.startswith(("cores/", "bin/")) else None)
+            is_elf = name in native_elfs or name.startswith(("cores/", "bin/"))
+            artifacts(root, engine_plan["sha256"], name, abi if is_elf else None)
         print(json.dumps({"platform": engine_plan["platform"],
                           "sources": [source.identity for source in available],
                           "entries": len(entries),

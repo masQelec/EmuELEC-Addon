@@ -1,0 +1,23 @@
+"""Reviewed system-to-engine rules. A catalogue never names executable paths."""
+
+LIBRETRO = {
+    "fceumm": ("fceumm", (".nes",)),
+    "pcsx": ("pcsx_rearmed", (".cue", ".chd", ".m3u", ".pbp")),
+    "snes9x": ("snes9x", (".sfc", ".smc")),
+    "gambatte": ("gambatte", (".gb", ".gbc")),
+    "genesis-plus-gx": ("genesis_plus_gx", (".md", ".gen", ".smd", ".bin", ".sms", ".gg")),
+    "mgba": ("mgba", (".gba",)),
+    "gpsp": ("gpsp", (".gba",)),
+    "fbneo": ("fbneo", (".zip",)),
+}
+SYSTEM_ENGINES = {
+    "nes": ("fceumm",), "psx": ("pcsx",), "snes": ("snes9x",),
+    "gb": ("gambatte",), "gbc": ("gambatte",),
+    "megadrive": ("genesis-plus-gx",), "mastersystem": ("genesis-plus-gx",),
+    "gamegear": ("genesis-plus-gx",), "gba": ("mgba", "gpsp"), "arcade": ("fbneo",),
+}
+STANDALONE = {"psp": (".iso", ".cso")}
+GATED = {system: options[0] for system, options in SYSTEM_ENGINES.items()}
+GATED.update({"psp": "standalone", "ports": "native"})
+SYSTEM_FORMATS = {system: set(LIBRETRO[options[0]][1]) for system, options in SYSTEM_ENGINES.items()}
+SYSTEM_FORMATS.update({"ports": {".native"}, **STANDALONE})

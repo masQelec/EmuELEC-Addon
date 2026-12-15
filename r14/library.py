@@ -6,10 +6,9 @@ import re
 import stat
 
 from r13.storage import IDENTITY
+from r16.engines import SYSTEM_FORMATS as SUPPORTED
 
 SYSTEM = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
-SUPPORTED = {"nes": {".nes"}, "psx": {".cue", ".chd", ".m3u", ".pbp"},
-             "ports": {".native"}, "psp": {".iso", ".cso"}}
 
 
 @dataclass(frozen=True)
