@@ -74,3 +74,17 @@ grabaciones, servicios y montajes. [Arquitectura y mediciones](NATIVE-GAMING.md)
 - La prueba física de salida, USB y reapertura de partidas requiere una
   nueva autorización. R09 sigue en 5/8. R19 partirá del punto de entrada
   y Settings existentes cuando cierre el bloque A.
+
+### Cierre físico NG de la ventana R18
+
+Dos salidas ordenadas mediante «Volver a Kodi». Kingston detectado
+por el mismo UUID tras reconectar, ROM con SHA-256 idéntico y carga
+de la partida local confirmada por el operador. El kernel recuperó
+el journal ext4 al remontar. El código 11 no reapareció. Rollback
+de ambos addons y exclusividad Cloud devuelta.
+
+El recuperador confirmó RELEASED/NORMAL fuera del supervisor. El
+primer intento de RELEASE se rechazó porque Cloud exige que el
+cgroup del supervisor esté vacío. R09 sigue en 5/8. R19 empieza en
+laboratorio con este requisito de cierre y el acceso desde Juegos.
+Detalle en `audit/r18-exit/physical/RESULTS.md`.
