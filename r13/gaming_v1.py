@@ -1,10 +1,13 @@
 """Gaming v1 wire consumer, independent of Cloud's Python implementation."""
 import json
+import os
 from pathlib import Path
-import stat
 import subprocess
 import time
 from uuid import UUID, uuid4
+from xml.etree import ElementTree
+
+from r13.path_trust import TrustedTree
 
 SOURCE = {"LOCAL", "USB"}
 
@@ -21,27 +24,32 @@ def uuid_text(value):
 
 
 def installed_command(root):
-    root = Path(root)
-    if not root.is_absolute():
-        raise ValueError("Cloud install needs an absolute path")
-    for parent in (root, *root.parents):
-        info = parent.lstat()
-        if info.st_uid != 0 or info.st_mode & 0o022 or not stat.S_ISDIR(info.st_mode):
-            raise PermissionError("Untrusted Cloud addon directory")
-    for entry in (root / "lib", *(root / "lib").rglob("*.py")):
-        info = entry.lstat()
-        if (info.st_uid != 0 or info.st_mode & 0o022 or
-                not (stat.S_ISDIR(info.st_mode) if entry == root / "lib" else stat.S_ISREG(info.st_mode))):
-            raise PermissionError("Untrusted Cloud module")
-    if not (root / "lib/gaming.py").is_file():
-        raise PermissionError("Missing verified Cloud Gaming entrypoint")
+    tree = TrustedTree(root, ("addon.xml", "lib/gaming.py"), scan=("lib",))
+    with tree.open() as (fd, expected):
+        manifest_fd = os.open("addon.xml", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+        with os.fdopen(manifest_fd, "rb") as stream:
+            raw_manifest = stream.read(65537)
+        if len(raw_manifest) > 65536:
+            raise PermissionError("Oversized Cloud addon manifest")
+        try:
+            manifest = ElementTree.fromstring(raw_manifest)
+        except ElementTree.ParseError as error:
+            raise PermissionError("Invalid Cloud addon manifest") from error
+        if manifest.tag != "addon" or manifest.get("id") != "service.cloud.masqelec":
+            raise PermissionError("Unexpected Cloud addon identity")
+        tree.verify(expected)
 
     def exchange(payload, timeout):
-        result = subprocess.run(
-            ["/usr/bin/python3", "-B", "-m", "lib.gaming"], cwd=root,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, input=payload,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=True,
-        )
+        with tree.open() as (fd, current):
+            if current != expected:
+                raise PermissionError("Cloud controller changed")
+            result = subprocess.run(
+                ["/usr/bin/python3", "-B", "-X", "pycache_prefix=/dev/null", "-m", "lib.gaming"],
+                cwd=f"/proc/self/fd/{fd}", pass_fds=(fd,),
+                env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, input=payload,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=True,
+            )
+            tree.verify(expected)
         return result.stdout
 
     return exchange
