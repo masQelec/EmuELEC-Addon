@@ -112,6 +112,43 @@ def observed_block_devices():
     return json.loads(result.stdout)["blockdevices"]
 
 
+def observed_mounts(path=Path("/proc/self/mountinfo")):
+    def unescape(value):
+        return re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), value)
+
+    result = []
+    for line in path.read_text().splitlines():
+        details, separator, backend = line.partition(" - ")
+        if not separator:
+            raise ValueError("Invalid kernel mount table")
+        _, _, _, _, target, options, *_ = details.split()
+        kind, device, super_options = backend.split(maxsplit=2)
+        result.append(Mount(unescape(device), Path(unescape(target)), kind,
+                            "ro" in options.split(",") or "ro" in super_options.split(",")))
+    return result
+
+
+def sources_from_settings(settings, *, mounts=None, devices=None):
+    """Kodi 21 adapter. It reads existing mounts only and queries block devices if USB is enabled."""
+    mounts = observed_mounts() if mounts is None else mounts
+    result = []
+    if settings.getSettingBool("r13_local_enabled"):
+        path = settings.getSettingString("r13_local_root") or str(LOCAL_DEFAULT)
+        try:
+            result.append(local_source(path, mounts=mounts))
+        except (FileNotFoundError, ValueError):
+            pass
+    if settings.getSettingBool("r13_usb_enabled"):
+        manual = settings.getSettingString("r13_usb_uuids")
+        selectors = tuple({"uuid": uuid.strip()} for uuid in manual.split(",") if uuid.strip())
+        result.extend(resolve_usb(observed_block_devices() if devices is None else devices, mounts,
+                                  enabled=True, selectors=selectors,
+                                  folder=settings.getSettingString("r13_usb_rom_root") or "roms"))
+    if settings.getSettingBool("r13_usb_first"):
+        result.sort(key=lambda source: source.identity == "local")
+    return tuple(result)
+
+
 def persist_location(index, *, stable_id, identity_proved, source, relative):
     """Update an unambiguous resource location while retaining its personal key."""
     name = Path(relative)

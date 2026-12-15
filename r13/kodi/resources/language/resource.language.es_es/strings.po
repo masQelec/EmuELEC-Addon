@@ -1,0 +1,35 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "#31000"
+msgid "LOCAL storage"
+msgstr "Almacenamiento LOCAL"
+
+msgctxt "#31001"
+msgid "Enable LOCAL"
+msgstr "Activar LOCAL"
+
+msgctxt "#31002"
+msgid "Local ROM folder"
+msgstr "Carpeta de ROM locales"
+
+msgctxt "#31003"
+msgid "USB storage"
+msgstr "Almacenamiento USB"
+
+msgctxt "#31004"
+msgid "Enable USB"
+msgstr "Activar USB"
+
+msgctxt "#31005"
+msgid "Comma-separated UUIDs (blank: automatic)"
+msgstr "UUID separados por comas (vacío: automático)"
+
+msgctxt "#31006"
+msgid "USB ROM subfolder"
+msgstr "Subcarpeta de ROM en USB"
+
+msgctxt "#31007"
+msgid "Prefer USB sources"
+msgstr "Dar prioridad a USB"

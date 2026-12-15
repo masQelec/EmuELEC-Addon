@@ -79,6 +79,7 @@ PVR, firmware y permisos del addon verificado.
 observados. Selecciona fuentes por UUID o dispositivo, conserva IDs y
 rechaza UUID ambiguos y rutas no válidas. Las pruebas ejercitan la
 reconexión, prioridad por orden y persistencia de ubicación. El
-lanzador de pruebas histórico sigue separado. Quedan la conexión del
-catálogo combinado a todos los motores, los settings Kodi 21
-bilingües y la validación del montaje USB del dispositivo.
+lanzador de pruebas histórico sigue separado. El candidato incluye settings Kodi 21 en español e inglés y el adaptador
+que los lee. Quedan la conexión del catálogo combinado a todos los motores,
+la interfaz manual de selección de particiones y la validación USB en
+el dispositivo.
