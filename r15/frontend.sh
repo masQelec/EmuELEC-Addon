@@ -1,0 +1,135 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+# The NG kernel exposes NoNewPrivs through prctl, even when /proc omits it.
+"$root/runtime/seccomp-launch" --verify >/dev/null
+state=${MASQELEC_DATA:?Falta el directorio persistente del frontend}
+runtime=${RUNTIME_DIRECTORY:?Falta el directorio temporal de la unidad}
+[ "$#" -eq 1 ] || exit 2
+mode=$1
+case "$mode" in
+    LOCAL|USB)
+        if [ "${MASQELEC_R15_SOURCE:-}" != "$mode" ] || [ ! -f "$state/.r15/sources.json" ]; then
+            printf '%s\n' 'No se pudo verificar la fuente admitida o el perfil del dispatcher' >&2
+            exit 2
+        fi
+        ;;
+    --diagnostic) [ -z "${MASQELEC_R15_SOURCE+x}" ] || exit 2 ;;
+    *) exit 2 ;;
+esac
+case "$state" in /*) ;; *) exit 2 ;; esac
+export HOME="$state" XDG_CONFIG_HOME="$state/.config" XDG_DATA_HOME="$state/.local/share"
+export XDG_RUNTIME_DIR="$runtime" XDG_CACHE_HOME="$runtime/cache"
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$state/bios"
+export MASQELEC_KODIELEC_MODE=1 MASQELEC_FRONTEND_PID=$$
+export SDL_KODIELEC_UDEV_SCAN_ONLY=1 SDL_JOYSTICK_DISABLE_UDEV=1
+export SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1 SDL_JOYSTICK_HIDAPI=0
+export MASQELEC_LAUNCHER="$root/runtime/retro-kodi-launch"
+export LD_LIBRARY_PATH="$root/lib"
+export VLC_PLUGIN_PATH="$root/lib/vlc/plugins"
+export PATH="$root/runtime:/usr/bin:/bin"
+mkdir -p "$state/.emulationstation" "$state/saves" "$state/states" \
+    "$state/themes" "$state/screenshots" "$state/logs"
+unset MASQELEC_PILOT_PROGRESS
+if [ "$mode" = --diagnostic ]; then
+    mkdir -p "$state/roms/nes"
+    rom="$state/roms/nes/masqelec-av-test.nes"
+    fixture="$root/fixtures/masqelec-test.nes"
+    if [ ! -e "$rom" ] && [ ! -L "$rom" ]; then
+        (set -C; cat "$fixture" > "$rom")
+    fi
+    [ -f "$rom" ] && [ ! -L "$rom" ] || exit 2
+    actual=$(sha256sum -- "$rom")
+    expected=$(sha256sum -- "$fixture")
+    [ "${actual%% *}" = "${expected%% *}" ] || exit 2
+    export MASQELEC_PILOT_PROGRESS="$runtime/r09-a9-progress"
+    printf '0\n' > "$MASQELEC_PILOT_PROGRESS"
+fi
+if [ "$mode" = --diagnostic ] && [ ! -e "$state/.r14/profile.json" ]; then
+cat > "$state/.emulationstation/es_systems.cfg" <<'XML'
+<systemList>
+  <system>
+    <name>nes</name>
+    <fullname>Nintendo Entertainment System</fullname>
+    <path>~/roms/nes</path>
+    <extension>.nes</extension>
+    <command>retro-kodi-launch %ROM%</command>
+    <platform>nes</platform>
+    <theme>nes</theme>
+  </system>
+</systemList>
+XML
+cat > "$state/.emulationstation/emulationstation.ini" <<'INI'
+root=..
+config=../prototype.conf
+log=../logs
+saves=../states
+screenshots=../screenshots
+themes=../themes
+music=../music
+system.music=../music
+INI
+if [ ! -e "$state/prototype.conf" ]; then
+    cat > "$state/prototype.conf" <<'CONFIG'
+kodi.enabled=0
+audio.bgmusic=0
+global.netplay=0
+global.retroachievements=0
+extra_quit_menu.enabled=0
+CONFIG
+fi
+elif [ -e "$state/.r14/profile.json" ]; then
+    [ -f "$state/.emulationstation/es_systems.cfg" ]
+    export MASQELEC_R14_PROFILE="$state/.r14/profile.json"
+fi
+run_es() {
+    if [ -n "${MASQELEC_R14_PROFILE:-}" ]; then
+        exec /usr/bin/python3 -IB "$root/runtime/r14/profiles.py" "$root/bin/emulationstation" "$@"
+    else
+        exec "$root/bin/emulationstation" "$@"
+    fi
+}
+marker=$runtime/r09-a6-pilot-handoff
+[ ! -e "$marker" ] && [ ! -L "$marker" ] || exit 2
+export MASQELEC_PILOT_HANDOFF=$marker
+unset MASQELEC_FRONTEND_PID MASQELEC_PILOT_RESUME
+unset MASQELEC_R15_CATALOG MASQELEC_R15_RESUME
+if [ "$mode" != --diagnostic ]; then
+    export MASQELEC_R15_CATALOG="$XDG_RUNTIME_DIR/r15-catalog"
+    dispatch="$root/runtime/r15/dispatch.py"
+    /usr/bin/python3 -IB "$dispatch" prepare
+fi
+while :; do
+    printf 'A6 ES_START %s\n' "$(cut -d' ' -f1 /proc/uptime)"
+    if [ -n "${MASQELEC_R15_CATALOG:-}" ]; then
+        run_es --home "$state" --no-splash --no-startup-game --gamelist-only &
+    else
+        run_es --home "$state" --no-splash --no-startup-game &
+    fi
+    frontend=$!
+    wait "$frontend"
+    printf 'A6 ES_EXIT %s pid=%s\n' "$(cut -d' ' -f1 /proc/uptime)" "$frontend"
+    if [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
+        exit 0
+    fi
+    [ -f "$marker" ] && [ ! -L "$marker" ] || exit 2
+    if [ -s "$marker" ]; then
+        [ -n "${MASQELEC_R15_CATALOG:-}" ]
+        saved=$(head -c 65 "$marker")
+        /usr/bin/python3 -IB "$dispatch" run "$marker"
+        export MASQELEC_R15_RESUME="$saved"
+        unset MASQELEC_PILOT_RESUME
+        /usr/bin/python3 -IB "$dispatch" prepare
+        continue
+    fi
+    if [ "$mode" != --diagnostic ]; then
+        printf '%s\n' 'Handoff del catálogo sin selección válida' >&2
+        exit 2
+    fi
+    rm -- "$marker"
+    printf 'A6 RA_START %s\n' "$(cut -d' ' -f1 /proc/uptime)"
+    "$root/runtime/retro-kodi-launch" "$rom"
+    printf 'A6 RA_EXIT %s\n' "$(cut -d' ' -f1 /proc/uptime)"
+    export MASQELEC_PILOT_RESUME=1
+done
+
