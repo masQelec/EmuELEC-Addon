@@ -1,0 +1,22 @@
+[
+  {
+    "id": 22,
+    "parent": 1,
+    "device": "7:0",
+    "root": "/",
+    "target": "/",
+    "fstype": "squashfs",
+    "options": "ro,relatime",
+    "super_options": "ro"
+  },
+  {
+    "id": 23,
+    "parent": 22,
+    "device": "179:130",
+    "root": "/",
+    "target": "/storage",
+    "fstype": "ext4",
+    "options": "rw,noatime",
+    "super_options": "rw,[redacted]"
+  }
+]

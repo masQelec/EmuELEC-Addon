@@ -1,0 +1,610 @@
+#!/usr/bin/env python3
+"""Independent supervisor. Tests use an injected platform and never call systemd."""
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+import pwd
+import stat
+import tempfile
+from pathlib import Path
+import signal
+from shlex import split
+import subprocess
+import sys
+import time
+
+from r13.path_trust import TrustedTree
+
+ISOLATION = "masqelec-retro-isolation.service"
+FRONTEND = "masqelec-retro-frontend.service"
+SUPERVISOR = "masqelec-retro-supervisor.service"
+RECOVERY = "masqelec-retro-recovery.service"
+BOOT_TIMER = "masqelec-retro-boot-recovery.timer"
+JOURNAL_PATH = "/storage/.config/masqelec-retro-prototype-supervisor"
+LOCK_PATH = "/run/masqelec-retro-control"
+DATA_PATH = "/var/lib/masqelec_retro"
+PRIVATE_DATA = Path("/var/lib/private/masqelec_retro")
+PERSISTENT_DATA = Path("/storage/.masqelec-retro/data")
+DATA_MOUNT = "var-lib-private-masqelec_retro.mount"
+RUNTIME_USER = "masqelec-retro"
+CGROUP_ROOTS = (Path("/sys/fs/cgroup"), Path("/sys/fs/cgroup/systemd"),
+                Path("/sys/fs/cgroup/unified"))
+SYSTEMD_RUN = "/usr/bin/systemd-run"
+KODI = "kodi.service"
+PVR_UNITS = ("service.tvheadend43.service", "service.tvheadend42.service")
+MAX_RESTORE_ATTEMPTS = 3
+
+
+class Journal:
+    def __init__(self, path, lock_path=None, boot_id=None):
+        self.path = Path(path)
+        self.path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.lock_path = Path(lock_path) if lock_path else self.path
+        self.lock_path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.boot_id = boot_id or Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        self.state = {"phase": "IDLE", "restore_pending": False, "attempts": 0}
+
+    def write(self, phase, **changes):
+        self.state.update(phase=phase, **changes)
+        self.state["boot_id"] = self.boot_id
+        record = {"time": time.time(), **self.state}
+        with tempfile.NamedTemporaryFile(mode="w", dir=self.path, prefix=".state-", delete=False) as stream:
+            tmp = stream.name
+            json.dump(record, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, self.path / "state.json")
+        fd = os.open(self.path, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        with (self.path / "transitions.jsonl").open("a") as stream:
+            stream.write(json.dumps(record) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+
+    @contextlib.contextmanager
+    def lock(self):
+        with (self.lock_path / "session.lock").open("a") as lockfile:
+            fcntl.flock(lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            state_file = self.path / "state.json"
+            if state_file.exists():
+                self.state = json.loads(state_file.read_text())
+                if (not isinstance(self.state, dict)
+                        or type(self.state.get("restore_pending")) is not bool
+                        or type(self.state.get("attempts")) is not int):
+                    raise ValueError("Diario de recuperación inválido")
+            for orphan in self.path.glob(".state-*"):
+                orphan.unlink(missing_ok=True)
+            yield
+
+
+class Supervisor:
+    def __init__(self, journal, platform, *, gaming=None, source="LOCAL"):
+        self.journal = journal
+        self.platform = platform
+        self.gaming = gaming
+        self.source = source
+
+    def admit(self):
+        if self.gaming is None:
+            return
+        source = self.source
+        if source not in {"LOCAL", "USB"}:
+            raise RuntimeError("Fuente no autorizada para Gaming v1")
+        before = self.platform.kodi_invocation()
+        client = self.gaming(self.journal.boot_id, None)
+        self.journal.write("CLOUD_PREPARE", cloud_session=client.session,
+                           cloud_boot=self.journal.boot_id, kodi_before=before, cloud_phase="prepare", cloud_retirement=None)
+        client.prepare(source)
+        self.journal.write("CLOUD_CONFIRM", restore_pending=True, cloud_phase="confirm")
+        client.confirm()
+        self.journal.write("CLOUD_CONFIRMED", cloud_phase="confirmed")
+        self.platform.check_pvr()
+        if self.platform.kodi_invocation() != before:
+            raise RuntimeError("La instancia Kodi cambió antes de STOP")
+        self.platform.admitted_source = source
+
+    def retire_cloud(self):
+        state = self.journal.state
+        session = state.get("cloud_session")
+        if session is None:
+            return
+        if self.gaming is None or state.get("cloud_boot") != self.journal.boot_id:
+            raise RuntimeError("Gaming v1 necesita reconciliación externa de la sesión")
+        client = self.gaming(self.journal.boot_id, session)
+        retirement = state.get("cloud_retirement")
+        if retirement is None:
+            status = client.call("status")
+            if status["mode"] == "GAMING" and status["result"] == "CONFIRMED":
+                retirement = "release" if state["cloud_phase"] == "confirmed" else "reconcile"
+            elif status["mode"] == "DRAINING" and status["result"] in {"READY", "DRAINING", "BLOCKED"}:
+                retirement = "cancel"
+            elif (status["mode"] == "NORMAL" and status.get("reason") == "SESSION_UNKNOWN"
+                  and state["cloud_phase"] == "prepare"):
+                retirement = "none"
+            else:
+                raise RuntimeError("No se pudo reconciliar la sesión Gaming v1")
+            self.journal.write("CLOUD_RETIRING", cloud_retirement=retirement)
+        if retirement in {"release", "reconcile"}:
+            if self.platform.kodi_invocation() == state["kodi_before"]:
+                raise RuntimeError("Falta acreditar una instancia Kodi nueva")
+            client.release(reconciled=retirement == "reconcile")
+        elif retirement == "cancel":
+            client.cancel()
+        elif retirement != "none":
+            raise RuntimeError("Decisión de recuperación Gaming inválida")
+        self.journal.write("CLOUD_RETIRED", cloud_session=None)
+
+
+    def run(self):
+        with self.journal.lock():
+            if self.journal.state["restore_pending"] or self.journal.state.get("cloud_session"):
+                raise RuntimeError("Una sesión previa requiere recuperación")
+            failed = False
+            try:
+                self.journal.write("IDLE", attempts=0, frontend_pending=False, error=None)
+                self.journal.write("PREFLIGHT")
+                self.platform.preflight()
+                self.admit()
+                self.journal.write("STOPPING_KODI", restore_pending=True)
+                self.platform.stop_kodi()
+                self.journal.write("PREPARING")
+                self.platform.prepare()
+                self.journal.write("STARTING_EMULATIONSTATION", frontend_pending=True)
+                self.platform.start_frontend()
+                self.journal.write("RUNNING")
+                self.platform.wait_frontend()
+            except Exception as error:
+                failed = True
+                self.journal.write("FAILED", error=str(error))
+            return self.restore(failed)
+
+    def recover(self):
+        with self.journal.lock():
+            if not self.journal.state["restore_pending"]:
+                if self.journal.state.get("cloud_session"):
+                    return self.restore(True)
+                return self.journal.state["phase"] != "FAILED"
+            previous_boot = self.journal.state.get("boot_id")
+            if previous_boot != self.journal.boot_id:
+                self.journal.write("RESTORING", previous_boot_id=previous_boot)
+            for _ in range(MAX_RESTORE_ATTEMPTS):
+                self.restore(True)
+                if not self.journal.state["restore_pending"]:
+                    return True
+            return False
+
+    def restore(self, failed):
+        if not self.journal.state["restore_pending"]:
+            try:
+                self.retire_cloud()
+            except Exception as error:
+                self.journal.write("FAILED", error=str(error))
+                return False
+            self.journal.write("FAILED" if failed else "COMPLETED")
+            return not failed
+        try:
+            self.journal.write("STOPPING")
+            if self.journal.state.get("frontend_pending"):
+                self.platform.stop_frontend()
+                self.journal.write("STOPPING", frontend_pending=False)
+            self.journal.write("RESTORING")
+            self.platform.cleanup()
+            if not self.platform.kodi_active():
+                attempts = self.journal.state["attempts"]
+                if attempts >= MAX_RESTORE_ATTEMPTS:
+                    raise RuntimeError("Presupuesto de arranque agotado")
+                self.journal.write("STARTING_KODI", attempts=attempts + 1)
+                self.platform.start_kodi()
+            if not self.platform.kodi_active():
+                raise RuntimeError("Kodi no está activo tras la restauración")
+            self.retire_cloud()
+        except Exception as error:
+            self.journal.write("FAILED", error=str(error))
+            return False
+        self.journal.write("FAILED" if failed else "COMPLETED", restore_pending=False)
+        return not failed
+
+
+class Systemd:
+    def __init__(self, root, manual_clearance=False, proc=Path("/proc"), cgroups=CGROUP_ROOTS,
+                 *, diagnostic=False):
+        self.root = root
+        self.manual_clearance = manual_clearance
+        self.pvr_pids = {}
+        self.admitted_source = None
+        self.diagnostic = diagnostic
+        self.proc = proc
+        self.cgroups = cgroups
+        self.kodi_group = "/system.slice/kodi.service"
+
+    @staticmethod
+    def call(*args, timeout=30, check=True):
+        return subprocess.run(args, timeout=timeout, check=check, text=True, capture_output=True)
+
+    def property(self, unit, key):
+        return self.call("systemctl", "show", "-p", key, "--value", unit).stdout.strip()
+
+    def unit_status(self, unit):
+        result = self.call("systemctl", "show", "-p", "LoadState", "-p",
+                           "ActiveState", "-p", "MainPID", unit, check=False)
+        status = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+        if status.get("LoadState") == "not-found":
+            return "inactive", "0"
+        if result.returncode or not status.get("ActiveState"):
+            raise RuntimeError(f"No se pudo consultar {unit}")
+        return status["ActiveState"], status.get("MainPID", "0")
+
+    def cgroup_pids(self, group):
+        parts = Path(group).parts
+        if not group.startswith("/") or group == "/" or ".." in parts:
+            raise ValueError("ControlGroup inesperado")
+        pids = set()
+        hierarchy = False
+        for base in self.cgroups:
+            if not (base / "cgroup.procs").is_file():
+                continue
+            hierarchy = True
+            for entry in (base / group.lstrip("/")).rglob("cgroup.procs"):
+                try:
+                    pids.update(int(pid) for pid in entry.read_text().split())
+                except FileNotFoundError:
+                    continue
+        if not hierarchy:
+            raise RuntimeError("No se encontró una jerarquía cgroup legible")
+        return pids
+
+    def kodi_process(self, pid):
+        process = self.proc / str(pid)
+        try:
+            if (process / "comm").read_text().strip() != "kodi.bin":
+                return False
+            executable = (process / "exe").readlink().name.removesuffix(" (deleted)")
+            argv0 = (process / "cmdline").read_bytes().split(b"\0", 1)[0]
+            return executable == "kodi.bin" and Path(os.fsdecode(argv0)).name == "kodi.bin"
+        except FileNotFoundError:
+            if not process.exists():
+                return False
+            # A comm match without corroboration is uncertain, not proof of exit.
+            raise
+
+    def kodi_state(self):
+        try:
+            result = self.call("systemctl", "show", "-p", "LoadState", "-p", "ActiveState",
+                               "-p", "SubState", "-p", "MainPID", "-p", "ControlGroup", KODI)
+            props = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+            if props["LoadState"] != "loaded":
+                return "unknown"
+            state, substate, pid = props["ActiveState"], props["SubState"], int(props["MainPID"])
+            group = props["ControlGroup"]
+            if group:
+                self.kodi_group = group
+            if state == "activating":
+                return "starting"
+            if state == "deactivating":
+                return "stopping"
+            if state == "failed":
+                return "failed"
+            if state not in {"active", "inactive"}:
+                return "unknown"
+            members = self.cgroup_pids(self.kodi_group)
+            if state == "active" and substate == "running" and pid in members:
+                if any(self.kodi_process(member) for member in sorted(members)):
+                    return "active"
+                return "starting"
+            if state == "inactive" and substate == "dead" and pid == 0 and not members:
+                return "stopped"
+        except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError):
+            pass
+        return "unknown"
+
+    def kodi_active(self):
+        return self.kodi_state() == "active"
+
+    def kodi_invocation(self):
+        value = self.property(KODI, "InvocationID")
+        if (len(value) != 32 or any(ch not in "0123456789abcdef" for ch in value)
+                or value == "0" * 32 or not self.kodi_active()):
+            raise RuntimeError("Instancia Kodi sin verificar")
+        return value
+
+    def verify_graphics_released(self):
+        for process in self.proc.iterdir():
+            if not process.name.isdecimal():
+                continue
+            if self.kodi_process(process.name):
+                raise RuntimeError("Sigue vivo un proceso kodi.bin fuera del cgroup esperado")
+            try:
+                for descriptor in (process / "fd").iterdir():
+                    try:
+                        target = str(descriptor.readlink())
+                    except FileNotFoundError:
+                        continue
+                    if target.startswith(("/dev/mali", "/dev/fb", "/dev/dri/")):
+                        raise RuntimeError(f"El PID {process.name} conserva el recurso gráfico {target}")
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+
+    def check_isolation(self):
+        try:
+            pwd.getpwnam(RUNTIME_USER)
+        except KeyError:
+            pass
+        else:
+            raise RuntimeError("Una cuenta estática ocupa la identidad dinámica reservada")
+        for path in (PERSISTENT_DATA.parent, PRIVATE_DATA.parent):
+            parent = path.lstat()
+            if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0
+                    or stat.S_IMODE(parent.st_mode) != 0o700):
+                raise RuntimeError("Almacenamiento de datos sin padre privado root")
+        if (not stat.S_ISDIR(PERSISTENT_DATA.lstat().st_mode)
+                or not stat.S_ISDIR(PRIVATE_DATA.lstat().st_mode)
+                or not PRIVATE_DATA.is_mount()
+                or not PRIVATE_DATA.samefile(PERSISTENT_DATA)):
+            raise RuntimeError("Falta el montaje persistente privado del frontend")
+        if Path("/proc/sys/fs/protected_hardlinks").read_text().strip() != "1":
+            raise RuntimeError("El anfitrión no protege enlaces duros ajenos")
+
+    def isolation_preflight(self):
+        if any(self.unit_status(unit)[0] not in {"inactive", "failed"}
+               for unit in (FRONTEND, SUPERVISOR)):
+            raise RuntimeError("Hay una sesión activa o en transición")
+        self.check_isolation()
+        self.probe_isolation()
+
+    def probe_isolation(self):
+        verify_trusted_install(self.root)
+        result = self.call(SYSTEMD_RUN, "--wait", "--pipe", "--collect", f"--unit={ISOLATION}",
+                           *self.runtime_options(), "--property=TimeoutStartSec=15s",
+                           "--property=RuntimeMaxSec=15s",
+                           str(self.root / "runtime/seccomp-launch"), "--unit-probe", timeout=20)
+        lines = result.stdout.splitlines()
+        namespaces = next((line.split() for line in lines if line.startswith("mnt=")), [])
+        if (len(namespaces) != 2 or not namespaces[1].startswith("net=")
+                or namespaces[0].removeprefix("mnt=") == os.readlink("/proc/1/ns/mnt")
+                or namespaces[1].removeprefix("net=") == os.readlink("/proc/1/ns/net")
+                or not any(line.startswith("PASS herencia execve y fork:") for line in lines)):
+            raise RuntimeError("La unidad canario no acreditó filtro y namespaces")
+
+    def check_pvr(self):
+        for unit, pid in self.pvr_pids.items():
+            if self.unit_status(unit) != ("active", pid):
+                raise RuntimeError(f"Cambió el estado observado de {unit}")
+
+    def preflight(self):
+        if not self.manual_clearance:
+            raise RuntimeError("Falta autorización física y conformidad PVR/Cloud de esta sesión")
+        if self.unit_status(BOOT_TIMER)[0] != "active" or self.call(
+                "systemctl", "is-enabled", "--quiet", BOOT_TIMER, check=False).returncode:
+            raise RuntimeError("El temporizador persistente de recuperación debe estar habilitado y activo")
+        if not self.kodi_active():
+            raise RuntimeError("Kodi debe estar activo y verificable al solicitar el ciclo completo")
+        if self.unit_status(FRONTEND)[0] not in {"inactive", "failed"}:
+            raise RuntimeError("El frontend ya está activo")
+        self.check_isolation()
+        dependencies = set()
+        for key in ("RequiredBy", "BoundBy", "ConsistsOf", "PropagatesStopTo"):
+            dependencies.update(self.property(KODI, key).split())
+        if dependencies.intersection(PVR_UNITS):
+            raise RuntimeError("Una unidad PVR depende de la parada de Kodi")
+        for unit in PVR_UNITS:
+            state, pid = self.unit_status(unit)
+            if state not in {"active", "inactive", "failed"}:
+                raise RuntimeError(f"Unidad PVR en transición: {unit}")
+            if state == "active":
+                self.pvr_pids[unit] = pid
+        expected = (self.root / "platform.txt").read_text().strip()
+        current = {}
+        for line in Path("/etc/os-release").read_text().splitlines():
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                if key == "COREELEC_ARCH":
+                    current[key] = split(value)
+        if current.get("COREELEC_ARCH") != [expected]:
+            raise RuntimeError("ABI del paquete distinta al destino del firmware")
+        if not (self.root / "bin/emulationstation").is_file():
+            raise RuntimeError("Falta EmulationStation en el paquete")
+        self.probe_isolation()
+
+    def wait_state(self, unit, wanted, timeout):
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            if self.unit_status(unit)[0] in wanted:
+                return
+            time.sleep(0.25)
+        raise TimeoutError(f"{unit} no llegó a {wanted}")
+
+    def verify_empty_cgroup(self, cgroup):
+        if self.cgroup_pids(cgroup):
+            raise RuntimeError(f"Persisten procesos en {cgroup}")
+
+    def stop_kodi(self):
+        if self.kodi_state() != "active":
+            raise RuntimeError("Kodi cambió antes de la parada")
+        self.call("systemctl", "stop", KODI, timeout=40)
+        deadline = time.monotonic() + 8
+        while self.kodi_state() != "stopped":
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Kodi no llegó a un estado detenido verificable")
+            time.sleep(0.25)
+
+    def prepare(self):
+        self.check_pvr()
+        if self.kodi_state() != "stopped":
+            raise RuntimeError("Kodi cambió de estado durante la transición")
+        self.verify_graphics_released()
+
+    @staticmethod
+    def runtime_options():
+        # The canary and runtime share this security profile.
+        settings = [
+            "Type=exec", "KillMode=control-group", "SendSIGKILL=yes", "TimeoutStopSec=12s",
+            "Restart=no", "DynamicUser=yes", f"User={RUNTIME_USER}", "SupplementaryGroups=audio video input",
+            f"Requires={DATA_MOUNT}", f"After={DATA_MOUNT}",
+            "StateDirectory=masqelec_retro", "StateDirectoryMode=0700",
+            "RuntimeDirectory=masqelec-retro-runtime", "RuntimeDirectoryMode=0700",
+            f"Environment=MASQELEC_DATA={DATA_PATH}", "UMask=0077", "NoNewPrivileges=yes",
+            "CapabilityBoundingSet=", "ProtectSystem=strict", "ProtectHome=yes",
+            "ProtectKernelTunables=yes", "ProtectControlGroups=yes", "PrivateTmp=yes",
+            "ProtectKernelModules=yes", "PrivateNetwork=yes", "PrivateMounts=yes",
+            "ReadOnlyPaths=/run", "ReadWritePaths=/run/masqelec-retro-runtime",
+            "UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT GLIBC_TUNABLES",
+            "InaccessiblePaths=-/flash -/storage/.update -/storage/.config -/storage/.kodi/userdata "
+            "-/storage/.cache -/storage/.mnt -/storage/.masqelec-retro -/emuelec -/run/systemd/private -/run/dbus -/run/user",
+            "DevicePolicy=closed", "DeviceAllow=char-input r", "DeviceAllow=char-alsa rw",
+            "DeviceAllow=/dev/fb0 rw", "DeviceAllow=/dev/mali0 rw", "DeviceAllow=/dev/dri/card0 rw",
+        ]
+        return [f"--property={item}" for item in settings]
+
+    def start_frontend(self):
+        scope = []
+        if self.admitted_source in {"LOCAL", "USB"}:
+            source = self.admitted_source
+            if not (self.root / "r15-engines.json").is_file():
+                raise RuntimeError("Falta el dispatcher de la fuente admitida")
+            scope = [f"--setenv=MASQELEC_R15_SOURCE={source}"]
+            frontend = ["--frontend", source]
+        elif self.diagnostic and self.admitted_source is None:
+            frontend = ["--frontend-diagnostic"]
+        else:
+            raise RuntimeError("Falta una fuente admitida para el frontend")
+        profile_b = [f"--property=DeviceAllow=/dev/fb{index} rw" for index in (1, 2, 3)]
+        self.call(SYSTEMD_RUN, f"--unit={FRONTEND}", *self.runtime_options(), *profile_b, *scope,
+                  f"--property=BindsTo={SUPERVISOR}", f"--property=After={SUPERVISOR}",
+                  str(self.root / "runtime/seccomp-launch"), *frontend)
+
+    def wait_frontend(self):
+        while True:
+            self.check_pvr()
+            if self.unit_status(FRONTEND)[0] not in {"activating", "active", "deactivating"}:
+                if self.property(FRONTEND, "Result") != "success":
+                    raise RuntimeError("El frontend terminó con error")
+                return
+            if self.kodi_state() != "stopped":
+                raise RuntimeError("Kodi reapareció durante la emulación")
+            time.sleep(1)
+
+    def stop_frontend(self):
+        if self.unit_status(FRONTEND)[0] not in {"inactive", "failed"}:
+            self.call("systemctl", "stop", FRONTEND, timeout=20)
+        self.wait_state(FRONTEND, {"inactive", "failed"}, 5)
+        cgroup = self.call("systemctl", "show", "-p", "ControlGroup", "--value",
+                           FRONTEND, check=False).stdout.strip()
+        self.verify_empty_cgroup(cgroup or "/system.slice/" + FRONTEND)
+
+    def cleanup(self):
+        # No firmware settings are altered. Process-local environment dies with the unit.
+        pass
+
+    def start_kodi(self):
+        state = self.kodi_state()
+        if state in {"unknown", "stopping"}:
+            raise RuntimeError(f"Estado de Kodi no apto para recuperación: {state}")
+        if state in {"stopped", "failed"}:
+            self.call("systemctl", "start", KODI, timeout=45)
+        until = time.monotonic() + 12
+        while time.monotonic() < until:
+            if self.kodi_active():
+                time.sleep(2)
+                if self.kodi_active():
+                    return
+            time.sleep(0.25)
+        raise TimeoutError("Kodi no mantuvo su proceso multimedia activo")
+
+
+def verify_trusted_install(root):
+    paths = ["runtime/supervisor.py", "runtime/seccomp-launch", "runtime/frontend.sh",
+             "runtime/retro-kodi-launch", "runtime/storage-setup.py", "lib/libseccomp.so.2",
+             "bin/emulationstation", "bin/retroarch", "runtime/r13/path_trust.py"]
+    if (root / "r15-engines.json").exists() or (root / "r15-engines.json").is_symlink():
+        paths.extend(("r15-engines.json", "runtime/r15/dispatch.py", "runtime/r14/library.py",
+                      "runtime/r14/profiles.py", "runtime/r13/master.py", "runtime/r13/storage.py",
+                      "runtime/gaming_v1.py", "runtime/native_ports/registry.py"))
+    tree = TrustedTree(root, paths)
+    tree.verify(tree.verify())
+
+
+def interrupted(signum, _frame):
+    raise InterruptedError(f"Señal {signum}")
+
+
+def launch_command(python, script, gaming_options=()):
+    script = str(script)
+    allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_.-"
+    if any(c not in allowed for c in python + script + "".join(gaming_options)):
+        raise ValueError("La ruta del paquete no es apta para ExecStopPost")
+    recovery = [
+        SYSTEMD_RUN, "--no-block", f"--unit={RECOVERY}", "--collect",
+        "--property=Type=oneshot", "--property=TimeoutStartSec=480s",
+        "--property=Restart=no", python, script, "recover", "--authorize-device", *gaming_options,
+    ]
+    return [
+        SYSTEMD_RUN, f"--unit={SUPERVISOR}", "--collect", "--property=Type=exec",
+        "--property=KillMode=control-group", "--property=TimeoutStopSec=180s",
+        "--property=Restart=no", "--property=ExecStopPost=" + " ".join(recovery),
+        python, script, "run", "--authorize-device", "--confirm-pvr-cloud-idle", *gaming_options,
+    ]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("launch", "run", "recover", "inspect", "isolation-check"))
+    parser.add_argument("--authorize-device", action="store_true")
+    parser.add_argument("--confirm-pvr-cloud-idle", action="store_true")
+    parser.add_argument("--gaming-cloud-addon", type=Path)
+    parser.add_argument("--gaming-source", choices=("LOCAL", "USB"), default="LOCAL")
+    parser.add_argument("--diagnostic", action="store_true")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    if args.action == "inspect":
+        platform = Systemd(root)
+        state = platform.kodi_state()
+        print(json.dumps({"kodi": state, "cgroup": platform.kodi_group}, ensure_ascii=False))
+        return 2 if state == "unknown" else 0
+    if not args.authorize_device:
+        parser.error("Las operaciones físicas requieren autorización explícita")
+    if args.action in {"launch", "run"} and not args.confirm_pvr_cloud_idle:
+        parser.error("Se requiere conformidad explícita de Tvheadend y Cloud")
+    if args.action in {"launch", "run"} and bool(args.gaming_cloud_addon) == args.diagnostic:
+        parser.error("Selecciona admisión Gaming v1 o diagnóstico explícito")
+    if os.geteuid() != 0:
+        parser.error("La activación del servicio requiere el gestor del sistema")
+    verify_trusted_install(root)
+    if args.action == "isolation-check":
+        # Explicit canary operation. It never writes the session journal or controls Kodi.
+        Path(LOCK_PATH).mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (Path(LOCK_PATH) / "session.lock").open("a") as lockfile:
+            fcntl.flock(lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            Systemd(root).isolation_preflight()
+        print("PASS unidad canario de aislamiento")
+        return 0
+    gaming = None
+    gaming_options = ()
+    if args.gaming_cloud_addon:
+        from gaming_v1 import Gaming, installed_command
+        exchange = installed_command(args.gaming_cloud_addon)
+        gaming = lambda boot, session: Gaming(exchange, boot, session=session)
+        gaming_options = ("--gaming-cloud-addon", str(args.gaming_cloud_addon), "--gaming-source", args.gaming_source)
+    elif args.diagnostic:
+        gaming_options = ("--diagnostic",)
+    if args.action == "launch":
+        subprocess.run(launch_command(sys.executable, Path(__file__).resolve(), gaming_options),
+                       check=True, timeout=12)
+        return 0
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGINT, interrupted)
+    platform = Systemd(root, manual_clearance=args.confirm_pvr_cloud_idle, diagnostic=args.diagnostic)
+    journal = Journal(JOURNAL_PATH, LOCK_PATH)
+    supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source)
+    result = supervisor.run() if args.action == "run" else supervisor.recover()
+    if args.action == "recover" and not journal.state["restore_pending"]:
+        return 0
+    return 0 if result else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
