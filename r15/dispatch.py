@@ -1,0 +1,303 @@
+"""Resolve an opaque ES selection within the existing R09 handoff."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+from xml.etree import ElementTree as XML
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+
+from r13.master import durable_replace
+from r13.storage import local_source, observed_block_devices, observed_mounts, resolve_usb
+from r14.library import combine, file_under, references
+from r14.profiles import directory, private_file
+
+TOKEN = re.compile(r"[a-f0-9]{64}")
+ABI = {"Amlogic-ng.arm": (1, 40), "Amlogic-ne.aarch64": (2, 183)}
+GATED = {"nes": "fceumm", "psx": "pcsx", "ports": "native", "psp": "standalone"}
+LIBRETRO = {"fceumm": (".nes",), "pcsx": (".cue", ".chd", ".m3u", ".pbp")}
+STANDALONE = {"psp": (".iso", ".cso")}
+
+
+def key_for(entry):
+    return hashlib.sha256(entry.key.encode()).hexdigest()
+
+
+def elf(path, expected):
+    with path.open("rb") as stream:
+        header = stream.read(64)
+    if (len(header) < 52 or header[:4] != b"\x7fELF" or header[5:7] != b"\x01\x01"
+            or (header[4], struct.unpack_from("<H", header, 18)[0]) != expected):
+        raise ValueError("Incompatible engine ABI")
+    if expected[0] == 1 and struct.unpack_from("<I", header, 36)[0] & 0x600 != 0x400:
+        raise ValueError("Incompatible ARM floating point ABI")
+
+
+def artifacts(root, records, name, abi=None):
+    if name not in records:
+        raise ValueError("Engine dependency unavailable")
+    path = file_under(root, root / name)
+    info = path.stat()
+    if info.st_mode & 0o022:
+        raise ValueError("Engine dependency is writable by other users")
+    with path.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if actual != records[name]:
+        raise ValueError("Engine integrity mismatch")
+    if abi:
+        elf(path, abi)
+    return path
+
+
+def sources(settings, admitted, *, mounts=None, devices=None):
+    mounts = observed_mounts() if mounts is None else mounts
+    if admitted == "LOCAL":
+        return (local_source(settings.get("local_root", "/storage/roms"), mounts=mounts),)
+    if admitted == "USB":
+        uuids = settings.get("usb_uuids", [])
+        if not isinstance(uuids, list) or not all(isinstance(item, str) and item for item in uuids):
+            raise ValueError("Invalid USB selection")
+        return resolve_usb(observed_block_devices() if devices is None else devices, mounts, enabled=True,
+                           selectors=tuple({"uuid": uuid} for uuid in uuids),
+                           folder=settings.get("usb_rom_root", "roms"))
+    raise ValueError("CLOUD_RESOURCE_UNVERIFIED")
+
+
+def select(entries, token):
+    if not TOKEN.fullmatch(token):
+        raise ValueError("Invalid launch marker")
+    for entry in entries:
+        if key_for(entry) == token and entry.available:
+            if entry.source == "cloud" or entry.strategy == "CLOUD_RESOURCE_UNVERIFIED":
+                raise ValueError("CLOUD_RESOURCE_UNVERIFIED")
+            return entry
+    raise ValueError("Game or source unavailable")
+
+
+def private_workspace(home, token):
+    for name in ("personal", f"personal/{token}"):
+        target = home / name
+        target.mkdir(mode=0o700, exist_ok=True)
+        directory(target, home)
+    return target
+
+
+def consume_marker(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+            raise ValueError("Untrusted R09 launch request")
+        raw = stream.read(66)
+    current = path.lstat()
+    if (info.st_dev, info.st_ino) != (current.st_dev, current.st_ino):
+        raise ValueError("R09 launch request changed")
+    path.unlink()
+    token = raw.decode("ascii").removesuffix("\n")
+    if not TOKEN.fullmatch(token) or raw != (token + "\n").encode():
+        raise ValueError("Malformed R09 launch request")
+    return token
+
+
+def local_game(entry, source, home, root, engine_plan, profile, *, run=subprocess.run, native=None):
+    """Run a packaged driver in the current R09 cgroup, using argv only."""
+    if entry.source != source.identity or entry.source == "cloud" or not entry.available:
+        raise ValueError("Selected resource no longer belongs to the admitted source")
+    abi = ABI[engine_plan["platform"]]
+    records = engine_plan["sha256"]
+    engine = profile.get("engine", GATED.get(entry.system))
+    if engine == "native" and entry.system == "ports" and native:
+        # The existing PortMaster/native registry owns executable, ABI and controller policy.
+        file_under(source.roms, entry.path)
+        return native(entry, profile, private_workspace(home, key_for(entry)))
+    if engine == "standalone" and entry.system in STANDALONE:
+        if entry.path.suffix.lower() not in STANDALONE[entry.system]:
+            raise ValueError("Unsupported standalone content")
+        binary = artifacts(root, records, f"bin/standalone/{entry.system}", abi)
+        command = [str(binary), str(file_under(source.roms, entry.path))]
+    elif engine in LIBRETRO and GATED.get(entry.system) == engine:
+        if entry.path.suffix.lower() not in LIBRETRO[engine]:
+            raise ValueError("Unsupported Libretro content")
+        binary = artifacts(root, records, "bin/retroarch", abi)
+        core = ("fceumm" if engine == "fceumm" else "pcsx_rearmed") + "_libretro.so"
+        library = artifacts(root, records, "cores/" + core, abi)
+        config_name = "config/nes.cfg" if engine == "fceumm" else "config/pcsx.cfg"
+        cfg = artifacts(root, records, config_name)
+        references(source, entry.path)
+        if entry.path.suffix.lower() == ".m3u":
+            fd = os.open(entry.path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as stream:
+                raw = stream.read(65537)
+            if len(raw) > 65536:
+                raise ValueError("Playlist exceeds the accredited PCSX limits")
+            rows = [line.strip() for line in raw.decode("utf-8-sig").splitlines()
+                    if line.strip() and not line.startswith("#")]
+            if not 2 <= len(rows) <= 8 or any(len(row.encode()) > 1022 for row in rows):
+                raise ValueError("Playlist exceeds the accredited PCSX limits")
+        command = [str(binary), "--config", str(cfg), "-L", str(library)]
+    else:
+        raise ValueError("Engine unavailable or mismatched")
+
+    workspace = private_workspace(home, key_for(entry))
+    environment = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
+                   "XDG_CONFIG_HOME": str(workspace), "LD_LIBRARY_PATH": str(root / "lib")}
+    for variable in ("LD_PRELOAD", "LD_AUDIT", "GLIBC_TUNABLES"):
+        environment.pop(variable, None)
+    if engine == "standalone":
+        return run(command, cwd=workspace, env=environment, check=False).returncode
+    bios = workspace / "bios"
+    bios.mkdir(mode=0o700, exist_ok=True)
+    directory(bios, home)
+    name = profile.get("bios")
+    if name is not None:
+        if engine != "pcsx" or name not in {"scph5500.bin", "scph5501.bin", "scph5502.bin"}:
+            raise ValueError("Unsupported BIOS selection")
+        expected = profile.get("bios_sha256")
+        if not isinstance(expected, str) or not TOKEN.fullmatch(expected):
+            raise ValueError("Missing BIOS integrity proof")
+        bios_root = directory(home / "bios", home)
+        with file_under(bios_root, bios_root / name).open("rb") as stream:
+            data = stream.read(512 * 1024 + 1)
+        if len(data) != 512 * 1024 or hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError("BIOS verification failed")
+        if (bios / name).exists() and (bios / name).read_bytes() != data:
+            raise ValueError("BIOS selection conflicts with the personal profile")
+        if not (bios / name).exists():
+            durable_replace(bios / name, data)
+    elif any(bios.iterdir()):
+        # A previous real BIOS must never become an unverified HLE dependency.
+        raise ValueError("Explicit BIOS approval required")
+    remaps = workspace / "remaps"
+    remaps.mkdir(mode=0o700, exist_ok=True)
+    directory(remaps, home)
+    if any(char in str(workspace) for char in '\r\n"\\'):
+        raise ValueError("Workspace cannot be expressed as a RetroArch setting")
+    with tempfile.NamedTemporaryFile(mode="w", dir=workspace, suffix=".cfg") as extra:
+        extra.write(f'system_directory = "{bios}"\n'
+                    f'savefile_directory = "{workspace}"\nsavestate_directory = "{workspace}"\n'
+                    f'input_remapping_directory = "{remaps}"\n'
+                    'savefiles_in_content_dir = "false"\nsavestates_in_content_dir = "false"\n'
+                    'config_save_on_exit = "false"\nnetwork_cmd_enable = "false"\n'
+                    'sort_savefiles_enable = "false"\nsort_savestates_enable = "false"\n')
+        extra.flush()
+        command += ["--appendconfig", extra.name, "--save", str(workspace / "game.srm"),
+                    "--savestate", str(workspace / "game.state"), str(entry.path)]
+        return run(command, cwd=workspace, env=environment, check=False).returncode
+
+
+def native_launcher(root, home, source, plan, *, run=subprocess.run):
+    """Offer the existing R12 recipe only when its reviewed adapter is installed."""
+    if not plan.get("native_abis"):
+        return None
+    from native_ports import registry
+
+    def launch(entry, profile, workspace):
+        if profile.get("refresh", "auto") != "auto":
+            raise ValueError("HDMI changes require the R12 supervisor profile")
+        # A .native entry names an existing registration. It never names a command.
+        game_id = registry.entry_id(entry.path, source.roms / "ports")
+        for path in (workspace / "saves", workspace / "shadercache"):
+            path.mkdir(mode=0o700, exist_ok=True)
+            directory(path, home)
+        data = directory(home / "native", home)
+        ports = directory(home / "native-content", home)
+        native = registry.select(game_id, ports, data, plan["native_abis"])
+        abi = (2, 183) if native.abi == "aarch64" else (1, 40)
+        adapter = artifacts(root, plan["sha256"], "bin/native/" + native.adapter, abi)
+        environment = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
+                       "LD_LIBRARY_PATH": str(root / "lib" / native.abi)}
+        for variable in ("LD_PRELOAD", "LD_AUDIT", "GLIBC_TUNABLES"):
+            environment.pop(variable, None)
+        command = [str(adapter), str(native.binary), str(native.content),
+                   str(workspace / "saves"), str(workspace / "shadercache"), str(native.controller_config)]
+        return run(command, cwd=workspace, env=environment, check=False).returncode
+
+    return launch
+
+
+def projection(entries, run_dir, home):
+    root = run_dir / "r15-catalog"
+    root.mkdir(mode=0o700, exist_ok=True)
+    config = home / ".emulationstation/es_systems.cfg"
+    systems = XML.Element("systemList")
+    if config.exists():
+        # Keep the C13 systems supplied by the existing profile.
+        systems = XML.parse(config).getroot()
+        if systems.tag != "systemList":
+            raise ValueError("Invalid ES profile configuration")
+    for node in list(systems):
+        if node.findtext("name", "").startswith("r15-"):
+            systems.remove(node)
+    for system in sorted({entry.system for entry in entries}):
+        section = root / system
+        section.mkdir(mode=0o700, exist_ok=True)
+        games = XML.Element("gameList")
+        for entry in entries:
+            if entry.system != system:
+                continue
+            marker = key_for(entry) + ".r15"
+            os.close(os.open(section / marker, os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600))
+            game = XML.SubElement(games, "game")
+            XML.SubElement(game, "path").text = "./" + marker
+            XML.SubElement(game, "name").text = entry.title
+        durable_replace(section / "gamelist.xml", XML.tostring(games, encoding="utf-8"))
+        item = XML.SubElement(systems, "system")
+        for key, value in {"name": "r15-" + system, "fullname": system.upper(), "path": str(section),
+                           "extension": ".r15", "command": "/bin/false", "platform": "ignore",
+                           "theme": system}.items():
+            XML.SubElement(item, key).text = value
+    durable_replace(run_dir / "r15-es_systems.cfg", XML.tostring(systems, encoding="utf-8"))
+
+
+def main():
+    action, *options = sys.argv[1:]
+    home = Path(os.environ["MASQELEC_DATA"])
+    run_dir = Path(os.environ["XDG_RUNTIME_DIR"])
+    directory(home, home)
+    directory(run_dir, run_dir)
+    root = Path(__file__).absolute().parents[2]
+    settings = json.loads(private_file(home / ".r15/sources.json", home).read_bytes())
+    available = sources(settings, os.environ["MASQELEC_R15_SOURCE"])
+    identities = {(row["source"], row["path"]): row["identity"]
+                  for row in settings.get("identity_proofs", [])}
+    entries = combine(available, identity_proofs=identities)
+    engine_plan = json.loads((root / "r15-engines.json").read_bytes())
+    if (root / "platform.txt").read_text().strip() != engine_plan["platform"]:
+        raise ValueError("Engine registry differs from the runtime platform")
+    if action == "preflight":
+        abi = ABI[engine_plan["platform"]]
+        for name in engine_plan["sha256"]:
+            artifacts(root, engine_plan["sha256"], name,
+                      abi if name.startswith(("cores/", "bin/")) else None)
+        print(json.dumps({"platform": engine_plan["platform"],
+                          "sources": [source.identity for source in available],
+                          "entries": len(entries),
+                          "engines": sorted(engine_plan["sha256"].keys())}))
+        return 0
+    if action == "prepare":
+        projection(entries, run_dir, home)
+        return 0
+    if action != "run" or len(options) != 1:
+        raise ValueError("Unknown R09 dispatch action")
+    if Path(options[0]) != run_dir / "r09-a6-pilot-handoff":
+        raise ValueError("Unexpected R09 marker path")
+    token = consume_marker(Path(options[0]))
+    entry = select(entries, token)
+    source, = (item for item in available if item.identity == entry.source)
+    return local_game(entry, source, home, root, engine_plan, settings.get("games", {}).get(token, {}),
+                      native=native_launcher(root, home, source, engine_plan))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError) as error:
+        print(f"R15: {error}", file=sys.stderr)
+        sys.exit(2)
