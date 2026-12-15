@@ -54,6 +54,8 @@ def launch(role_file, state, binary, arguments, inherited):
             raise ValueError("Invalid CLIENT profile fields")
         views = directory(profile["views"], home)
         personal = directory(profile["personal"], home)
+        if personal.is_relative_to(views) or views.is_relative_to(personal):
+            raise ValueError("Personal state and catalogue must be separate")
         alias = views / "current"
         if alias.is_symlink():
             generation = os.readlink(alias)
