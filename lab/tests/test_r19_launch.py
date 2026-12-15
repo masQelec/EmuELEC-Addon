@@ -5,6 +5,7 @@ import importlib
 import json
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -102,6 +103,24 @@ class KodiLaunch(unittest.TestCase):
                 sources.assert_called_once_with({**override, "identity_proofs": identities},
                                                 "LOCAL", protection=None)
             self.assertEqual(json.loads(profile.read_text())["local_root"], "/storage/old")
+
+
+    def test_frontend_accepts_kodi_credential_without_legacy_profile(self):
+        path = Path(__file__).resolve().parents[2] / "r15/frontend.sh"
+        source = path.read_text().split('mode=$1\n', 1)[1].split('case "$state"', 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            credentials = root / "credentials"
+            credentials.mkdir()
+            result_path = credentials / "source-preferences"
+            script = 'state="$1"; mode="$2"; MASQELEC_R15_SOURCE="$3"\n' + source.replace(
+                "/run/credentials/masqelec-retro-frontend.service", '"$state/credentials"')
+            run = lambda admitted: subprocess.run(
+                ["sh", "-c", script, "--", str(root), "USB", admitted], capture_output=True)
+            self.assertEqual(run("USB").returncode, 2)
+            result_path.write_text("{}")
+            self.assertEqual(run("USB").returncode, 0)
+            self.assertEqual(run("LOCAL").returncode, 2)
 
 
 class Recovery(unittest.TestCase):

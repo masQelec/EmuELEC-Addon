@@ -9,7 +9,9 @@ runtime=${RUNTIME_DIRECTORY:?Falta el directorio temporal de la unidad}
 mode=$1
 case "$mode" in
     LOCAL|USB)
-        if [ "${MASQELEC_R15_SOURCE:-}" != "$mode" ] || [ ! -f "$state/.r15/sources.json" ]; then
+        credentials=/run/credentials/masqelec-retro-frontend.service
+        if [ "${MASQELEC_R15_SOURCE:-}" != "$mode" ] ||
+           { [ ! -f "$state/.r15/sources.json" ] && [ ! -f "$credentials/source-preferences" ]; }; then
             printf '%s\n' 'No se pudo verificar la fuente admitida o el perfil del dispatcher' >&2
             exit 2
         fi

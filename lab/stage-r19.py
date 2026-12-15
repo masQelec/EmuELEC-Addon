@@ -17,6 +17,7 @@ DELTA = {
     "addon.xml": REPO / "r19/addon.xml",
     "default.py": REPO / "r15/kodi_entry.py",
     "runtime/supervisor.py": REPO / "lab/runtime/supervisor.py",
+    "runtime/frontend.sh": REPO / "r15/frontend.sh",
     "runtime/r13/storage.py": REPO / "r13/storage.py",
     "runtime/r15/dispatch.py": REPO / "r15/dispatch.py",
 }
