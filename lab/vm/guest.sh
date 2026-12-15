@@ -7,6 +7,8 @@ chmod 700 /var/lib/private
 mount -o bind,nosuid,nodev,noexec /storage/.masqelec-retro/data /var/lib/private/masqelec_retro
 chmod 700 /var/lib/private/masqelec_retro /storage/.masqelec-retro/data/.r15
 chmod 600 /storage/.masqelec-retro/data/.r15/sources.json
+(umask 077; printf '%s\n' '{"fixture":true}' >/run/r18-usb-snapshot.json)
+sources=$(cat /etc/r18-lab-sources)
 cat > /run/fix4-session.sh <<'INNER'
 #!/bin/sh
 set -eu
@@ -17,6 +19,10 @@ grep -E ' /storage |masqelec_retro | /var/lib/private ' /proc/self/mountinfo
 echo "FRONTEND_EXIT=$1"
 INNER
 for source in LOCAL USB; do
+credential=
+if [ "$source" = USB ]; then
+    credential=LoadCredential=usb-system-disks:/run/r18-usb-snapshot.json
+fi
 cat > "/run/systemd/system/r18-fix4-$source.service" <<INNER
 [Unit]
 Description=FIX4 $source DynamicUser laboratory
@@ -41,6 +47,7 @@ ReadOnlyPaths=/run
 ReadWritePaths=/run/masqelec-retro-runtime
 InaccessiblePaths=-/flash -/storage/.update -/storage/.config -/storage/.kodi/userdata -/storage/.masqelec-retro -/run/systemd/private -/run/dbus
 Environment=MASQELEC_R15_SOURCE=$source
+$credential
 ExecStart=/bin/sh /run/fix4-session.sh $source
 StandardOutput=tty
 StandardError=tty
@@ -48,7 +55,7 @@ TTYPath=/dev/ttyS0
 INNER
 done
 systemctl daemon-reload
-for source in LOCAL USB LOCAL; do
+for source in $sources; do
  systemctl start "r18-fix4-$source.service"
  /usr/bin/python3 -B - "$source" <<'PY'
 import sys
@@ -65,5 +72,7 @@ platform.verify_empty_cgroup("/system.slice/" + supervisor.FRONTEND)
 print("SUPERVISOR_RETURN=" + sys.argv[1])
 PY
 done
-test "$(grep -rl R18-FIX4 /var/lib/private/masqelec_retro/personal | wc -l)" -eq 2
+expected=1
+[ "$sources" != 'LOCAL USB LOCAL' ] || expected=2
+test "$(grep -rl R18-FIX4 /var/lib/private/masqelec_retro/personal | wc -l)" -eq "$expected"
 echo INTEGRATION_PASS

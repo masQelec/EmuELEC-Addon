@@ -12,6 +12,8 @@ import subprocess
 from .master import durable_replace
 
 LOCAL_DEFAULT = Path("/storage/roms")
+USB_PROTECTION = Path("/run/credentials/masqelec-retro-frontend.service/usb-system-disks")
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 SUPPORTED = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "vfat", "exfat", "ntfs", "ntfs3", "fuseblk"}
 IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")
 
@@ -134,12 +136,12 @@ def volume_mounts(device, number, mounts):
                                            or mount.fs == "fuseblk"))]
 
 
-def system_disks_known(mounts, sys_devices):
+def system_disks_known(mounts, sys_devices, *, essential=(Path("/flash"), Path("/storage"))):
     disks = set()
-    for essential in (Path("/flash"), Path("/storage")):
+    for path in essential:
         # A sandbox can stack an inaccessible tmpfs over /flash. Use the block backing.
         backings = {sys_devices / mount.block_number for mount in mounts
-                    if mount.root == essential and re.fullmatch(r"[0-9]+:[0-9]+", mount.block_number)
+                    if mount.root == path and re.fullmatch(r"[0-9]+:[0-9]+", mount.block_number)
                     and (sys_devices / mount.block_number).is_symlink()}
         if len(backings) != 1:
             return None
@@ -152,6 +154,40 @@ def system_disks_known(mounts, sys_devices):
             return None
         disks.add(physical)
     return disks
+
+
+def usb_protection_snapshot(mounts):
+    """Capture the protected system disks while both firmware mounts are visible."""
+    disks = system_disks_known(mounts, Path("/sys/dev/block"))
+    if not disks:
+        raise ValueError("No se pudieron identificar los discos del sistema")
+    return {
+        "boot_id": BOOT_ID.read_text().strip(),
+        "disks": [{"device": read_attribute(disk / "dev"), "inode": disk.stat().st_ino}
+                  for disk in sorted(disks)],
+    }
+
+
+def protected_usb_disks(snapshot, mounts, sys_devices):
+    if (not isinstance(snapshot, dict) or set(snapshot) != {"boot_id", "disks"}
+            or snapshot["boot_id"] != BOOT_ID.read_text().strip()
+            or not isinstance(snapshot["disks"], list) or not 1 <= len(snapshot["disks"]) <= 2):
+        raise ValueError("Protección USB inválida o de otro arranque")
+    protected = set()
+    for row in snapshot["disks"]:
+        if (not isinstance(row, dict) or set(row) != {"device", "inode"}
+                or not isinstance(row["device"], str) or not re.fullmatch(r"[0-9]+:[0-9]+", row["device"])
+                or type(row["inode"]) is not int):
+            raise ValueError("Identidad de disco del sistema inválida")
+        disk = (sys_devices / row["device"]).resolve(strict=True)
+        if (read_attribute(disk / "dev") != row["device"] or disk.stat().st_ino != row["inode"]
+                or (disk / "partition").is_file() or any((disk / "slaves").iterdir())):
+            raise ValueError("Cambió la identidad de un disco del sistema")
+        protected.add(disk)
+    storage = system_disks_known(mounts, sys_devices, essential=(Path("/storage"),))
+    if len(protected) != len(snapshot["disks"]) or not storage or not storage <= protected:
+        raise ValueError("La protección USB no corresponde al montaje de almacenamiento")
+    return protected
 
 
 def partition_identity(disk, volume):
@@ -193,12 +229,13 @@ def filesystem_uuid(device, number, udev, uuid_links):
     return match[1] if match and IDENTITY.fullmatch(match[1]) else None
 
 
-def observed_block_devices(*, mounts=None, block=Path("/sys/block"),
+def observed_block_devices(*, mounts=None, protection=None, block=Path("/sys/block"),
                            sys_devices=Path("/sys/dev/block"), udev=Path("/run/udev/data"),
                            uuid_links=Path("/dev/disk/by-uuid")):
     """Observe mounted USB volumes without invoking a mount manager."""
     mounts = observed_mounts() if mounts is None else mounts
-    system = system_disks_known(mounts, sys_devices)
+    system = (system_disks_known(mounts, sys_devices) if protection is None
+              else protected_usb_disks(protection, mounts, sys_devices))
     if system is None:
         return ()
     devices = []

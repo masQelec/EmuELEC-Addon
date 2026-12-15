@@ -25,6 +25,10 @@ for path in ("login.defs", "os-release", "nsswitch.conf"):
 (root / "etc/group").write_text("root:x:0:\nnogroup:x:65534:\n")
 (root / "etc/machine-id").touch()
 (root / "etc/hostname").write_text("fix4-lab\n")
+vm_source = os.environ.get("R18_VM_SOURCE", "LOCAL USB LOCAL")
+if vm_source not in {"LOCAL", "USB", "LOCAL USB LOCAL"}:
+    raise ValueError("Invalid source selection for the VM")
+(root / "etc/r18-lab-sources").write_text(vm_source + "\n")
 installed = set()
 
 
@@ -96,10 +100,12 @@ needle = 'if __name__ == "__main__":\n    try:'
 assert needle in data
 dispatch.write_text(data.replace(needle, '''ABI["Amlogic-ng.arm"] = (2, 62)
 from r13.storage import Mount
+USB_PROTECTION = Path("/run/credentials/r18-fix4-USB.service/usb-system-disks")
 observed_mounts = lambda: [Mount("/dev/r18", Path("/storage"), "ext4", False)]
-observed_block_devices = lambda **kwargs: [
-    {"type":"part", "tran":"usb", "path":"/dev/r18", "uuid":"R18-KINGSTON"}
-]
+def observed_block_devices(*, protection, **kwargs):
+    if protection != {"fixture": True}:
+        raise ValueError("Missing authenticated device fixture")
+    return [{"type":"part", "tran":"usb", "path":"/dev/r18", "uuid":"R18-KINGSTON"}]
 ''' + needle))
 src = root.parent / "engine.c"
 src.write_text(r'''

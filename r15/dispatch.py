@@ -15,7 +15,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 
 from r13.master import durable_replace
-from r13.storage import local_source, observed_block_devices, observed_mounts, resolve_usb
+from r13.storage import USB_PROTECTION, local_source, observed_block_devices, observed_mounts, resolve_usb
 from r14.library import combine, file_under, references
 from r14.profiles import directory, read_profile, state_directory
 from r16.engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES
@@ -55,7 +55,7 @@ def artifacts(root, records, name, abi=None):
     return path
 
 
-def sources(settings, admitted, *, mounts=None, devices=None):
+def sources(settings, admitted, *, mounts=None, devices=None, protection=None):
     mounts = observed_mounts() if mounts is None else mounts
     if admitted == "LOCAL":
         return (local_source(settings.get("local_root", "/storage/roms"), mounts=mounts),)
@@ -63,7 +63,8 @@ def sources(settings, admitted, *, mounts=None, devices=None):
         uuids = settings.get("usb_uuids", [])
         if not isinstance(uuids, list) or not all(isinstance(item, str) and item for item in uuids):
             raise ValueError("Invalid USB selection")
-        return resolve_usb(observed_block_devices(mounts=mounts) if devices is None else devices, mounts, enabled=True,
+        return resolve_usb(observed_block_devices(mounts=mounts, protection=protection) if devices is None else devices,
+                           mounts, enabled=True,
                            selectors=tuple({"uuid": uuid} for uuid in uuids),
                            folder=settings.get("usb_rom_root", "roms"))
     raise ValueError("CLOUD_RESOURCE_UNVERIFIED")
@@ -194,7 +195,10 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
                     f'input_remapping_directory = "{remaps}"\n'
                     'savefiles_in_content_dir = "false"\nsavestates_in_content_dir = "false"\n'
                     'config_save_on_exit = "false"\nnetwork_cmd_enable = "false"\n'
-                    'sort_savefiles_enable = "false"\nsort_savestates_enable = "false"\n')
+                    'sort_savefiles_enable = "false"\nsort_savestates_enable = "false"\n'
+                    # In this pinned RetroArch, 4 opens the menu and 2 quits (L3 + R3).
+                    'input_menu_toggle_gamepad_combo = "4"\ninput_quit_gamepad_combo = "2"\n'
+                    'quit_press_twice = "false"\n')
         extra.flush()
         command += ["--appendconfig", extra.name, "--save", str(workspace / "game.srm"),
                     "--savestate", str(workspace / "game.state")]
@@ -302,7 +306,11 @@ def main():
     directory(run_dir, run_dir)
     root = Path(__file__).absolute().parents[2]
     settings = read_profile(home / ".r15/sources.json", home)
-    available = sources(settings, os.environ["MASQELEC_R15_SOURCE"])
+    admitted = os.environ["MASQELEC_R15_SOURCE"]
+    protection = None
+    if admitted == "USB":
+        protection = read_profile(USB_PROTECTION, USB_PROTECTION.parent)
+    available = sources(settings, admitted, protection=protection)
     identities = {(row["source"], row["path"]): row["identity"]
                   for row in settings.get("identity_proofs", [])}
     entries = combine(available, identity_proofs=identities)

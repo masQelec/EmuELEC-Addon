@@ -21,3 +21,22 @@ El contrato Gaming v1 sigue fijado a
 La ventana física terminó con Cloud 2.3.36.1 y el addon previo
 restaurados. R18-FIX4 permanece congelado para un próximo piloto
 expresamente autorizado. [Reproducción y evidencias](R18-REPRODUCTION.md).
+
+## Revisión del modo Gaming nativo
+
+R09 conserva la ejecución nativa exclusiva con Kodi detenido. La
+revisión distingue el coste a medir de los fallos de integración
+en USB y salida de RetroArch. El protocolo de comparación mantiene
+grabaciones, servicios y montajes. [Arquitectura y mediciones](NATIVE-GAMING.md).
+
+## R18-FIX5
+
+- PASS LAB del traspaso USB con `LoadCredential` y de la
+  configuración de salida normal de RetroArch. Candidatos congelados
+  sobre FIX4. El modo ordinario conserva el recuperador y carece del
+  plazo externo del piloto.
+- NG: `232dfec77f89e48b94a2375049c2d56d7b4a466e7705d8233fa266de339befad`.
+  NE: `a5eabd1d57561caf8c3e5995798e0146255657e62a7c4d989a977ba3c3db5534`.
+  [Receta FIX5](../lab/stage-fix5.py).
+- Pendientes salida y partidas físicas, Kingston en sandbox, R09
+  5/8 y recorrido gráfico R19. [Protocolo de medición](NATIVE-GAMING.md).

@@ -27,6 +27,26 @@ class SettingsStorageTests(unittest.TestCase):
             storage.Mount("/dev/sda2", Path("/storage"), "ext4", False, "8:2"),
         ]
 
+    def test_supervisor_evidence_recovers_usb_without_exposing_flash(self):
+        other = self.disk("sdb", "8:16")
+        self.partition(other, "sdb1", "8:17", "GAMES")
+        self.partition(self.boot, "sda3", "8:3", "BOOT_EXTRA")
+        mounts = self.system[1:] + [self.mount("games", "8:17"), self.mount("boot extra", "8:3")]
+        boot = storage.BOOT_ID.read_text().strip()
+        evidence = {"boot_id": boot, "disks": [{"device": "8:0", "inode": self.boot.stat().st_ino}]}
+        options = dict(mounts=mounts, block=self.block, sys_devices=self.sys_devices,
+                       udev=self.udev, uuid_links=self.links)
+        self.assertEqual(storage.observed_block_devices(**options), ())
+        volume, = storage.observed_block_devices(**options, protection=evidence)
+        self.assertEqual(volume["uuid"], "GAMES")
+        for invalid in (
+            evidence | {"boot_id": "previous boot"},
+            evidence | {"disks": [{"device": "8:0", "inode": 0}]},
+            evidence | {"disks": [{"device": "8:16", "inode": other.stat().st_ino}]},
+        ):
+            with self.subTest(snapshot=invalid), self.assertRaises(ValueError):
+                storage.observed_block_devices(**options, protection=invalid)
+
     def disk(self, name, number, *, usb=True):
         bus = self.root / ("usb-controller" if usb else "internal-controller")
         bus.mkdir(exist_ok=True)

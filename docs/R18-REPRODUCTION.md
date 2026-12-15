@@ -6,6 +6,10 @@ byte a byte. El laboratorio mantiene esos insumos fuera del repositorio.
 La publicación aporta los módulos, el código del launcher y supervisor,
 las recetas de preparación y las pruebas.
 
+Para generar FIX4, usar la versión de estas recetas en
+`09fc6aec5ce425513c8e91a2098a57a73e6287d3`. El árbol actual contiene
+FIX5, cuya receta parte del FIX4 congelado.
+
 | Arquitectura | R16, SHA-256 de SHA256SUMS | FIX4, SHA-256 de SHA256SUMS |
 | --- | --- | --- |
 | NG | `13b7c8230e8919cbafc6e71f66fe9de36f7f4e1f8a62a5e7fd4d6faad78e02ea` | `093127f49d14f5379b988062510d3798f897944d2e4437e283c9b8c714b878c0` |

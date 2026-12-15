@@ -473,9 +473,19 @@ class Systemd:
         else:
             raise RuntimeError("Falta una fuente admitida para el frontend")
         profile_b = [f"--property=DeviceAllow=/dev/fb{index} rw" for index in (1, 2, 3)]
-        self.call(SYSTEMD_RUN, f"--unit={FRONTEND}", *self.runtime_options(), *profile_b, *scope,
-                  f"--property=BindsTo={SUPERVISOR}", f"--property=After={SUPERVISOR}",
-                  str(self.root / "runtime/seccomp-launch"), *frontend)
+        command = [SYSTEMD_RUN, f"--unit={FRONTEND}", *self.runtime_options(), *profile_b, *scope,
+                   f"--property=BindsTo={SUPERVISOR}", f"--property=After={SUPERVISOR}"]
+        launch = [str(self.root / "runtime/seccomp-launch"), *frontend]
+        if self.admitted_source != "USB":
+            self.call(*command, *launch)
+            return
+        from r13.storage import USB_PROTECTION, observed_mounts, usb_protection_snapshot
+
+        snapshot = usb_protection_snapshot(observed_mounts())
+        with tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH) as credential:
+            json.dump(snapshot, credential)
+            credential.flush()
+            self.call(*command, f"--property=LoadCredential={USB_PROTECTION.name}:{credential.name}", *launch)
 
     def wait_frontend(self):
         while True:

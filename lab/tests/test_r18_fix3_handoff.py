@@ -23,6 +23,8 @@ class HandoffTests(unittest.TestCase):
         self.runtime = self.area / "runtime"
         self.data = self.area / "data"
         self.runtime_dir = self.area / "run"
+        self.unit = f"emuelec-fix5-{self.area.name}.service"
+        self.credential = Path(f"/run/user/{os.getuid()}/credentials/{self.unit}/usb-system-disks")
         for path in (self.runtime, self.data, self.runtime_dir, self.area / "bin",
                      self.area / "fixtures", self.data / ".r15"):
             path.mkdir(mode=0o700)
@@ -44,12 +46,14 @@ class HandoffTests(unittest.TestCase):
         # Substitute only kernel observations for the two synthetic source folders.
         fixture = f'''
 from r13.storage import Mount
+USB_PROTECTION = Path({str(self.credential)!r})
 observed_mounts = lambda: [
     Mount("/dev/sdb1", Path({str(self.area)!r}), "ext4", False),
 ]
-observed_block_devices = lambda **kwargs: [
-    {{"path": "/dev/sdb1", "type": "part", "tran": "usb", "uuid": {UUID!r}}},
-]
+def observed_block_devices(*, protection, **kwargs):
+    if protection != {{"fixture": True}}:
+        raise ValueError("Missing authenticated device fixture")
+    return [{{"path": "/dev/sdb1", "type": "part", "tran": "usb", "uuid": {UUID!r}}}]
 '''
         fixed_dispatch.write_text(body.replace('if __name__ == "__main__":\n    try:',
                                                fixture + '\nif __name__ == "__main__":\n    try:'))
@@ -101,10 +105,11 @@ fi
         launcher = str(self.runtime / "seccomp-launch")
         binary_index = argv.index(launcher)
         env = [item for item in argv[:binary_index] if item.startswith("--setenv=MASQELEC_R15_SOURCE=")]
+        credentials = [item for item in argv[:binary_index] if item.startswith("--property=LoadCredential=")]
         if altered is not None:
             env = [] if not altered else [f"--setenv=MASQELEC_R15_SOURCE={altered}"]
         return subprocess.run(
-            ["systemd-run", "--user", "--wait", "--pipe", "--collect", *env,
+            ["systemd-run", "--user", "--wait", "--pipe", "--collect", f"--unit={self.unit}", *env, *credentials,
              "--setenv=R18_PARENT_SECRET=fixture", "/usr/bin/setpriv", "--inh-caps=-all", "--", *argv[binary_index:]], timeout=18,
             capture_output=True, text=True,
         )
@@ -119,9 +124,27 @@ fi
         self.assertEqual(fake.method_calls, [unittest.mock.call.prepare(source), unittest.mock.call.confirm()])
         self.assertEqual(journal.state["cloud_session"], "r18-session")
         self.assertEqual(journal.state["phase"], "CLOUD_CONFIRMED")
-        with patch.object(platform, "call") as call:
+        commands = []
+
+        def capture(*args):
+            command = list(args)
+            for index, option in enumerate(command):
+                if option.startswith("--property=LoadCredential="):
+                    name, source = option.rsplit(":", 1)
+                    supplied = Path(source)
+                    self.assertEqual(supplied.stat().st_mode & 0o777, 0o600)
+                    fixture = self.area / "snapshot.json"
+                    fixture.write_bytes(supplied.read_bytes())
+                    command[index] = f"{name}:{fixture}"
+            commands.append(command)
+
+        with patch.object(platform, "call", side_effect=capture), \
+                patch("supervisor.LOCK_PATH", self.area), \
+                patch("r13.storage.usb_protection_snapshot", return_value={"fixture": True}):
             platform.start_frontend()
-        return list(call.call_args.args)
+        command, = commands
+        self.assertFalse(any("RuntimeMaxSec" in item for item in command))
+        return command
 
     def test_local_and_usb_reach_their_distinct_catalogs(self):
         self.build_harness()
