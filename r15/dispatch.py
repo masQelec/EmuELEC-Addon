@@ -277,7 +277,9 @@ def projection(entries, run_dir, home):
         if systems.tag != "systemList":
             raise ValueError("Invalid ES profile configuration")
     for node in list(systems):
-        if node.findtext("name", "").startswith("r15-"):
+        diagnostic = (node.findtext("name") == "nes" and node.findtext("path") == "~/roms/nes"
+                      and node.findtext("command") == "retro-kodi-launch %ROM%")
+        if node.findtext("name", "").startswith("r15-") or diagnostic:
             systems.remove(node)
     for system in sorted({entry.system for entry in entries}):
         section = root / system

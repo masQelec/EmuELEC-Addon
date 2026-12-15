@@ -123,6 +123,27 @@ class KodiLaunch(unittest.TestCase):
             self.assertEqual(run("LOCAL").returncode, 2)
 
 
+    def test_normal_projection_hides_only_the_old_diagnostic_system(self):
+        from xml.etree import ElementTree as ET
+        from r15.dispatch import projection
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            configuration = root / ".emulationstation/es_systems.cfg"
+            configuration.parent.mkdir()
+            legacy = (
+                "<systemList><system><name>nes</name><path>~/roms/nes</path>"
+                "<command>retro-kodi-launch %ROM%</command></system>"
+                "<system><name>r15-stale</name></system>"
+                "<system><name>cloud-c13</name></system></systemList>"
+            )
+            configuration.write_text(legacy)
+            projection([], root, root)
+            result = ET.parse(root / "r15-es_systems.cfg")
+            self.assertEqual([node.text for node in result.findall("./system/name")], ["cloud-c13"])
+            self.assertEqual(configuration.read_text(), legacy)
+
+
 class Recovery(unittest.TestCase):
     def test_external_recovery_releases_after_supervisor_exits(self):
         for fail in (False, True):
