@@ -69,3 +69,19 @@ msgstr "Play from {0}"
 msgctxt "#31018"
 msgid "Settings"
 msgstr "Settings"
+
+msgctxt "#31020"
+msgid "Start EmuELEC"
+msgstr "Start EmuELEC"
+
+msgctxt "#31021"
+msgid "Connect or enable a configured USB library."
+msgstr "Connect or enable a configured USB library."
+
+msgctxt "#31022"
+msgid "Could not migrate the existing EmuELEC profile."
+msgstr "Could not migrate the existing EmuELEC profile."
+
+msgctxt "#31023"
+msgid "Start EmuELEC? Kodi will stop. Continue only with PVR and Cloud idle."
+msgstr "Start EmuELEC? Kodi will stop. Continue only with PVR and Cloud idle."

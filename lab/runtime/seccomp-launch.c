@@ -217,6 +217,9 @@ static bool device_policy(void)
             bool graphic = (has_mali && number == mali.st_rdev)
                            || (has_drm && number == drm.st_rdev);
             bool display = has_fb && number == fb.st_rdev;
+#ifdef R20_NG_PROFILE_B
+            display |= major_no == 29 && minor_no >= 1 && minor_no <= 3;
+#endif
             graphics |= graphic && strchr(permissions, 'w');
             allowed = graphic || display
                       || (major_no == 1 && (minor_no == 3 || minor_no == 5 ||
@@ -302,10 +305,10 @@ int main(int argc, char **argv)
         return refuse("ruta del lanzador o descriptores no verificables");
     self[length] = '\0';
     if (runtime) {
-        const char *directory = "/storage/.kodi/addons/script.masqelec.retro.prototype/runtime";
+        const char *directory = "/storage/.kodi/addons/script.emuelec.masqelec/runtime";
         int size = snprintf(script, sizeof(script), "%s/frontend.sh", directory);
         if (!unit_boundary() || size < 0 || (size_t)size >= sizeof(script)
-            || strcmp(self, "/storage/.kodi/addons/script.masqelec.retro.prototype/runtime/seccomp-launch")
+            || strcmp(self, "/storage/.kodi/addons/script.emuelec.masqelec/runtime/seccomp-launch")
             || !immutable(directory, true) || !immutable(self, false) || !immutable(script, false))
             return refuse("ruta del runtime no autorizada");
     }

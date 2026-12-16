@@ -1,0 +1,12 @@
+[Unit]
+Description=Prepare private EmuELEC storage boundaries
+DefaultDependencies=no
+RequiresMountsFor=/storage
+After=local-fs-pre.target
+Before=var-lib-private-masqelec_retro.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+ExecStart=/usr/bin/python3 -B /storage/.kodi/addons/script.emuelec.masqelec/runtime/storage-setup.py

@@ -1,0 +1,12 @@
+[Unit]
+Description=Reconcile the EmuELEC journal after boot
+RequiresMountsFor=/storage
+After=kodi.service
+ConditionPathExists=/storage/.config/masqelec-retro-prototype-supervisor/state.json
+ConditionPathExists=/storage/.kodi/addons/script.emuelec.masqelec/runtime/supervisor.py
+
+[Service]
+Type=oneshot
+TimeoutStartSec=480s
+Restart=no
+ExecStart=/usr/bin/python3 /storage/.kodi/addons/script.emuelec.masqelec/runtime/supervisor.py recover --authorize-device

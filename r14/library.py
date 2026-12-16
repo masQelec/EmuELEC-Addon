@@ -39,7 +39,8 @@ def file_under(root, path):
 
 
 def references(source, path):
-    path = file_under(source.roms, path)
+    boundary = source.library if source.library is not None and path.is_relative_to(source.library / "ports") else source.roms
+    path = file_under(boundary, path)
     if path.suffix.lower() not in {".cue", ".m3u"}:
         return (path,)
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -82,7 +83,7 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
     result = {}
     for source in sources:  # Kodi settings already supply priority order.
         for system, formats in SUPPORTED.items():
-            parent = source.roms / system
+            parent = source.system_directory(system)
             try:
                 if not stat.S_ISDIR(parent.lstat().st_mode) or parent.lstat().st_dev != source.roms.lstat().st_dev:
                     continue
@@ -103,7 +104,7 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
             for item in entries:
                 if item in dependencies:
                     continue
-                relative = item.relative_to(source.roms).as_posix()
+                relative = (Path("ports") / item.name).as_posix() if system == "ports" else item.relative_to(source.roms).as_posix()
                 proof = proofs.get((source.identity, relative))
                 if proof is not None and not IDENTITY.fullmatch(proof):
                     raise ValueError("Untrusted game identity")

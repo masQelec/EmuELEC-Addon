@@ -67,7 +67,8 @@ def sources(settings, admitted, *, mounts=None, devices=None, protection=None):
         return resolve_usb(observed_block_devices(mounts=mounts, protection=protection) if devices is None else devices,
                            mounts, enabled=True,
                            selectors=tuple({"uuid": uuid} for uuid in uuids),
-                           folder=settings.get("usb_rom_root", "roms"))
+                           folder=settings.get("usb_rom_root", "roms"),
+                           common_layout=settings.get("common_layout", False))
     raise ValueError("CLOUD_RESOURCE_UNVERIFIED")
 
 
@@ -75,9 +76,11 @@ def select(entries, token):
     if not TOKEN.fullmatch(token):
         raise ValueError("Invalid launch marker")
     for entry in entries:
-        if key_for(entry) == token and entry.available:
-            if entry.source == "cloud" or entry.strategy == "CLOUD_RESOURCE_UNVERIFIED":
-                raise ValueError("CLOUD_RESOURCE_UNVERIFIED")
+        if key_for(entry) != token:
+            continue
+        if entry.source == "cloud" or entry.strategy == "CLOUD_RESOURCE_UNVERIFIED":
+            raise ValueError("CLOUD_RESOURCE_UNVERIFIED")
+        if entry.available:
             return entry
     raise ValueError("Game or source unavailable")
 
@@ -116,7 +119,7 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
     engine = profile.get("engine", GATED.get(entry.system))
     if engine == "native" and entry.system == "ports" and native:
         # The existing PortMaster/native registry owns executable, ABI and controller policy.
-        file_under(source.roms, entry.path)
+        file_under(source.library or source.roms, entry.path)
         return native(entry, profile, private_workspace(home, key_for(entry)))
     if engine == "standalone" and entry.system in STANDALONE:
         if entry.path.suffix.lower() not in STANDALONE[entry.system]:
@@ -153,10 +156,11 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
         environment.pop(variable, None)
     if engine == "standalone":
         return run(command, cwd=workspace, env=environment, check=False).returncode
-    return retroarch(command, entry.path, workspace, home, environment, engine, profile, run)
+    return retroarch(command, entry.path, workspace, home, environment, engine, profile, run,
+                     library=source.library)
 
 
-def retroarch(command, content, workspace, home, environment, engine, profile, run):
+def retroarch(command, content, workspace, home, environment, engine, profile, run, *, library=None):
     """Reuse the same local persistence and configuration for games and Libretro ports."""
     bios = workspace / "bios"
     bios.mkdir(mode=0o700, exist_ok=True)
@@ -171,8 +175,12 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
         expected = profile.get("bios_sha256")
         if not isinstance(expected, str) or not TOKEN.fullmatch(expected):
             raise ValueError("Missing BIOS integrity proof")
-        bios_root = directory(home / "bios", home)
-        with file_under(bios_root, bios_root / name).open("rb") as stream:
+        if library is not None and os.path.lexists(library / "bios" / name):
+            bios_file = file_under(library, library / "bios" / name)
+        else:
+            bios_root = directory(home / "bios", home)
+            bios_file = file_under(bios_root, bios_root / name)
+        with bios_file.open("rb") as stream:
             data = stream.read(size + 1)
         if len(data) != size or hashlib.sha256(data).hexdigest() != expected:
             raise ValueError("BIOS verification failed")
@@ -223,7 +231,7 @@ def native_launcher(root, home, source, plan, *, run=subprocess.run):
             abi = ABI[plan["platform"]]
             def verified(path, *, executable=False):
                 return artifacts(root, plan["sha256"], path, abi if executable else None)
-            recipe = resolve(entry.path, source.roms, plan["ports"], verified)
+            recipe = resolve(entry.path, source.library or source.roms, plan["ports"], verified)
             env = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
                    "XDG_CONFIG_HOME": str(workspace), "XDG_CACHE_HOME": str(workspace / "cache"),
                    "LD_LIBRARY_PATH": os.pathsep.join(map(str, (*recipe.libraries, root / "lib")))}
@@ -246,7 +254,7 @@ def native_launcher(root, home, source, plan, *, run=subprocess.run):
             return run([str(recipe.executable), *arguments], cwd=workspace, env=env, check=False).returncode
         if not plan.get("native_abis"):
             raise ValueError("R12 adapter unavailable for this port")
-        game_id = registry.entry_id(entry.path, source.roms / "ports")
+        game_id = registry.entry_id(entry.path, source.system_directory("ports"))
         for path in (workspace / "saves", workspace / "shadercache"):
             path.mkdir(mode=0o700, exist_ok=True)
             directory(path, home)
@@ -264,6 +272,13 @@ def native_launcher(root, home, source, plan, *, run=subprocess.run):
         return run(command, cwd=workspace, env=environment, check=False).returncode
 
     return launch
+
+
+def catalog_entries(available, settings, *, c13_view=None):
+    """Combine the admitted local snapshot and an already verified C13 view."""
+    identities = {(row["source"], row["path"]): row["identity"]
+                  for row in settings.get("identity_proofs", [])}
+    return combine(available, cloud=c13_view, identity_proofs=identities)
 
 
 def projection(entries, run_dir, home):
@@ -323,9 +338,9 @@ def main():
     if admitted == "USB":
         protection = read_profile(USB_PROTECTION, USB_PROTECTION.parent)
     available = sources(settings, admitted, protection=protection)
-    identities = {(row["source"], row["path"]): row["identity"]
-                  for row in settings.get("identity_proofs", [])}
-    entries = combine(available, identity_proofs=identities)
+    if admitted == "USB" and settings.get("common_layout") and not available:
+        raise ValueError("No matching admitted USB library")
+    entries = catalog_entries(available, settings)
     engine_plan = json.loads((root / "r15-engines.json").read_bytes())
     if (root / "platform.txt").read_text().strip() != engine_plan["platform"]:
         raise ValueError("Engine registry differs from the runtime platform")

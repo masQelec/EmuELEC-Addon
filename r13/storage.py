@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import fcntl
 import json
 from pathlib import Path
+from typing import Optional
 import re
 import stat
 import subprocess
@@ -12,6 +13,7 @@ import subprocess
 from .master import durable_replace
 
 LOCAL_DEFAULT = Path("/storage/roms")
+COMMON_ROMS = Path("emulators/roms")
 USB_PROTECTION = Path("/run/credentials/masqelec-retro-frontend.service/usb-system-disks")
 SOURCE_PREFERENCES = USB_PROTECTION.with_name("source-preferences")
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
@@ -33,6 +35,12 @@ class Source:
     identity: str
     roms: Path
     readonly: bool
+    library: Optional[Path] = None
+
+    def system_directory(self, system):
+        if system == "ports" and self.library is not None:
+            return self.library / "ports"
+        return self.roms / system
 
 
 def absolute_local(path):
@@ -54,7 +62,7 @@ def local_source(path=LOCAL_DEFAULT, *, mounts):
     return Source("local", absolute_local(path), mount.readonly)
 
 
-def resolve_usb(devices, mounts, *, enabled, selectors=(), folder="roms"):
+def resolve_usb(devices, mounts, *, enabled, selectors=(), folder="roms", common_layout=False):
     if not enabled:
         return ()
     subdir = Path(folder)
@@ -95,17 +103,25 @@ def resolve_usb(devices, mounts, *, enabled, selectors=(), folder="roms"):
         if len(candidates) != 1:
             continue
         mount, = candidates
-        path = mount.root / subdir
-        try:
-            root = absolute_local(path)
-        except (ValueError, FileNotFoundError):
-            continue
-        if any(other.root != mount.root and root.is_relative_to(other.root)
-               and other.root.is_relative_to(mount.root) for other in mounts):
+        layouts = ((COMMON_ROMS, True), (subdir, False)) if common_layout else ((subdir, False),)
+        for directory, common in layouts:
+            try:
+                root = absolute_local(mount.root / directory)
+            except (ValueError, FileNotFoundError):
+                continue
+            library = root.parent if common else None
+            boundary = library if common else root
+            if any(other.root != mount.root and
+                   (boundary.is_relative_to(other.root) or
+                    common and other.root.is_relative_to(boundary))
+                   and other.root.is_relative_to(mount.root) for other in mounts):
+                continue
+            break
+        else:
             continue
         if identity in sources and sources[identity].roms != root:
             raise ValueError("Ambiguous configured USB identity")
-        sources[identity] = Source("usb-" + identity, root, mount.readonly)
+        sources[identity] = Source("usb-" + identity, root, mount.readonly, library)
     return tuple(sources.values())
 
 
@@ -275,7 +291,10 @@ def observed_mounts(path=Path("/proc/self/mountinfo")):
 
 
 def validate_source_preferences(values):
-    if not isinstance(values, dict) or set(values) != {"local_root", "usb_uuids", "usb_rom_root"}:
+    required = {"local_root", "usb_uuids", "usb_rom_root"}
+    if (not isinstance(values, dict) or not required <= values.keys()
+            or values.keys() - required - {"common_layout"}
+            or type(values.get("common_layout", False)) is not bool):
         raise ValueError("Invalid source preferences")
     for key in ("local_root", "usb_rom_root"):
         text = values[key]
