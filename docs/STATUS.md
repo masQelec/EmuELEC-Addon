@@ -91,19 +91,21 @@ Detalle en `audit/r18-exit/physical/RESULTS.md`.
 
 ## R19 · Juegos y Ajustes
 
-PASS LAB del punto de entrada Juegos. El mando dispone de opciones
-LOCAL/USB y Ajustes. Se usan las carpetas y UUID configurados tras
-confirmación. El supervisor entrega las preferencias al dispatcher
-como credencial de solo lectura y aplica los gates del runtime.
+PASS físico NG de Juegos y Ajustes con mando. LOCAL abre y juega con
+el Kingston retirado. USB conserva la partida local y se expulsa desde
+KodiELEC Settings. Ambos ciclos normales terminan en RELEASED/NORMAL
+automático y restauran Kodi y HDMI sin reinicio.
 
-El recuperador independiente completa RELEASE después de que el
-supervisor salga de su cgroup. Seis pruebas dirigidas y una regresión
-del trayecto LOCAL/USB PASS. Candidatos preparados sobre R18 sin
-recompilar binarios con [la receta de R19](../lab/stage-r19.py).
+NG queda como instalación de desarrollo, con respaldos y Cloud
+2.3.36.3 `8573d6ec654a8dafccc42694d0841948e010c6b3`. Código efectivo del
+addon `cb5fb7380025cf1cf8e5078f299ae05c72575218`. ES
+`3097bf6bcc08e25a24cc1f9067d9e04df801d96f`.
 
-- NG: `bf1d2fc78619cde3f86ebc674676403d0b6ffacb11cc0a0fc6b078cd540dedae`.
-- NE: `5e0944178864350a1f5ce05b00ba65c51f98a564a78151fb66d6a63898b6001b`.
+- NG: `867180c63ef2fbd60c3facffe82504ae7485d4ecaa69a161a5e7c707473326ca`.
+- NE: `ae8c8bffec9769a5343666e2cf55175b1dab38b3f4bd0946d6c685a0e2cd821d`.
+- R09 5/8. Un error 203/EXEC en el paquete de diagnóstico impidió llegar
+  a RetroArch. Kodi recuperado. Modos del diagnóstico corregidos en el
+  laboratorio. Pendiente acceso SSH para ejecutar los tres casos.
 
-Pendientes la navegación y el lanzamiento desde Kodi con el mando,
-la verificación física del nuevo cierre Gaming v1 y los tres casos
-R09 con sus autorizaciones. Evidencias en `audit/r19/RESULTS.md`.
+[Receta de R19](../lab/stage-r19.py). Evidencias en
+`audit/r19/physical/RESULTS.md` del laboratorio.
