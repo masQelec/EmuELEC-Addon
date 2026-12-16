@@ -103,9 +103,14 @@ addon `cb5fb7380025cf1cf8e5078f299ae05c72575218`. ES
 
 - NG: `867180c63ef2fbd60c3facffe82504ae7485d4ecaa69a161a5e7c707473326ca`.
 - NE: `ae8c8bffec9769a5343666e2cf55175b1dab38b3f4bd0946d6c685a0e2cd821d`.
-- R09 5/8. Un error 203/EXEC en el paquete de diagnóstico impidió llegar
-  a RetroArch. Kodi recuperado. Modos del diagnóstico corregidos en el
-  laboratorio. Pendiente acceso SSH para ejecutar los tres casos.
+- R09 8/8 físico. RetroArch devolvió 1 en inicialización, 124 en
+  timeout y 137 con SIGKILL autorizado. Recuperación independiente,
+  HDMI y RELEASE confirmados entre casos. El gate protegió el
+  escaneo de Kodi hasta que terminó.
+- Instalación de desarrollo conservada en NG con respaldos y
+  exclusividad devuelta a Cloud. Siguiente fase: catálogo gráfico
+  C13 MASTER/CLIENT y después ejecución remota cuando Cloud acredite
+  la autorización correspondiente.
 
 [Receta de R19](../lab/stage-r19.py). Evidencias en
 `audit/r19/physical/RESULTS.md` del laboratorio.
