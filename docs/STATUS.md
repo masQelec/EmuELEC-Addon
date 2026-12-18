@@ -83,6 +83,20 @@ persistencia por procedencia y las pruebas pendientes en NG y NE.
   manifiestos, temas y arte PASS. La interfaz real de ambos destinos
   requiere una nueva ventana autorizada.
 
+## Consolidación · USB portátil en laboratorio
+
+- `0.0.7~lab2` guarda partidas, estados, capturas y configuración
+  particular en el USB propietario. VM offline PASS con dos DynamicUser
+  y puntos de montaje distintos. Escritura directa en ROM y BIOS
+  rechazada por el sandbox. R22 sigue PARTIAL.
+- PASS LAB de traspaso de metadatos al gamelist USB con un fixture de la
+  estructura nativa, incluidos favoritos, estadísticas y arte. Siguen
+  pendientes las colecciones, el acceso a un proveedor de scraping y el
+  contrato Cloud para selección desde el catálogo conjunto.
+- Árboles y ZIP de desarrollo por ABI verificados. Véanse hashes,
+  alcance y procedimiento de actualización en la
+  [auditoría de consolidación](CONSOLIDATION.md).
+
 ## Catálogo combinado
 
 La navegación combinada conserva la admisión LOCAL/USB y la vista C13

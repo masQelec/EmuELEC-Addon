@@ -1,0 +1,123 @@
+"""Reconcile native EmulationStation edits with each writable USB gamelist."""
+
+from collections import defaultdict
+import hashlib
+import os
+from pathlib import Path
+from xml.etree import ElementTree as XML
+
+from r14.library import ART_FIELDS, ART_FORMATS, GAMELIST_LIMIT, TEXT_FIELDS, file_under, gamelist_path
+from r15.usb_persistence import Personal
+
+FIELDS = ("name", *TEXT_FIELDS, "favorite", "playcount", "lastplayed", *ART_FIELDS)
+
+
+def read_gamelist(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        raw = stream.read(GAMELIST_LIMIT + 1)
+    if len(raw) > GAMELIST_LIMIT or b"<!DOCTYPE" in raw.upper():
+        raise ValueError("Gamelist USB inválido o demasiado grande")
+    parser = XML.XMLParser(target=XML.TreeBuilder(insert_comments=True))
+    root = XML.fromstring(raw.decode("utf-8-sig"), parser=parser)
+    if root.tag != "gameList":
+        raise ValueError("Gamelist USB inválido")
+    return root, hashlib.sha256(raw).hexdigest()
+
+
+def trusted_art(parent, value):
+    path = Path(value)
+    try:
+        art = file_under(parent, path) if path.is_absolute() else gamelist_path(parent, value)
+    except (ValueError, OSError):
+        return None
+    if art.suffix.lower() not in ART_FORMATS:
+        return None
+    return "./" + art.relative_to(parent).as_posix()
+
+
+def changes(row, before, entry, parent, section, personal):
+    current = {"name": entry.title, **dict(entry.metadata)}
+    result = {}
+    for field in FIELDS:
+        element = row.find(field)
+        if element is None:
+            continue
+        value = (element.text or "").strip()
+        original = before.findtext(field, "").strip()
+        if value == original:
+            continue
+        if current.get(field, "") != original:
+            raise ValueError("Los metadatos USB cambiaron mientras EmulationStation estaba abierto")
+        if field in ART_FIELDS and value:
+            existing = trusted_art(parent, value)
+            if existing is None:
+                staged = section / value
+                try:
+                    staged = file_under(section, staged)
+                except (ValueError, OSError):
+                    continue
+                if staged.parent != section / "images" or staged.suffix.lower() not in ART_FORMATS:
+                    continue
+                value = personal.art(staged)
+            else:
+                value = existing
+        if field == "name" and not value:
+            continue
+        result[field] = value[:16384 if field == "desc" else 1024]
+    return result
+
+
+def update(rows, directory):
+    path = directory / "gamelist.xml"
+    try:
+        path = file_under(directory, path)
+        document, previous = read_gamelist(path)
+    except FileNotFoundError:
+        document, previous = XML.Element("gameList"), None
+    known = {}
+    for row in document.findall("game"):
+        try:
+            file = gamelist_path(directory, row.findtext("path", "").strip())
+        except (ValueError, OSError):
+            continue
+        known.setdefault(file, row)
+    for entry, fields in rows:
+        row = known.get(entry.path)
+        if row is None:
+            row = XML.SubElement(document, "game")
+            XML.SubElement(row, "path").text = "./" + entry.path.relative_to(directory).as_posix()
+        for field, value in fields.items():
+            previous_field = row.find(field)
+            if previous_field is not None:
+                row.remove(previous_field)
+            if value:
+                XML.SubElement(row, field).text = value
+    return XML.tostring(document, encoding="utf-8", xml_declaration=True), previous
+
+
+def reconcile(entries, sources, runtime, credential, key_for):
+    writable = {source.identity: source for source in sources if not source.readonly}
+    for system in sorted({entry.system for entry in entries if entry.source in writable}):
+        section = runtime / "r15-catalog" / system
+        document, _ = read_gamelist(section / "gamelist.xml")
+        previous, _ = read_gamelist(runtime / ("r15-baseline-" + system + ".xml"))
+        baseline = {row.findtext("path"): row for row in previous.findall("game")}
+        projected = {row.findtext("path"): row for row in document.findall("game")}
+        per_source = defaultdict(list)
+        for entry in entries:
+            if entry.system != system or entry.source not in writable:
+                continue
+            marker = "./" + key_for(entry) + ".r15"
+            row, before = projected.get(marker), baseline.get(marker)
+            if row is None or before is None:
+                continue
+            directory = writable[entry.source].system_directory(system)
+            personal = Personal(credential, entry.source, system, key_for(entry))
+            fields = changes(row, before, entry, directory, section, personal)
+            if fields:
+                per_source[entry.source].append((entry, fields))
+        for identity, rows in per_source.items():
+            directory = writable[identity].system_directory(system)
+            content, previous = update(rows, directory)
+            Personal(credential, identity, system, key_for(rows[0][0])).gamelist(content, previous)

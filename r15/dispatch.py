@@ -1,5 +1,4 @@
 """Resolve an opaque ES selection within the existing R09 handoff."""
-from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -112,20 +111,53 @@ def consume_marker(path):
 
 
 def local_game(entry, source, home, root, engine_plan, profile, *, run=subprocess.run, native=None,
-               runtime_dir=None):
+               runtime_dir=None, usb_credential=None):
     """Run a packaged driver in the current R09 cgroup, using argv only."""
     if entry.source != source.identity or entry.source == "cloud" or not entry.available:
         raise ValueError("Selected resource no longer belongs to the admitted source")
+    usb = source.identity.startswith("usb-")
+    if usb and runtime_dir is None:
+        raise ValueError("Falta el espacio temporal de la biblioteca USB")
+    if usb:
+        directory(runtime_dir, runtime_dir)
+        with tempfile.TemporaryDirectory(dir=runtime_dir, prefix="emuelec-usb-") as scratch:
+            boundary = Path(scratch)
+            workspace = private_workspace(boundary, key_for(entry))
+            personal = None
+            if not source.readonly:
+                from r15.usb_persistence import Personal
+
+                if usb_credential is None:
+                    raise ValueError("El almacenamiento personal del USB no está disponible")
+                personal = Personal(usb_credential, source.identity, entry.system, key_for(entry))
+                personal.load(workspace)
+                try:
+                    selected = read_profile(workspace / "game-profile.json", boundary)
+                except FileNotFoundError:
+                    selected = {}
+                if not isinstance(selected, dict) or selected.keys() - {"engine", "bios", "bios_sha256", "refresh"}:
+                    raise ValueError("Configuración particular USB inválida")
+                profile = {**profile, **selected}
+            status = launch_game(entry, source, home, root, engine_plan, profile, run, native,
+                                 workspace, boundary)
+            if status == 0 and personal is not None:
+                personal.save(workspace)
+            return status
+    workspace = private_workspace(home, key_for(entry))
+    return launch_game(entry, source, home, root, engine_plan, profile, run, native, workspace, home)
+
+
+def launch_game(entry, source, home, root, engine_plan, profile, run, native, workspace, boundary):
     abi = ABI[engine_plan["platform"]]
     records = engine_plan["sha256"]
     engine = profile.get("engine", GATED.get(entry.system))
     readonly_usb = source.identity.startswith("usb-") and source.readonly
-    if readonly_usb and (runtime_dir is None or engine not in SYSTEM_ENGINES.get(entry.system, ())):
+    if readonly_usb and engine not in SYSTEM_ENGINES.get(entry.system, ()):
         raise ValueError("Este juego requiere un USB con escritura")
     if engine == "native" and entry.system == "ports" and native:
         # The existing PortMaster/native registry owns executable, ABI and controller policy.
         file_under(source.library or source.roms, entry.path)
-        return native(entry, profile, private_workspace(home, key_for(entry)))
+        return native(entry, profile, workspace)
     if engine == "standalone" and entry.system in STANDALONE:
         if entry.path.suffix.lower() not in STANDALONE[entry.system]:
             raise ValueError("Unsupported standalone content")
@@ -154,26 +186,18 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
     else:
         raise ValueError("Engine unavailable or mismatched")
 
-    if readonly_usb:
-        directory(runtime_dir, runtime_dir)
-        transient = tempfile.TemporaryDirectory(dir=runtime_dir, prefix="emuelec-usb-ro-")
-    else:
-        transient = nullcontext()
-    with transient as scratch:
-        boundary = Path(scratch) if scratch else home
-        workspace = private_workspace(boundary, key_for(entry))
-        environment = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
-                       "XDG_CONFIG_HOME": str(workspace), "LD_LIBRARY_PATH": str(root / "lib")}
-        for variable in ("LD_PRELOAD", "LD_AUDIT", "GLIBC_TUNABLES"):
-            environment.pop(variable, None)
-        if engine == "standalone":
-            return run(command, cwd=workspace, env=environment, check=False).returncode
-        return retroarch(command, entry.path, workspace, home, environment, engine, profile, run,
-                         library=source.library, workspace_root=boundary)
+    environment = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
+                   "XDG_CONFIG_HOME": str(workspace), "LD_LIBRARY_PATH": str(root / "lib")}
+    for variable in ("LD_PRELOAD", "LD_AUDIT", "GLIBC_TUNABLES"):
+        environment.pop(variable, None)
+    if engine == "standalone":
+        return run(command, cwd=workspace, env=environment, check=False).returncode
+    return retroarch(command, entry.path, workspace, home, environment, engine, profile, run,
+                     library=source.library, workspace_root=boundary, portable=boundary != home)
 
 
 def retroarch(command, content, workspace, home, environment, engine, profile, run, *, library=None,
-              workspace_root=None):
+              workspace_root=None, portable=False):
     """Reuse the same local persistence and configuration for games and Libretro ports."""
     bios = workspace / "bios"
     bios.mkdir(mode=0o700, exist_ok=True)
@@ -221,6 +245,11 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
                     # In this pinned RetroArch, 4 opens the menu and 2 quits (L3 + R3).
                     'input_menu_toggle_gamepad_combo = "4"\ninput_quit_gamepad_combo = "2"\n'
                     'quit_press_twice = "false"\n')
+        if portable:
+            captures = workspace / "screenshots"
+            captures.mkdir(mode=0o700, exist_ok=True)
+            directory(captures, workspace_root)
+            extra.write(f'screenshot_directory = "{captures}"\n')
         extra.flush()
         command += ["--appendconfig", extra.name, "--save", str(workspace / "game.srm"),
                     "--savestate", str(workspace / "game.state")]
@@ -256,11 +285,11 @@ def native_launcher(root, home, source, plan, *, run=subprocess.run):
                 return retroarch([str(binary), "--config", str(config), "-L", str(recipe.core)],
                                  recipe.content, workspace, home, env, "port", {}, run)
             (workspace / "cache").mkdir(mode=0o700, exist_ok=True)
-            directory(workspace / "cache", home)
+            directory(workspace / "cache", workspace)
             if recipe.content is not None:
                 saves = workspace / "saves"
                 saves.mkdir(mode=0o700, exist_ok=True)
-                directory(saves, home)
+                directory(saves, workspace)
                 arguments = ["-iwad", str(recipe.content), "-savedir", str(saves)]
             else:
                 arguments = []
@@ -270,7 +299,7 @@ def native_launcher(root, home, source, plan, *, run=subprocess.run):
         game_id = registry.entry_id(entry.path, source.system_directory("ports"))
         for path in (workspace / "saves", workspace / "shadercache"):
             path.mkdir(mode=0o700, exist_ok=True)
-            directory(path, home)
+            directory(path, workspace)
         data = directory(home / "native", home)
         ports = directory(home / "native-content", home)
         native = registry.select(game_id, ports, data, plan["native_abis"])
@@ -324,7 +353,11 @@ def projection(entries, run_dir, home):
             XML.SubElement(game, "name").text = title
             for name, value in entry.metadata:
                 XML.SubElement(game, name).text = value
-        durable_replace(section / "gamelist.xml", XML.tostring(games, encoding="utf-8"))
+        gamelist = XML.tostring(games, encoding="utf-8")
+        durable_replace(section / "gamelist.xml", gamelist)
+        if any(entry.system == system and entry.source.startswith("usb-") and not entry.readonly
+               for entry in entries):
+            durable_replace(run_dir / ("r15-baseline-" + system + ".xml"), gamelist)
         item = XML.SubElement(systems, "system")
         for key, value in {"name": "r15-" + system, "fullname": system.upper(), "path": str(section),
                            "extension": ".r15", "command": "/bin/false", "platform": "ignore",
@@ -378,6 +411,13 @@ def main():
         defaults(home, root)
         projection(entries, run_dir, home)
         return 0
+    if action == "commit":
+        if admitted == "USB" and any(not source.readonly for source in available):
+            from r15.usb_gamelist import reconcile
+            from r15.usb_persistence import CREDS
+
+            reconcile(entries, available, run_dir, read_profile(CREDS, CREDS.parent), key_for)
+        return 0
     if action != "run" or len(options) != 1:
         raise ValueError("Unknown R09 dispatch action")
     if Path(options[0]) != run_dir / "r09-a6-pilot-handoff":
@@ -385,8 +425,15 @@ def main():
     token = consume_marker(Path(options[0]))
     entry = select(entries, token)
     source, = (item for item in available if item.identity == entry.source)
-    return local_game(entry, source, home, root, engine_plan, settings.get("games", {}).get(token, {}),
-                      native=native_launcher(root, home, source, engine_plan), runtime_dir=run_dir)
+    usb_credential = None
+    if admitted == "USB" and not source.readonly:
+        from r15.usb_persistence import CREDS
+
+        usb_credential = read_profile(CREDS, CREDS.parent)
+    game_profile = {} if admitted == "USB" else settings.get("games", {}).get(token, {})
+    return local_game(entry, source, home, root, engine_plan, game_profile,
+                      native=native_launcher(root, home, source, engine_plan), runtime_dir=run_dir,
+                      usb_credential=usb_credential)
 
 
 if __name__ == "__main__":

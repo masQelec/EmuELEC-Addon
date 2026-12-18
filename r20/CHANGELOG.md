@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.7~lab2
+
+- Partidas, estados, capturas y configuración particular en el USB propietario.
+- Traspaso de ediciones de EmulationStation al gamelist USB y conservación de
+  sus rutas de imágenes relativas.
+
 ## 0.0.7~lab1
 
 - Identidad EmuELEC y arte original declarado en Kodi.

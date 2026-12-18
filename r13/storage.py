@@ -28,6 +28,7 @@ class Mount:
     fs: str
     readonly: bool
     block_number: str = ""
+    mount_id: int = 0
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,8 @@ class Source:
     roms: Path
     readonly: bool
     library: Optional[Path] = None
+    volume: Optional[Path] = None
+    mount_id: int = 0
 
     def system_directory(self, system):
         if system == "ports" and self.library is not None:
@@ -121,7 +124,7 @@ def resolve_usb(devices, mounts, *, enabled, selectors=(), folder="roms", common
             continue
         if identity in sources and sources[identity].roms != root:
             raise ValueError("Ambiguous configured USB identity")
-        sources[identity] = Source("usb-" + identity, root, mount.readonly, library)
+        sources[identity] = Source("usb-" + identity, root, mount.readonly, library, mount.root, mount.mount_id)
     return tuple(sources.values())
 
 
@@ -283,10 +286,10 @@ def observed_mounts(path=Path("/proc/self/mountinfo")):
         details, separator, backend = line.partition(" - ")
         if not separator:
             raise ValueError("Invalid kernel mount table")
-        _, _, number, _, target, options, *_ = details.split()
+        mount_id, _, number, _, target, options, *_ = details.split()
         kind, device, super_options = backend.split(maxsplit=2)
         result.append(Mount(unescape(device), Path(unescape(target)), kind,
-                            "ro" in options.split(",") or "ro" in super_options.split(","), number))
+                            "ro" in options.split(",") or "ro" in super_options.split(","), number, int(mount_id)))
     return result
 
 

@@ -1,0 +1,383 @@
+"""Transfer personal data through the supervisor without exposing USB writes to the engine."""
+
+from contextlib import ExitStack, contextmanager
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import socket
+import stat
+from tempfile import TemporaryFile
+from threading import Event, Thread
+from xml.etree import ElementTree as XML
+from zipfile import ZipFile
+
+from r13.path_trust import descriptor_mount
+from r13.storage import IDENTITY
+from r14.library import ART_FORMATS, GAMELIST_LIMIT, SUPPORTED, SYSTEM
+
+CREDENTIAL = "usb-persistence"
+CREDS = Path("/run/credentials/masqelec-retro-frontend.service") / CREDENTIAL
+MAX_BYTES = 128 * 1024 * 1024
+ART_LIMIT = 8 * 1024 * 1024
+DIGEST = re.compile(r"[0-9a-f]{64}")
+DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+REGULAR = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+
+def frame(stream, reply=None):
+    if reply is not None:
+        stream.write(json.dumps(reply).encode() + b"\n")
+        stream.flush()
+        return
+    line = stream.readline(4097)
+    if len(line) > 4096 or not line.endswith(b"\n"):
+        raise ValueError("Invalid USB persistence frame")
+    return json.loads(line)
+
+
+def transfer(source, destination, size):
+    digest = hashlib.sha256()
+    remaining = size
+    while remaining:
+        block = source.read(min(remaining, 256 * 1024))
+        if not block:
+            raise OSError("Truncated USB persistence transfer")
+        digest.update(block)
+        if destination is not None:
+            destination.write(block)
+        remaining -= len(block)
+    return digest.hexdigest()
+
+
+def gamelist_commands(root):
+    return {XML.tostring(node) for node in root.iter()
+            if node.tag.lower() in {"command", "launchcommand", "script"}}
+
+
+def gamelist(data):
+    text = data.decode("utf-8-sig")
+    if "<!DOCTYPE" in text.upper() or len(data) > GAMELIST_LIMIT:
+        raise ValueError("Invalid USB gamelist")
+    try:
+        root = XML.fromstring(text)
+    except XML.ParseError as error:
+        raise ValueError("Invalid USB gamelist") from error
+    if root.tag != "gameList":
+        raise ValueError("Invalid USB gamelist")
+    return root
+
+
+def art_header(signature, extension):
+    if extension == ".png":
+        return signature.startswith(b"\x89PNG\r\n\x1a\n")
+    if extension == ".webp":
+        return signature[:4] == b"RIFF" and signature[8:12] == b"WEBP"
+    return signature.startswith(b"\xff\xd8\xff")
+
+
+def open_dir(parent, component, mount, *, create=False):
+    if create:
+        try:
+            os.mkdir(component, 0o755, dir_fd=parent)
+            os.fsync(parent)
+        except FileExistsError:
+            pass
+    child = os.open(component, DIRECTORY, dir_fd=parent)
+    if descriptor_mount(child) != mount:
+        os.close(child)
+        raise ValueError("USB persistence crossed a mount")
+    return child
+
+
+@contextmanager
+def volume_path(path, mount, parts, *, create=False):
+    """Pin each path component by descriptor and refuse links and nested mounts."""
+    with ExitStack() as stack:
+        current = os.open("/", DIRECTORY)
+        stack.callback(os.close, current)
+        for part in path.parts[1:]:
+            current = os.open(part, DIRECTORY, dir_fd=current)
+            stack.callback(os.close, current)
+        if descriptor_mount(current) != mount or os.fstatvfs(current).f_flag & os.ST_RDONLY:
+            raise ValueError("El USB propietario ya no está disponible para escritura")
+        for part in parts:
+            current = open_dir(current, part, mount, create=create)
+            stack.callback(os.close, current)
+        yield current
+
+
+@contextmanager
+def snapshot(directory, mount, name):
+    try:
+        fd = os.open(name, REGULAR, dir_fd=directory)
+    except FileNotFoundError:
+        yield None, 0, None
+        return
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if (descriptor_mount(fd) != mount or not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1 or info.st_size > MAX_BYTES):
+            raise ValueError("Invalid USB snapshot")
+        digest = transfer(stream, None, info.st_size)
+        stream.seek(0)
+        yield stream, info.st_size, digest
+
+
+class Broker:
+    """Own only the portable snapshot store, scoped to mounted volumes for one session."""
+
+    def __init__(self, path, sources):
+        self.path = path
+        self.secret = secrets.token_hex(32)
+        self.volumes = {}
+        for source in sources:
+            if source.readonly or source.volume is None:
+                continue
+            fd = os.open(source.roms, DIRECTORY)
+            try:
+                mount = descriptor_mount(fd)
+                if source.mount_id and source.mount_id != mount:
+                    raise ValueError("El montaje USB cambió antes de preparar la sesión")
+                with volume_path(source.volume, mount, ()):
+                    self.volumes[source.identity] = (source, mount)
+            finally:
+                os.close(fd)
+        self.done = Event()
+
+    def __enter__(self):
+        self.listener = socket.socket(socket.AF_UNIX)
+        try:
+            self.listener.bind(str(self.path))
+            self.path.chmod(0o666)
+            self.listener.listen(2)
+            self.listener.settimeout(0.25)
+            self.worker = Thread(target=self.serve, daemon=True)
+            self.worker.start()
+        except BaseException:
+            self.listener.close()
+            raise
+        return {"socket": str(self.path), "secret": self.secret}
+
+    def __exit__(self, *exc):
+        self.done.set()
+        self.listener.close()
+        self.path.unlink(missing_ok=True)
+        self.worker.join(timeout=1)
+
+    def serve(self):
+        while not self.done.is_set():
+            try:
+                connection, _ = self.listener.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            try:
+                with connection:
+                    connection.settimeout(5)
+                    with connection.makefile("rwb") as stream:
+                        try:
+                            self.request(stream)
+                        except (OSError, ValueError, TypeError, KeyError) as error:
+                            frame(stream, {"error": str(error)})
+            except OSError:
+                continue
+
+    def request(self, stream):
+        request = frame(stream)
+        if not isinstance(request, dict) or not hmac.compare_digest(str(request.get("secret", "")), self.secret):
+            raise ValueError("USB persistence authentication failed")
+        operation, identity, system, token = (request[key] for key in ("op", "source", "system", "token"))
+        if (operation not in {"load", "save", "gamelist", "art"} or not IDENTITY.fullmatch(identity)
+                or not SYSTEM.fullmatch(system) or not DIGEST.fullmatch(token)):
+            raise ValueError("Invalid USB persistence key")
+        source, mount = self.volumes[identity]
+        volume = source.volume
+        parents = ("emulators", "personal", "emuelec-v1", identity, system)
+        name = token + ".zip"
+        mode, limit = 0o600, MAX_BYTES
+        if operation in {"gamelist", "art"}:
+            if system not in SUPPORTED:
+                raise ValueError("Invalid USB gamelist platform")
+            parents = source.system_directory(system).relative_to(volume).parts
+            name, mode, limit = "gamelist.xml", 0o644, GAMELIST_LIMIT
+        if operation == "art":
+            extension = request["extension"]
+            if extension not in ART_FORMATS:
+                raise ValueError("Invalid USB artwork extension")
+            parents += ("images",)
+            name, limit = token + extension, ART_LIMIT
+        if operation == "load":
+            with ExitStack() as stack:
+                try:
+                    directory = stack.enter_context(volume_path(volume, mount, parents))
+                except FileNotFoundError:
+                    frame(stream, {"size": 0, "sha256": None})
+                    return
+                with snapshot(directory, mount, name) as (source, size, digest):
+                    frame(stream, {"size": size, "sha256": digest})
+                    if size:
+                        transfer(source, stream, size)
+                        stream.flush()
+            return
+        size, expected = request["size"], request["previous"]
+        if type(size) is not int or not 0 < size <= limit or (
+                expected is not None and not DIGEST.fullmatch(expected)):
+            raise ValueError("Invalid USB save size or revision")
+        with volume_path(volume, mount, parents, create=operation in {"save", "art"}) as directory:
+            with snapshot(directory, mount, name) as (original, _, actual):
+                if actual != expected and not (operation == "art" and actual == token):
+                    raise ValueError("La partida USB cambió desde su lectura")
+                allowed_commands = (gamelist_commands(gamelist(original.read(GAMELIST_LIMIT + 1)))
+                                    if operation == "gamelist" and original else set())
+            temporary = ".pending-" + secrets.token_hex(16)
+            fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_RDWR, mode, dir_fd=directory)
+            try:
+                with os.fdopen(fd, "w+b") as target:
+                    os.fchmod(fd, mode)
+                    digest = transfer(stream, target, size)
+                    if operation in {"art", "gamelist"}:
+                        target.seek(0)
+                    if operation == "art" and (digest != token or not art_header(target.read(12), extension)):
+                        raise ValueError("Invalid USB artwork")
+                    if operation == "gamelist" and gamelist_commands(gamelist(target.read(size))) - allowed_commands:
+                        raise ValueError("El gamelist USB contiene comandos nuevos")
+                    target.flush()
+                    os.fsync(target.fileno())
+                if self.done.is_set():
+                    raise OSError("USB session closed")
+                with volume_path(volume, mount, parents) as visible:
+                    if not os.path.samestat(os.fstat(visible), os.fstat(directory)):
+                        raise ValueError("USB persistence directory changed")
+                with snapshot(directory, mount, name) as (_, _, actual):
+                    if actual != expected and not (operation == "art" and actual == token):
+                        raise ValueError("La partida USB cambió durante la escritura")
+                if digest != actual:
+                    os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+                    os.fsync(directory)
+            finally:
+                try:
+                    os.unlink(temporary, dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+        frame(stream, {"sha256": digest})
+
+
+def archive_path(name):
+    parts = name.split("/")
+    return (len(parts) <= 16 and all(part not in {"", ".", ".."} and len(part) <= 255
+                                    and not any(ord(c) < 32 or c in '\\:' for c in part)
+                                    for part in parts))
+
+
+def restore_archive(stream, workspace):
+    with ZipFile(stream) as archive:
+        members = archive.infolist()
+        if (len(members) > 4096 or sum(item.file_size for item in members) > MAX_BYTES
+                or len({item.filename for item in members}) != len(members)
+                or any(not archive_path(item.filename) for item in members)):
+            raise ValueError("El archivo personal USB no es válido")
+        for item in members:
+            path = workspace / item.filename
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "wb") as target, archive.open(item) as source:
+                shutil.copyfileobj(source, target)
+
+
+def create_archive(stream, workspace):
+    with ZipFile(stream, "w") as archive:
+        root_device = workspace.stat().st_dev
+        size = count = 0
+        for parent, directories, files in os.walk(workspace):
+            directories.sort()
+            if Path(parent) == workspace:
+                directories[:] = [name for name in directories if name not in {"bios", "cache", "shadercache"}]
+            for name in sorted(files):
+                path = Path(parent) / name
+                relative = path.relative_to(workspace).as_posix()
+                fd = os.open(path, REGULAR)
+                with os.fdopen(fd, "rb") as source:
+                    info = os.fstat(fd)
+                    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                            or info.st_dev != root_device or not archive_path(relative)):
+                        raise ValueError("Invalid personal file")
+                    size += info.st_size
+                    count += 1
+                    if size > MAX_BYTES or count > 4096:
+                        raise ValueError("Los datos personales USB exceden el límite")
+                    with archive.open(relative, "w") as target:
+                        transfer(source, target, info.st_size)
+    if stream.tell() > MAX_BYTES:
+        raise ValueError("Los datos personales USB exceden el límite")
+
+
+class Personal:
+    def __init__(self, credential, source, system, token):
+        self.credential = credential
+        self.key = {"secret": credential["secret"], "source": source, "system": system, "token": token}
+        self.previous = None
+
+    @contextmanager
+    def connect(self, operation, **options):
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(25)
+            connection.connect(self.credential["socket"])
+            with connection.makefile("rwb") as stream:
+                frame(stream, {**self.key, "op": operation, **options})
+                yield stream
+
+    @staticmethod
+    def response(stream):
+        result = frame(stream)
+        if "error" in result:
+            raise ValueError(result["error"])
+        return result
+
+    def load(self, workspace):
+        with self.connect("load") as stream:
+            reply = self.response(stream)
+            self.previous = reply["sha256"]
+            if reply["size"]:
+                with TemporaryFile(dir=workspace.parent) as data:
+                    if transfer(stream, data, reply["size"]) != self.previous:
+                        raise ValueError("USB snapshot digest mismatch")
+                    restore_archive(data, workspace)
+
+    def save(self, workspace):
+        with TemporaryFile(dir=workspace.parent) as data:
+            create_archive(data, workspace)
+            size = data.tell()
+            data.seek(0)
+            with self.connect("save", size=size, previous=self.previous) as stream:
+                digest = transfer(data, stream, size)
+                stream.flush()
+                if self.response(stream)["sha256"] != digest:
+                    raise ValueError("USB save digest mismatch")
+
+    def gamelist(self, data, previous):
+        with self.connect("gamelist", size=len(data), previous=previous) as stream:
+            stream.write(data)
+            stream.flush()
+            if self.response(stream)["sha256"] != hashlib.sha256(data).hexdigest():
+                raise ValueError("USB gamelist digest mismatch")
+
+    def art(self, asset):
+        size = asset.stat().st_size
+        if not 0 < size <= ART_LIMIT:
+            raise ValueError("La imagen USB excede el límite")
+        with os.fdopen(os.open(asset, REGULAR), "rb") as file:
+            digest = transfer(file, None, size)
+            file.seek(0)
+            extension = asset.suffix.lower()
+            with self.connect("art", size=size, previous=None, extension=extension, token=digest) as stream:
+                transfer(file, stream, size)
+                stream.flush()
+                if self.response(stream)["sha256"] != digest:
+                    raise ValueError("USB art digest mismatch")
+        return "./images/" + digest + extension

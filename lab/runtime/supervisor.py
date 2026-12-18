@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 import pwd
+import secrets
 import stat
 import tempfile
 from pathlib import Path
@@ -235,6 +236,7 @@ class Systemd:
         self.source_preferences = None
         self.pilot_credential = None
         self.pilot_bind = None
+        self.usb_service = contextlib.ExitStack()
         self.pvr_pids = {}
         self.admitted_source = None
         self.diagnostic = diagnostic
@@ -511,16 +513,29 @@ class Systemd:
         if self.admitted_source == "CLOUD":
             credentials["r22-selection"] = self.pilot_credential
         if self.admitted_source == "USB":
-            credentials[USB_PROTECTION.name] = usb_protection_snapshot(observed_mounts())
+            mounts = observed_mounts()
+            credentials[USB_PROTECTION.name] = usb_protection_snapshot(mounts)
+            if (self.root / "runtime/r15/usb_persistence.py").is_file():
+                from r15.dispatch import sources
+                from r15.usb_persistence import Broker, CREDENTIAL
+
+                available = sources(self.source_preferences or {}, "USB", mounts=mounts,
+                                    protection=credentials[USB_PROTECTION.name])
+                endpoint = Path("/run") / ("masqelec-retro-usb-" + secrets.token_hex(8))
+                credentials[CREDENTIAL] = self.usb_service.enter_context(Broker(endpoint, available))
         if self.source_preferences is not None:
             credentials[SOURCE_PREFERENCES.name] = self.source_preferences
-        with contextlib.ExitStack() as temporary:
-            for name, value in credentials.items():
-                file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
-                json.dump(value, file)
-                file.flush()
-                command.append(f"--property=LoadCredential={name}:{file.name}")
-            self.call(*command, *launch)
+        try:
+            with contextlib.ExitStack() as temporary:
+                for name, value in credentials.items():
+                    file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
+                    json.dump(value, file)
+                    file.flush()
+                    command.append(f"--property=LoadCredential={name}:{file.name}")
+                self.call(*command, *launch)
+        except BaseException:
+            self.usb_service.close()
+            raise
 
     def prepare_pilot_binding(self):
         from r22 import pilot
@@ -538,15 +553,18 @@ class Systemd:
         self.pilot_credential = receipt
 
     def wait_frontend(self):
-        while True:
-            self.check_pvr()
-            if self.unit_status(FRONTEND)[0] not in {"activating", "active", "deactivating"}:
-                if self.property(FRONTEND, "Result") != "success":
-                    raise RuntimeError("El frontend terminó con error")
-                return
-            if self.kodi_state() != "stopped":
-                raise RuntimeError("Kodi reapareció durante la emulación")
-            time.sleep(1)
+        try:
+            while True:
+                self.check_pvr()
+                if self.unit_status(FRONTEND)[0] not in {"activating", "active", "deactivating"}:
+                    if self.property(FRONTEND, "Result") != "success":
+                        raise RuntimeError("El frontend terminó con error")
+                    return
+                if self.kodi_state() != "stopped":
+                    raise RuntimeError("Kodi reapareció durante la emulación")
+                time.sleep(1)
+        finally:
+            self.usb_service.close()
 
     def stop_frontend(self):
         if self.unit_status(FRONTEND)[0] not in {"inactive", "failed"}:
@@ -584,6 +602,9 @@ def verify_trusted_install(root, *, pilot=False):
         paths.extend(("r15-engines.json", "runtime/r15/dispatch.py", "runtime/r14/library.py",
                       "runtime/r14/profiles.py", "runtime/r13/master.py", "runtime/r13/storage.py",
                       "runtime/gaming_v1.py", "runtime/native_ports/registry.py"))
+        if (root / "runtime/r15/usb_persistence.py").is_file():
+            paths.extend(("runtime/r15/usb_persistence.py", "runtime/r15/usb_gamelist.py",
+                          "runtime/r16/engines.py"))
     if pilot:
         paths.extend(("runtime/r22/pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
     tree = TrustedTree(root, paths)

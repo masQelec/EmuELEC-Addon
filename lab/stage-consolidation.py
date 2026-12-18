@@ -8,6 +8,8 @@ import runpy
 import shutil
 import subprocess
 import tarfile
+from xml.etree import ElementTree as XML
+from zipfile import ZIP_DEFLATED, ZipFile
 
 
 helpers = runpy.run_path(str(Path(__file__).with_name("stage-r19.py")))
@@ -27,11 +29,14 @@ BASE_OVERLAY = {
     "runtime/r14/library.py": "r14/library.py",
     "runtime/r14/presentation.py": "r14/presentation.py",
     "runtime/r15/dispatch.py": "r15/dispatch.py",
-}
-NG_OVERLAY = {
+    "runtime/r15/usb_persistence.py": "r15/usb_persistence.py",
+    "runtime/r15/usb_gamelist.py": "r15/usb_gamelist.py",
+    "runtime/r13/storage.py": "r13/storage.py",
     "runtime/supervisor.py": "lab/runtime/supervisor.py",
     "runtime/frontend.sh": "r15/frontend.sh",
     "runtime/gaming_v1.py": "r13/gaming_v1.py",
+}
+NG_OVERLAY = {
     "runtime/r22/pilot.py": "r22/pilot.py",
 }
 RETURN_SPANISH = b'''
@@ -67,12 +72,34 @@ def install_data(out, records, name, data):
     records[str(name)] = hashlib.sha256(data).hexdigest()
 
 
+def pack(out, records):
+    version = XML.parse(out / "addon.xml").getroot().get("version")
+    destination = out.parent / f"{out.name}-{version}.zip"
+    files = sorted((*records, "SHA256SUMS"))
+    members = [f"{out.name}/{name}" for name in files]
+    with ZipFile(destination, "x", ZIP_DEFLATED, compresslevel=5) as archive:
+        for name, member in zip(files, members):
+            archive.write(out / name, member)
+    with ZipFile(destination) as archive:
+        if archive.namelist() != members or archive.testzip() is not None:
+            raise ValueError("Invalid Kodi ZIP")
+        for name, member in zip(files, members):
+            with archive.open(member) as file:
+                if hashlib.file_digest(file, "sha256").hexdigest() != sha(out / name):
+                    raise ValueError(f"ZIP digest mismatch: {member}")
+    digest = sha(destination)
+    with destination.with_suffix(".zip.sha256").open("x", encoding="ascii") as checksum:
+        checksum.write(f"{digest}  {destination.name}\n")
+    print(f"ZIP_SHA256={digest}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arch", choices=tuple(R20))
     parser.add_argument("base", type=Path)
     parser.add_argument("es_repository", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--zip", action="store_true", help="write a local development ZIP")
     args = parser.parse_args()
     base, out = args.base.resolve(strict=True), args.out.resolve()
     if out.name != "script.emuelec.masqelec" or out.is_relative_to(base):
@@ -103,6 +130,8 @@ def main():
     (out / "SHA256SUMS").write_bytes(manifest)
     verify_tree(out, records)
     print(f"{args.arch.upper()}_LAB={hashlib.sha256(manifest).hexdigest()} LOCALES={len(locales)}")
+    if args.zip:
+        pack(out, records)
 
 
 if __name__ == "__main__":

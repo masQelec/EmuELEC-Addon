@@ -122,6 +122,9 @@ while :; do
         exit "$status"
     fi
     printf 'A6 ES_EXIT %s pid=%s\n' "$(cut -d' ' -f1 /proc/uptime)" "$frontend"
+    if [ "${mode:-}" = USB ]; then
+        /usr/bin/python3 -IB "$dispatch" commit
+    fi
     if [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
         exit 0
     fi
