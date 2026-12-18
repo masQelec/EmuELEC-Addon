@@ -43,9 +43,16 @@ Rama de desarrollo `feature/r13-c13`. Base publicada de R19
   área de pruebas, instalación verificada por `TrustedTree` y cierre
   dinámico RetroArch/mGBA resuelto por el cargador ARM del firmware.
   Mando detectado, Kodi y Tvheadend en reposo durante la observación.
-- La instalación efectiva sigue con `CLOUD_RESOURCE_UNVERIFIED`. Falta
-  activar el permiso del boot en el controlador Cloud y cerrar el juego en la
-  [única ventana conjunta](R22-MASTER-NG.md).
+- **PARTIAL físico en MASTER NG.** Cloud R48 cedió la exclusividad.
+  `388fa58` completó preparación local verificada, READY, CONFIRMED y
+  ejecución RetroArch/mGBA. HDMI 1080p50, ALSA activo y mando abierto.
+  Imagen y sonido percibidos, mando interactivo y guardado/relectura
+  quedaron sin comprobación. Salida ordenada, Kodi recuperado,
+  `RELEASED/NORMAL`, ocho montajes preservados y misma instancia
+  de Tvheadend. Exclusividad devuelta. [Cierre en #8](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7845588469).
+
+La [auditoría de consolidación](CONSOLIDATION.md) fija la política de
+persistencia por procedencia y las pruebas pendientes en NG y NE.
 
 ## Catálogo combinado
 
