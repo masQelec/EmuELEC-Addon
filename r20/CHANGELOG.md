@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.7~r23
+
+- Scraping USB desde EmulationStation por un servicio Unix restringido.
+- Conservación de metadatos y fechas de scraping en el volumen propietario.
+- Inicio directo desde Juegos y preparación cancelable con comprobación
+  de reproducción y grabaciones. Detección automática de bibliotecas USB.
+
 ## 0.0.7~lab2.1
 
 - Colecciones personalizadas USB con miembros por identidad estable.

@@ -106,7 +106,12 @@ def resolve_usb(devices, mounts, *, enabled, selectors=(), folder="roms", common
         if len(candidates) != 1:
             continue
         mount, = candidates
-        layouts = ((COMMON_ROMS, True), (subdir, False)) if common_layout else ((subdir, False),)
+        if not common_layout:
+            layouts = ((subdir, False),)
+        elif subdir in {COMMON_ROMS, Path("roms")}:
+            layouts = ((COMMON_ROMS, True), (Path("roms"), False))
+        else:
+            layouts = ((subdir, False), (COMMON_ROMS, True))
         for directory, common in layouts:
             try:
                 root = absolute_local(mount.root / directory)

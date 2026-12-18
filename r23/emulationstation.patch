@@ -1,0 +1,127 @@
+diff --git a/es-app/src/components/ScraperSearchComponent.cpp b/es-app/src/components/ScraperSearchComponent.cpp
+index c2189b2..6e4308b 100644
+--- a/es-app/src/components/ScraperSearchComponent.cpp
++++ b/es-app/src/components/ScraperSearchComponent.cpp
+@@ -1,0 +2 @@
++#include <cstdlib>
+@@ -439 +440 @@ void ScraperSearchComponent::updateInfoPane()
+-		if (mSearchType != ALWAYS_ACCEPT_FIRST_RESULT)
++		if (mSearchType != ALWAYS_ACCEPT_FIRST_RESULT && !std::getenv("MASQELEC_SCRAPER_TOKEN"))
+diff --git a/es-app/src/guis/GuiScraperStart.cpp b/es-app/src/guis/GuiScraperStart.cpp
+index 49eec8b..372595f 100644
+--- a/es-app/src/guis/GuiScraperStart.cpp
++++ b/es-app/src/guis/GuiScraperStart.cpp
+@@ -4,0 +5 @@
++#include <cstdlib>
+@@ -87 +88,5 @@ void GuiScraperStart::loadScrapPage()
+-	mFilters->add(_("ALL"), [](FileData*) -> bool { return true; }, false);
++	mFilters->add(_("ALL"), [this](FileData*) -> bool {
++        if (std::getenv("MASQELEC_SCRAPER_TOKEN"))
++            mOverwriteMedias = true;
++        return true;
++    }, false);
+@@ -89 +94 @@ void GuiScraperStart::loadScrapPage()
+-	mFilters->add(_("GAMES MISSING ALL MEDIA"), [this, scraper](FileData* g) -> bool { mOverwriteMedias = true; return !scraper->hasAnyMedia(g); }, false);
++	mFilters->add(_("GAMES MISSING ALL MEDIA"), [this, scraper](FileData* g) -> bool { mOverwriteMedias = !std::getenv("MASQELEC_SCRAPER_TOKEN"); return !scraper->hasAnyMedia(g); }, false);
+diff --git a/es-app/src/scrapers/Scraper.cpp b/es-app/src/scrapers/Scraper.cpp
+index 01a9de0..e082514 100644
+--- a/es-app/src/scrapers/Scraper.cpp
++++ b/es-app/src/scrapers/Scraper.cpp
+@@ -14,0 +15 @@
++#include <cstdlib>
+@@ -69 +70 @@ Scraper* Scraper::getScraper(const std::string name)
+-	auto scraper = name;
++	auto scraper = std::getenv("MASQELEC_SCRAPER_TOKEN") ? "ScreenScraper" : name;
+@@ -135,0 +137,3 @@ bool Scraper::hasMissingMedia(FileData* file)
++	if (std::getenv("MASQELEC_SCRAPER_TOKEN") && Settings::getInstance()->getBool("ScrapeDescription")
++	    && file->getMetadata(MetaDataId::Desc).empty())
++		return true;
+@@ -185,0 +190,5 @@ bool Scraper::isMediaSupported(const Scraper::ScraperMediaSource& md)
++	if (std::getenv("MASQELEC_SCRAPER_TOKEN")
++	    && (md == ScraperMediaSource::Video || md == ScraperMediaSource::Manual
++	        || md == ScraperMediaSource::Map || md == ScraperMediaSource::BoxBack
++	        || md == ScraperMediaSource::Cartridge || md == ScraperMediaSource::Bezel_16_9))
++		return false;
+@@ -198,0 +208,2 @@ std::vector<std::string> Scraper::getScraperList()
++	if (std::getenv("MASQELEC_SCRAPER_TOKEN"))
++		return { "ScreenScraper" };
+@@ -371,0 +383,10 @@ MDResolveHandle::MDResolveHandle(const ScraperSearchResult& result, const Scrape
++	const bool restricted = std::getenv("MASQELEC_SCRAPER_TOKEN") != nullptr;
++	if (restricted && !search.overWriteMedias)
++	{
++		for (const auto& decl : MetaDataList::getMDD())
++		{
++			const auto existing = search.game->getMetadata(decl.id);
++			if (decl.type != MD_PATH && !existing.empty() && existing != decl.defaultValue)
++				mResult.mdl.set(decl.id, existing);
++		}
++	}
+@@ -373,0 +395,5 @@ MDResolveHandle::MDResolveHandle(const ScraperSearchResult& result, const Scrape
++		if (restricted && url.first != MetaDataId::Image && url.first != MetaDataId::Thumbnail
++		    && url.first != MetaDataId::Marquee && url.first != MetaDataId::FanArt
++		    && url.first != MetaDataId::TitleShot)
++			continue;
++
+diff --git a/es-app/src/scrapers/ScreenScraper.cpp b/es-app/src/scrapers/ScreenScraper.cpp
+index 7317a14..0cc437d 100644
+--- a/es-app/src/scrapers/ScreenScraper.cpp
++++ b/es-app/src/scrapers/ScreenScraper.cpp
+@@ -17,0 +18 @@
++#include <cstdlib>
+@@ -251,0 +253,17 @@ void ScreenScraperScraper::generateRequests(const ScraperSearchParams& params,
++	if (std::getenv("MASQELEC_R15_CATALOG"))
++	{
++		if (!std::getenv("MASQELEC_SCRAPER_TOKEN"))
++			return;
++
++		auto marker = Utils::FileSystem::getStem(params.game->getPath());
++		if (Utils::FileSystem::getExtension(params.game->getPath()) != ".r15"
++		    || marker.size() != 64 || marker.find_first_not_of("0123456789abcdef") != std::string::npos)
++			return;
++
++		path = "http://localhost/game/" + marker;
++		if (!params.nameOverride.empty())
++			path += "?q=" + HttpReq::urlEncode(params.nameOverride);
++		requests.push(std::unique_ptr<ScraperRequest>(
++			new ScreenScraperRequest(requests, results, path, params.game->getFileName())));
++		return;
++	}
+@@ -952,0 +971,2 @@ int ScreenScraperScraper::getThreadCount(std::string &result)
++	if (std::getenv("MASQELEC_R15_CATALOG"))
++		return 1;
+diff --git a/es-core/src/HttpReq.cpp b/es-core/src/HttpReq.cpp
+index 763393c..bd9bb82 100644
+--- a/es-core/src/HttpReq.cpp
++++ b/es-core/src/HttpReq.cpp
+@@ -1,0 +2 @@
++#include <cstdlib>
+@@ -127,0 +129,11 @@ void HttpReq::performRequest(const std::string& url, HttpReqOptions* options)
++	const bool scraper = url.compare(0, 22, "http://localhost/game/") == 0
++	                  || url.compare(0, 23, "http://localhost/image/") == 0;
++	const char* scraperToken = std::getenv("MASQELEC_SCRAPER_TOKEN");
++	if (scraper && (!scraperToken || !std::getenv("MASQELEC_R15_CATALOG")
++	                || (options && (!options->dataToPost.empty() || !options->customHeaders.empty()))))
++	{
++		mStatus = REQ_IO_ERROR;
++		onError("USB scraper service unavailable");
++		return;
++	}
++
+@@ -145,0 +158,11 @@ void HttpReq::performRequest(const std::string& url, HttpReqOptions* options)
++	if (scraper
++	    && (curl_easy_setopt(mHandle, CURLOPT_UNIX_SOCKET_PATH, "/run/masqelec-retro-scraper/scraper.sock") != CURLE_OK
++	        || curl_easy_setopt(mHandle, CURLOPT_PROXY, "") != CURLE_OK
++	        || curl_easy_setopt(mHandle, CURLOPT_HTTPAUTH, CURLAUTH_BEARER) != CURLE_OK
++	        || curl_easy_setopt(mHandle, CURLOPT_XOAUTH2_BEARER, scraperToken) != CURLE_OK
++	        || curl_easy_setopt(mHandle, CURLOPT_TIMEOUT, 30L) != CURLE_OK))
++	{
++		mStatus = REQ_IO_ERROR;
++		onError("USB scraper transport unavailable");
++		return;
++	}
+@@ -183 +206 @@ void HttpReq::performRequest(const std::string& url, HttpReqOptions* options)
+-	err = curl_easy_setopt(mHandle, CURLOPT_FOLLOWLOCATION, 1L);
++	err = curl_easy_setopt(mHandle, CURLOPT_FOLLOWLOCATION, scraper ? 0L : 1L);
+@@ -265 +288 @@ void HttpReq::performRequest(const std::string& url, HttpReqOptions* options)
+-	if (options == nullptr || options->useCookieManager)
++	if (!scraper && (options == nullptr || options->useCookieManager))

@@ -7,7 +7,7 @@ from pathlib import Path
 from xml.etree import ElementTree as XML
 
 from r14.library import (ART_FIELDS, ART_FORMATS, COUNT_FIELDS, FLAG_FIELDS, GAMELIST_LIMIT,
-                         TEXT_FIELDS, file_under, gamelist_path)
+                         TEXT_FIELDS, file_under, gamelist_path, scrape_date)
 from r15.usb_persistence import Personal
 
 FIELDS = ("name", *TEXT_FIELDS, *FLAG_FIELDS, *COUNT_FIELDS, "lastplayed", *ART_FIELDS)
@@ -51,6 +51,11 @@ def trusted_art(parent, value):
 def changes(row, before, entry, parent, section, personal):
     current = {"name": entry.title, **dict(entry.metadata)}
     result = {}
+    date, original_date = scrape_date(row), scrape_date(before)
+    if date and date != original_date:
+        if current.get("scrap", "") != original_date:
+            raise ValueError("La fecha de scraping del USB cambió mientras EmulationStation estaba abierto")
+        result["scrap"] = date
     for field in FIELDS:
         # Native ES omits fields reset to their defaults when it rewrites a row.
         value = row.findtext(field, "").strip()
@@ -98,6 +103,12 @@ def update(rows, directory):
             row = XML.SubElement(document, "game")
             XML.SubElement(row, "path").text = "./" + entry.path.relative_to(directory).as_posix()
         for field, value in fields.items():
+            if field == "scrap":
+                for node in row.findall("scrap"):
+                    if node.get("name") == "ScreenScraper":
+                        row.remove(node)
+                XML.SubElement(row, "scrap", name="ScreenScraper", date=value)
+                continue
             previous_field = row.find(field)
             if previous_field is not None:
                 row.remove(previous_field)

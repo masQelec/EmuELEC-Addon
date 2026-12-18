@@ -111,6 +111,17 @@ persistencia por procedencia y las pruebas pendientes en NG y NE.
   de instalación y la prueba física dirigida están en el
   [cierre de lab2](LAB2-CIERRE.md).
 
+## R23 · Inicio directo y transporte de scraping
+
+- Inicio directo desde Juegos, comprobación automática de
+  reproducción y PVR, preparación cancelable y USB automático, con
+  wrapper de splash nativo en EmulationStation. PASS LAB para abandono
+  antes de CONFIRM y para conservar Kodi ante una grabación activa.
+- Scraper de EmulationStation enlazado para NG y NE con servicio Unix.
+  PASS LAB de autorización, medios permitidos y fecha USB con fixtures.
+  Quedan pendientes proveedor real, homologación Kodi y ACK del catálogo
+  Cloud. [Candidatos y ventana dirigida](R23.md).
+
 ## Catálogo combinado
 
 La navegación combinada conserva la admisión LOCAL/USB y la vista C13

@@ -352,7 +352,10 @@ def projection(entries, run_dir, home):
             title = entry.title + " (USB de solo lectura, sin guardado)" if entry.readonly else entry.title
             XML.SubElement(game, "name").text = title
             for name, value in entry.metadata:
-                XML.SubElement(game, name).text = value
+                if name == "scrap":
+                    XML.SubElement(game, "scrap", name="ScreenScraper", date=value)
+                else:
+                    XML.SubElement(game, name).text = value
         gamelist = XML.tostring(games, encoding="utf-8")
         durable_replace(section / "gamelist.xml", gamelist)
         if any(entry.system == system and entry.source.startswith("usb-") and not entry.readonly

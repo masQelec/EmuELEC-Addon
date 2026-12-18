@@ -1,16 +1,138 @@
-"""Kodi Games entry point for the existing native EmuELEC session."""
+"""Start the protected EmuELEC session directly from Kodi Games."""
+
 import base64
 import json
 from pathlib import Path
 import subprocess
 import sys
-from urllib.parse import parse_qs, urlencode
+import time
+from urllib.parse import parse_qs
 
 import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcplugin
 import xbmcvfs
+
+PHASE_TEXT = {
+    "DISCOVERING_USB": 31025,
+    "CHECKING_LIBRARIES": 31026,
+    "CLOUD_PREPARE": 31027,
+    "STOPPING_KODI": 31028,
+    "STARTING_EMULATIONSTATION": 31029,
+}
+BLOCKED_TEXT = {"playback": 31014, "recording": 31030, "pvr-unknown": 31031}
+
+
+class Loading(xbmcgui.WindowDialog):
+    def __init__(self, resources, text):
+        super().__init__()
+        self.cancelled = False
+        self.committed = False
+        width, height = self.getWidth(), self.getHeight()
+        icon = height // 5
+        self.label = xbmcgui.ControlLabel(width // 12, 3 * height // 4, 5 * width // 6,
+                                          height // 12, text(31024), font="font14", alignment=2)
+        self.activity = xbmcgui.ControlLabel(width // 12, 5 * height // 6, 5 * width // 6,
+                                             height // 14, "", font="font14", alignment=2)
+        self.hint = xbmcgui.ControlLabel(width // 12, 11 * height // 12, 5 * width // 6,
+                                         height // 14, text(31032), font="font12", alignment=2)
+        self.addControls([
+            xbmcgui.ControlImage(0, 0, width, height, str(resources / "fanart.jpg"), colorDiffuse="0xFF646464"),
+            xbmcgui.ControlImage((width - icon) // 2, height // 4, icon, icon, str(resources / "icon.png")),
+            self.label, self.activity, self.hint,
+        ])
+
+    def onAction(self, action):
+        if not self.committed and action.getId() in {9, 10, 13, 92}:
+            self.cancelled = True
+
+    def phase(self, message):
+        self.label.setLabel(message)
+
+    def animate(self, tick):
+        self.activity.setLabel(("●  ·  ·", "·  ●  ·", "·  ·  ●")[tick % 3])
+
+    def commit(self):
+        self.committed = True
+        self.hint.setLabel("")
+
+
+def rpc(method, **params):
+    response = json.loads(xbmc.executeJSONRPC(json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": method, "params": params,
+    })))
+    return response.get("result")
+
+
+def media_decision(pvr_active):
+    try:
+        players = rpc("Player.GetActivePlayers")
+        if not isinstance(players, list):
+            return "pvr-unknown"
+        if players:
+            return "playback"
+        pvr = rpc("PVR.GetProperties", properties=["available", "recording", "scanning"])
+        if not isinstance(pvr, dict):
+            return "pvr-unknown" if pvr_active else "ready"
+        if pvr.get("recording") is True:
+            return "recording"
+        if pvr.get("available") is True or pvr_active:
+            if (pvr.get("available") is not True or pvr.get("recording") is not False
+                    or pvr.get("scanning") is not False):
+                return "pvr-unknown"
+        return "ready"
+    except (ValueError, TypeError, AttributeError):
+        return "pvr-unknown"
+
+
+def start(root, interpreter, preferences, text, gate):
+    loading = Loading(root / "resources", text)
+    loading.show()
+    try:
+        payload = base64.urlsafe_b64encode(json.dumps(preferences, separators=(",", ":")).encode())
+        command = [str(interpreter), "-B", str(root / "runtime/supervisor.py"),
+                   "launch", "--authorize-device", "--gaming-source", "USB",
+                   "--launch-ui", gate.identity, "--source-preferences", payload.decode("ascii")]
+        with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+            monitor = xbmc.Monitor()
+            start_time = time.monotonic()
+            previous = ""
+            while not monitor.waitForAbort(0.15):
+                stage = gate.stage()
+                phase = stage.get("phase", "")
+                if loading.cancelled and not loading.committed:
+                    gate.answer("cancel")
+                if phase != previous:
+                    previous = phase
+                    if phase in PHASE_TEXT:
+                        loading.phase(text(PHASE_TEXT[phase]))
+                    if phase in {"STOPPING_KODI", "STARTING_EMULATIONSTATION"}:
+                        loading.commit()
+                    elif phase == "MEDIA_GATE" and not loading.committed:
+                        decision = "cancel" if loading.cancelled else media_decision(stage.get("pvr_active", True))
+                        gate.answer(decision)
+                        loading.commit()
+                if phase == "CANCELLED":
+                    return None
+                if phase == "BLOCKED":
+                    return BLOCKED_TEXT.get(stage.get("reason"), 31013)
+                if phase == "EMPTY_USB":
+                    return 31021
+                if phase == "RECOVERY_SETUP_FAILED":
+                    return 31034
+                if phase == "FAILED" or process.poll() not in (None, 0):
+                    return 31013
+                elapsed = time.monotonic() - start_time
+                if elapsed > 90 and not loading.committed:
+                    gate.answer("cancel")
+                    return 31013
+                if elapsed > 150:
+                    return 31013
+                loading.animate(int(elapsed * 4))
+        return None
+    finally:
+        loading.close()
 
 
 def main():
@@ -22,13 +144,19 @@ def main():
     if not interpreter.is_file():
         dialog.ok("EmuELEC", text(31016))
         return
-    sys.path.insert(0, str(root / "runtime"))
-    from r13.storage import observed_block_devices, observed_mounts, resolve_usb, source_preferences
+    if sys.argv[0].startswith(f"plugin://{addon.getAddonInfo('id')}/"):
+        request = parse_qs(sys.argv[2].lstrip("?"))
+        actions = request.get("action", ["start"])
+        xbmcplugin.endOfDirectory(int(sys.argv[1]), succeeded=actions == ["start"], cacheToDisc=False)
+        if actions != ["start"]:
+            return
 
+    sys.path.insert(0, str(root / "runtime"))
+    from r13.storage import validate_source_preferences
     from r20.migration import migrate_userdata
+    from r23.launch_gate import LaunchGate
 
     try:
-        # A previous installation keeps all runtime data and settings for rollback.
         if migrate_userdata(Path(xbmcvfs.translatePath("special://profile/addon_data"))):
             addon = xbmcaddon.Addon()
             text = addon.getLocalizedString
@@ -36,61 +164,19 @@ def main():
         dialog.ok("EmuELEC", text(31022))
         return
 
-    if sys.argv[0].startswith(f"plugin://{addon.getAddonInfo('id')}/"):
-        handle = int(sys.argv[1])
-        request = parse_qs(sys.argv[2].lstrip("?"))
-        if "action" not in request:
-            art = {kind: str(root / "resources" / filename)
-                   for kind, filename in (("icon", "icon.png"), ("fanart", "fanart.jpg"))
-                   if (root / "resources" / filename).is_file()}
-            for action, label in (("start", text(31020)), ("settings", text(31018))):
-                target = f"{sys.argv[0]}?{urlencode({'action': action})}"
-                item = xbmcgui.ListItem(label)
-                if art:
-                    item.setArt(art)
-                xbmcplugin.addDirectoryItem(handle, target, item, isFolder=True)
-            xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
-            return
-        xbmcplugin.endOfDirectory(handle, succeeded=False)
-        actions = request.get("action", [])
-        if actions == ["settings"]:
-            addon.openSettings()
-            return
-        if actions != ["start"]:
-            return
-
-    if not addon.getSettingBool("r13_usb_enabled"):
-        dialog.ok("EmuELEC", text(31021))
-        return
-    source = "USB"
     try:
-        preferences = {**source_preferences(addon), "common_layout": True}
-        mounts = observed_mounts()
-        if not resolve_usb(observed_block_devices(mounts=mounts), mounts, enabled=True,
-                           selectors=tuple({"uuid": uuid} for uuid in preferences["usb_uuids"]),
-                           folder=preferences["usb_rom_root"], common_layout=True):
-            dialog.ok("EmuELEC", text(31021))
-            return
-        playback = json.loads(xbmc.executeJSONRPC(
-            '{"jsonrpc":"2.0","id":1,"method":"Player.GetActivePlayers"}'))
-        if not isinstance(playback.get("result"), list) or playback["result"]:
-            dialog.ok("EmuELEC", text(31014))
-            return
-    except (AttributeError, OSError, ValueError):
-        dialog.ok("EmuELEC", text(31015))
-        return
-
-    if not dialog.yesno("EmuELEC", text(31023)):
-        return
-    payload = base64.urlsafe_b64encode(json.dumps(preferences, separators=(",", ":")).encode())
-    args = [str(interpreter), "-B", str(root / "runtime/supervisor.py"),
-            "launch", "--authorize-device", "--confirm-pvr-cloud-idle",
-            "--gaming-cloud-addon", "/storage/.kodi/addons/service.cloud.masqelec",
-            "--gaming-source", source, "--source-preferences", payload.decode("ascii")]
-    try:
-        subprocess.run(args, check=True, timeout=15, capture_output=True)
-    except (OSError, subprocess.SubprocessError):
-        dialog.ok("EmuELEC", text(31013))
+        preferences = validate_source_preferences({
+            "local_root": "/storage/roms", "usb_uuids": [],
+            "usb_rom_root": addon.getSettingString("r13_usb_rom_root") or "roms",
+            "common_layout": True,
+        })
+        initial = media_decision(False)
+        result = (start(root, interpreter, preferences, text, LaunchGate.create())
+                  if initial == "ready" else BLOCKED_TEXT[initial])
+    except (OSError, ValueError):
+        result = 31015
+    if result:
+        dialog.ok("EmuELEC", text(result))
 
 
 if __name__ == "__main__":

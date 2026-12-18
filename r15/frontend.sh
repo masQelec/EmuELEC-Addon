@@ -90,6 +90,10 @@ elif [ -e "$state/.r14/profile.json" ]; then
     export MASQELEC_R14_PROFILE="$state/.r14/profile.json"
 fi
 run_es() {
+    if [ "$mode" = USB ] && [ -r "$credentials/scraper-token" ]; then
+        IFS= read -r MASQELEC_SCRAPER_TOKEN < "$credentials/scraper-token"
+        export MASQELEC_SCRAPER_TOKEN
+    fi
     if [ -n "${MASQELEC_R14_PROFILE:-}" ]; then
         exec /usr/bin/python3 -IB "$root/runtime/r14/profiles.py" "$root/bin/emulationstation" "$@"
     else
@@ -106,9 +110,16 @@ if [ "$mode" != --diagnostic ]; then
     dispatch="$root/runtime/r15/dispatch.py"
     /usr/bin/python3 -IB "$dispatch" prepare
 fi
+splash=
+if [ "$mode" = USB ] && [ -f "$root/resources/fanart.jpg" ]; then
+    splash="$root/resources/fanart.jpg"
+fi
 while :; do
     printf 'A6 ES_START %s\n' "$(cut -d' ' -f1 /proc/uptime)"
-    if [ -n "${MASQELEC_R15_CATALOG:-}" ]; then
+    if [ -n "$splash" ]; then
+        run_es --home "$state" --splash-image "$splash" --no-startup-game --gamelist-only &
+        splash=
+    elif [ -n "${MASQELEC_R15_CATALOG:-}" ]; then
         run_es --home "$state" --no-splash --no-startup-game --gamelist-only &
     else
         run_es --home "$state" --no-splash --no-startup-game &

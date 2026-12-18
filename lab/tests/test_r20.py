@@ -1,9 +1,7 @@
 """Directed coverage of the identity, migration and combined-catalogue boundary."""
 
 from dataclasses import replace
-import base64
 import importlib
-import json
 from pathlib import Path
 import sys
 import tempfile
@@ -92,12 +90,14 @@ class Storage(unittest.TestCase):
 
 
 class EntryPoint(unittest.TestCase):
-    def test_games_lists_only_start_and_settings_and_never_admits_cloud(self):
+    def test_games_launches_without_intermediate_menu_or_confirmation(self):
         addon = Mock()
         addon.getAddonInfo.side_effect = {"id": ADDON_ID, "path": "/addon"}.__getitem__
         addon.getLocalizedString.side_effect = str
+        addon.getSettingString.return_value = "personalizada"
         plugin = Mock()
         gui = Mock()
+        gui.WindowDialog = type("WindowDialog", (), {})
         modules = {"xbmc": Mock(), "xbmcaddon": Mock(Addon=lambda: addon), "xbmcgui": gui,
                    "xbmcplugin": plugin, "xbmcvfs": Mock(translatePath=lambda path: path)}
         with patch.dict(sys.modules, modules):
@@ -105,30 +105,36 @@ class EntryPoint(unittest.TestCase):
             self.addCleanup(sys.modules.pop, "r20.kodi_entry", None)
         url = f"plugin://{ADDON_ID}/"
         with patch("r20.migration.migrate_userdata", return_value=False), \
-                patch.object(sys, "path", list(sys.path)), patch.object(entry.subprocess, "run") as run:
-            with patch.object(sys, "argv", [url, "1", "?content_type=game"]):
-                entry.main()
-            targets = [call.args[1] for call in plugin.addDirectoryItem.call_args_list]
-            self.assertEqual(targets, [url + "?action=start", url + "?action=settings"])
-            with patch.object(sys, "argv", [url, "1", "?action=CLOUD"]):
-                entry.main()
-            run.assert_not_called()
-            addon.getSettingBool.return_value = True
-            addon.getSettingString.side_effect = {
-                "r13_local_root": "", "r13_usb_uuids": "uuid-a,uuid-b", "r13_usb_rom_root": "legacy",
-            }.__getitem__
-            modules["xbmc"].executeJSONRPC.return_value = '{"result":[]}'
-            gui.Dialog.return_value.yesno.return_value = True
-            with patch("r13.storage.observed_mounts", return_value=()), \
-                    patch("r13.storage.observed_block_devices", return_value=[]), \
-                    patch("r13.storage.resolve_usb", return_value=(object(),)), \
-                    patch.object(sys, "argv", [url, "1", "?action=start"]):
-                entry.main()
-            command = run.call_args.args[0]
-            self.assertEqual(command[command.index("--gaming-source") + 1], "USB")
-            preferences = json.loads(base64.urlsafe_b64decode(command[-1]))
-            self.assertEqual(preferences["usb_uuids"], ["uuid-a", "uuid-b"])
-            self.assertTrue(preferences["common_layout"])
+                patch("r23.launch_gate.LaunchGate.create", return_value=object()), \
+                patch.object(sys, "path", list(sys.path)), patch.object(entry, "start", return_value=None) as start:
+            with patch.object(entry, "media_decision", return_value="ready"):
+                with patch.object(sys, "argv", [url, "1", "?content_type=game"]):
+                    entry.main()
+                self.assertEqual(start.call_args.args[2], {
+                    "local_root": "/storage/roms", "usb_uuids": [],
+                    "usb_rom_root": "personalizada", "common_layout": True,
+                })
+                with patch.object(sys, "argv", [url, "1", "?action=CLOUD"]):
+                    entry.main()
+            start.assert_called_once()
+            plugin.addDirectoryItem.assert_not_called()
+            gui.Dialog.return_value.yesno.assert_not_called()
+
+    def test_kodi_blocks_recording_and_uncertain_active_pvr(self):
+        gui = Mock()
+        gui.WindowDialog = type("WindowDialog", (), {})
+        modules = {name: Mock() for name in ("xbmc", "xbmcaddon", "xbmcplugin", "xbmcvfs")}
+        with patch.dict(sys.modules, {**modules, "xbmcgui": gui}):
+            entry = importlib.import_module("r20.kodi_entry")
+            self.addCleanup(sys.modules.pop, "r20.kodi_entry", None)
+        for response, managed, decision in (
+            ({"available": True, "recording": True, "scanning": False}, True, "recording"),
+            ({"available": False, "recording": False, "scanning": False}, True, "pvr-unknown"),
+            ({"available": True, "recording": False, "scanning": False}, True, "ready"),
+            (None, False, "ready"),
+        ):
+            with self.subTest(response=response), patch.object(entry, "rpc", side_effect=[[], response]):
+                self.assertEqual(entry.media_decision(managed), decision)
 
 
 if __name__ == "__main__":

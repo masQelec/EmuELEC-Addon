@@ -24,8 +24,10 @@ BASE_OVERLAY = {
     "addon.xml": "r20/addon.xml",
     "changelog.txt": "r20/CHANGELOG.md",
     "default.py": "r20/kodi_entry.py",
+    "recovery_notice.py": "r20/recovery_notice.py",
     "resources/icon.png": "r20/branding/icon.png",
     "resources/fanart.jpg": "r20/branding/fanart.jpg",
+    "resources/settings.xml": "r20/settings.xml",
     "runtime/r14/library.py": "r14/library.py",
     "runtime/r14/presentation.py": "r14/presentation.py",
     "runtime/r15/dispatch.py": "r15/dispatch.py",
@@ -36,6 +38,9 @@ BASE_OVERLAY = {
     "runtime/supervisor.py": "lab/runtime/supervisor.py",
     "runtime/frontend.sh": "r15/frontend.sh",
     "runtime/gaming_v1.py": "r13/gaming_v1.py",
+    "runtime/scraper_service.py": "r23/scraper_service.py",
+    "runtime/r23/launch_gate.py": "r23/launch_gate.py",
+    "runtime/r23/recovery_units.py": "r23/recovery_units.py",
 }
 NG_OVERLAY = {
     "runtime/r22/pilot.py": "r22/pilot.py",
@@ -101,6 +106,7 @@ def main():
     parser.add_argument("es_repository", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--zip", action="store_true", help="write a local development ZIP")
+    parser.add_argument("--es-bin", required=True, type=Path, help="R23 relinked EmulationStation")
     args = parser.parse_args()
     base, out = args.base.resolve(strict=True), args.out.resolve()
     if out.name != "script.emuelec.masqelec" or out.is_relative_to(base):
@@ -123,6 +129,13 @@ def main():
     overlay = BASE_OVERLAY | (NG_OVERLAY if args.arch == "ng" else {})
     for name, source in overlay.items():
         install_data(out, records, name, (REPO / source).read_bytes())
+    for strings in (REPO / "r13/kodi/resources/language").glob("*/strings.po"):
+        install_data(out, records, strings.relative_to(REPO / "r13/kodi"), strings.read_bytes())
+    frontend = args.es_bin.read_bytes()
+    expected_abi = (1, 40) if args.arch == "ng" else (2, 183)
+    if frontend[:4] != b"\x7fELF" or (frontend[4], int.from_bytes(frontend[18:20], "little")) != expected_abi:
+        parser.error("EmulationStation does not match the candidate ABI")
+    install_data(out, records, "bin/emulationstation", frontend)
     for theme in sorted((REPO / "r20/themes").glob("*/theme.xml")):
         install_data(out, records, Path("bin/themes") / theme.parent.name / theme.name, theme.read_bytes())
     for name, data in locales.items():

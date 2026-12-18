@@ -17,6 +17,15 @@ ART_FIELDS = ("image", "thumbnail", "marquee", "fanart", "titleshot")
 FLAG_FIELDS = ("favorite", "hidden", "kidgame")
 COUNT_FIELDS = ("playcount", "gametime")
 ART_FORMATS = {".png", ".jpg", ".jpeg", ".webp"}
+ES_DATE = re.compile(r"[0-9]{8}T[0-9]{6}")
+
+
+def scrape_date(row):
+    for node in row.findall("scrap"):
+        value = node.get("date", "")
+        if node.get("name") == "ScreenScraper" and ES_DATE.fullmatch(value):
+            return value
+    return ""
 
 
 @dataclass(frozen=True)
@@ -149,8 +158,11 @@ def usb_metadata(parent):
             if re.fullmatch(r"[0-9]{1,9}", count):
                 fields[field] = count
         played = row.findtext("lastplayed", "").strip()
-        if re.fullmatch(r"[0-9]{8}T[0-9]{6}", played):
+        if ES_DATE.fullmatch(played):
             fields["lastplayed"] = played
+        scraped = scrape_date(row)
+        if scraped:
+            fields["scrap"] = scraped
         result.setdefault(rom, (title, tuple(fields.items())))
     return result
 

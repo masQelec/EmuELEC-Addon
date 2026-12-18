@@ -18,6 +18,7 @@ import sys
 import time
 
 from r13.path_trust import TrustedTree
+from r23.launch_gate import LaunchCancelled, LaunchGate
 
 ISOLATION = "masqelec-retro-isolation.service"
 FRONTEND = "masqelec-retro-frontend.service"
@@ -36,6 +37,7 @@ CGROUP_ROOTS = (Path("/sys/fs/cgroup"), Path("/sys/fs/cgroup/systemd"),
 SYSTEMD_RUN = "/usr/bin/systemd-run"
 KODI = "kodi.service"
 PVR_UNITS = ("service.tvheadend43.service", "service.tvheadend42.service")
+CLOUD_ADDON = Path("/storage/.kodi/addons/service.cloud.masqelec")
 MAX_RESTORE_ATTEMPTS = 3
 
 
@@ -85,14 +87,23 @@ class Journal:
 
 
 class Supervisor:
-    def __init__(self, journal, platform, *, gaming=None, source="LOCAL"):
+    def __init__(self, journal, platform, *, gaming=None, source="LOCAL", gate=None):
         self.journal = journal
         self.platform = platform
         self.gaming = gaming
         self.source = source
+        self.gate = gate
+
+    def media_gate(self):
+        if self.gate is not None:
+            self.platform.check_pvr()
+            self.gate.await_media(bool(self.platform.pvr_pids))
 
     def admit(self):
         if self.gaming is None:
+            if self.gate is not None:
+                self.media_gate()
+                self.platform.admitted_source = "USB"
             return
         source = self.source
         if source not in {"LOCAL", "USB", "CLOUD"}:
@@ -109,6 +120,7 @@ class Supervisor:
             self.platform.prepare_pilot_binding()
         else:
             client.prepare(source)
+        self.media_gate()
         self.journal.write("CLOUD_CONFIRM", restore_pending=True, cloud_phase="confirm")
         client.confirm()
         self.journal.write("CLOUD_CONFIRMED", cloud_phase="confirmed")
@@ -159,21 +171,38 @@ class Supervisor:
                 raise RuntimeError("Una sesión previa requiere recuperación")
             failed = False
             try:
-                self.journal.write("IDLE", attempts=0, frontend_pending=False, error=None, cloud_exit_failed=None)
+                self.journal.write("IDLE", attempts=0, frontend_pending=False, error=None,
+                                   cloud_exit_failed=None, kodi_handoff=False,
+                                   launch_ui=self.gate.identity if self.gate else None)
                 self.journal.write("PREFLIGHT")
                 self.platform.preflight()
+                if self.gate is not None:
+                    self.platform.prepare_usb_library(self.gate)
+                    if self.gaming is not None:
+                        self.gate.publish("CLOUD_PREPARE")
                 self.admit()
-                self.journal.write("STOPPING_KODI", restore_pending=True)
+                if self.gate is not None:
+                    self.gate.publish("STOPPING_KODI")
+                self.journal.write("STOPPING_KODI", restore_pending=True, kodi_handoff=True)
                 self.platform.stop_kodi()
                 self.journal.write("PREPARING")
                 self.platform.prepare()
                 self.journal.write("STARTING_EMULATIONSTATION", frontend_pending=True)
+                if self.gate is not None:
+                    self.gate.publish("STARTING_EMULATIONSTATION")
                 self.platform.start_frontend()
                 self.journal.write("RUNNING")
                 self.platform.wait_frontend()
+            except LaunchCancelled as error:
+                failed = True
+                self.journal.write("CANCELLED", error=str(error))
+                if self.gate.stage().get("phase") not in {"BLOCKED", "EMPTY_USB"}:
+                    self.gate.publish("CANCELLED")
             except Exception as error:
                 failed = True
                 self.journal.write("FAILED", error=str(error))
+                if self.gate is not None:
+                    self.gate.publish("FAILED")
             return self.restore(failed, defer_release=defer_release)
 
     def recover(self):
@@ -230,9 +259,11 @@ class Supervisor:
 
 class Systemd:
     def __init__(self, root, manual_clearance=False, proc=Path("/proc"), cgroups=CGROUP_ROOTS,
-                 *, diagnostic=False):
+                 *, diagnostic=False, interactive=False, offline_usb=False):
         self.root = root
         self.manual_clearance = manual_clearance
+        self.interactive = interactive
+        self.offline_usb = offline_usb
         self.source_preferences = None
         self.pilot_credential = None
         self.pilot_bind = None
@@ -398,7 +429,7 @@ class Systemd:
                 raise RuntimeError(f"Cambió el estado observado de {unit}")
 
     def preflight(self):
-        if not self.manual_clearance:
+        if not self.manual_clearance and not self.interactive:
             raise RuntimeError("Falta autorización física y conformidad PVR/Cloud de esta sesión")
         if self.unit_status(BOOT_TIMER)[0] != "active" or self.call(
                 "systemctl", "is-enabled", "--quiet", BOOT_TIMER, check=False).returncode:
@@ -431,6 +462,24 @@ class Systemd:
         if not (self.root / "bin/emulationstation").is_file():
             raise RuntimeError("Falta EmulationStation en el paquete")
         self.probe_isolation()
+
+    def prepare_usb_library(self, gate):
+        from r13.storage import observed_mounts, usb_protection_snapshot
+        from r15.dispatch import catalog_entries, sources
+
+        gate.check_cancelled()
+        gate.publish("DISCOVERING_USB")
+        mounts = observed_mounts()
+        if self.offline_usb and not cloud_absent(mounts):
+            raise RuntimeError("GamingCloud apareció durante la preparación USB")
+        available = sources(self.source_preferences, "USB", mounts=mounts,
+                            protection=usb_protection_snapshot(mounts))
+        gate.check_cancelled()
+        gate.publish("CHECKING_LIBRARIES")
+        if not catalog_entries(available, self.source_preferences):
+            gate.publish("EMPTY_USB")
+            raise LaunchCancelled("No se encontraron juegos USB")
+        gate.check_cancelled()
 
     def wait_state(self, unit, wanted, timeout):
         until = time.monotonic() + timeout
@@ -510,6 +559,7 @@ class Systemd:
         from r13.storage import SOURCE_PREFERENCES, USB_PROTECTION, observed_mounts, usb_protection_snapshot
 
         credentials = {}
+        available = ()
         if self.admitted_source == "CLOUD":
             credentials["r22-selection"] = self.pilot_credential
         if self.admitted_source == "USB":
@@ -529,6 +579,12 @@ class Systemd:
             credentials[SOURCE_PREFERENCES.name] = self.source_preferences
         try:
             with contextlib.ExitStack() as temporary:
+                token = self.start_scraper(available, temporary)
+                if token:
+                    file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
+                    file.write(token + "\n")
+                    file.flush()
+                    command.append(f"--property=LoadCredential=scraper-token:{file.name}")
                 for name, value in credentials.items():
                     file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
                     json.dump(value, file)
@@ -538,6 +594,64 @@ class Systemd:
         except BaseException:
             self.usb_service.close()
             raise
+
+    def start_scraper(self, available, temporary):
+        executable = self.root / "runtime/scraper_service.py"
+        if not available or not executable.is_file():
+            return None
+        from scraper_service import CONFIG, MAX_CATALOG, SOCKET, UNIT, games_for, provider_config
+        from r15.dispatch import catalog_entries, key_for
+
+        if not CONFIG.exists():
+            return None
+        try:
+            config = TrustedTree(CONFIG.parent, (CONFIG.name,))
+            with config.open() as (fd, expected):
+                settings = os.open(CONFIG.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+                with os.fdopen(settings, "rb") as stream:
+                    info = os.fstat(stream.fileno())
+                    raw = stream.read(4097)
+                if info.st_mode & 0o077 or len(raw) > 4096:
+                    raise ValueError("Invalid ScreenScraper credential")
+                provider_config(raw)
+                config.verify(expected)
+            games = games_for(catalog_entries(available, {}), key_for)
+            if not games:
+                return None
+            token = secrets.token_hex(32)
+            session = json.dumps({"secret": token, "games": games}).encode()
+            if len(session) > MAX_CATALOG:
+                raise ValueError("Scraper catalogue exceeds the session limit")
+            credentials = []
+            for name, content in (("catalog.json", session), ("provider.json", raw)):
+                file = temporary.enter_context(tempfile.NamedTemporaryFile(dir=LOCK_PATH))
+                file.write(content)
+                file.flush()
+                credentials.append(f"--property=LoadCredential={name}:{file.name}")
+            self.call(
+                SYSTEMD_RUN, "--collect", f"--unit={UNIT}", f"--property=BindsTo={SUPERVISOR}",
+                f"--property=After={SUPERVISOR}", "--property=Type=exec",
+                "--property=DynamicUser=yes", "--property=RuntimeDirectory=masqelec-retro-scraper",
+                "--property=RuntimeDirectoryMode=0755", "--property=WorkingDirectory=/",
+                "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
+                "--property=PrivateTmp=yes", "--property=PrivateDevices=yes",
+                "--property=NoNewPrivileges=yes", "--property=CapabilityBoundingSet=",
+                "--property=RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+                "--property=InaccessiblePaths=-/storage -/flash -/run/systemd/private -/run/dbus",
+                f"--property=LoadCredential=scraper.py:{executable}", *credentials,
+                "/usr/bin/python3", "-IB", f"/run/credentials/{UNIT}/scraper.py",
+            )
+            for _ in range(20):
+                try:
+                    if stat.S_ISSOCK(SOCKET.lstat().st_mode):
+                        return token
+                except FileNotFoundError:
+                    pass
+                time.sleep(0.1)
+            raise RuntimeError("No se abrió el servicio de scraping")
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            print("EmuELEC: proveedor de scraping USB no disponible", file=sys.stderr)
+            return None
 
     def prepare_pilot_binding(self):
         from r22 import pilot
@@ -604,10 +718,14 @@ def verify_trusted_install(root, *, pilot=False):
         paths.extend(("r15-engines.json", "runtime/r15/dispatch.py", "runtime/r14/library.py",
                       "runtime/r14/profiles.py", "runtime/r13/master.py", "runtime/r13/storage.py",
                       "runtime/gaming_v1.py", "runtime/native_ports/registry.py"))
+        if (root / "runtime/r23/launch_gate.py").is_file():
+            paths.extend(("runtime/r23/launch_gate.py", "runtime/r23/recovery_units.py"))
         if (root / "runtime/r15/usb_persistence.py").is_file():
             paths.extend(("runtime/r15/usb_persistence.py", "runtime/r15/usb_gamelist.py",
                           "runtime/r15/usb_collections.py",
                           "runtime/r16/engines.py"))
+        if (root / "runtime/scraper_service.py").is_file():
+            paths.append("runtime/scraper_service.py")
     if pilot:
         paths.extend(("runtime/r22/pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
     tree = TrustedTree(root, paths)
@@ -618,7 +736,13 @@ def interrupted(signum, _frame):
     raise InterruptedError(f"Señal {signum}")
 
 
-def launch_command(python, script, gaming_options=()):
+def cloud_absent(mounts):
+    cloud_root = Path("/storage/emulators")
+    return (not os.path.lexists(CLOUD_ADDON) and
+            not any(mount.root.is_relative_to(cloud_root) for mount in mounts))
+
+
+def launch_command(python, script, gaming_options=(), *, interactive=False):
     script = str(script)
     allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_.-"
     if any(c not in allowed for c in python + script + "".join(gaming_options)):
@@ -633,7 +757,8 @@ def launch_command(python, script, gaming_options=()):
         f"--property=Requires={DATA_MOUNT}", f"--property=After={DATA_MOUNT}",
         "--property=KillMode=control-group", "--property=TimeoutStopSec=180s",
         "--property=Restart=no", "--property=ExecStopPost=" + " ".join(recovery),
-        python, script, "run", "--authorize-device", "--confirm-pvr-cloud-idle", *gaming_options,
+        python, script, "run", "--authorize-device",
+        *(() if interactive else ("--confirm-pvr-cloud-idle",)), *gaming_options,
     ]
 
 
@@ -646,6 +771,8 @@ def main():
     parser.add_argument("--gaming-source", choices=("LOCAL", "USB", "CLOUD"), default="LOCAL")
     parser.add_argument("--diagnostic", action="store_true")
     parser.add_argument("--source-preferences")
+    parser.add_argument("--launch-ui")
+    parser.add_argument("--offline-usb", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     if args.action == "inspect":
@@ -655,9 +782,22 @@ def main():
         return 2 if state == "unknown" else 0
     if not args.authorize_device:
         parser.error("Las operaciones físicas requieren autorización explícita")
-    if args.action in {"launch", "run"} and not args.confirm_pvr_cloud_idle:
+    gate = LaunchGate(args.launch_ui) if args.launch_ui else None
+    if gate is not None:
+        if (args.gaming_source != "USB" or args.source_preferences is None or args.diagnostic
+                or args.action not in {"launch", "run"}):
+            parser.error("Inicio interactivo USB inválido")
+        if args.action == "launch":
+            from r13.storage import observed_mounts
+
+            args.offline_usb = cloud_absent(observed_mounts())
+            args.gaming_cloud_addon = None if args.offline_usb else CLOUD_ADDON
+    if args.action in {"launch", "run"} and not args.confirm_pvr_cloud_idle and gate is None:
         parser.error("Se requiere conformidad explícita de Tvheadend y Cloud")
-    if args.action in {"launch", "run"} and bool(args.gaming_cloud_addon) == args.diagnostic:
+    if args.offline_usb and gate is None and args.action != "recover":
+        parser.error("USB sin Cloud requiere inicio interactivo")
+    if args.action in {"launch", "run"} and sum((bool(args.gaming_cloud_addon), args.diagnostic,
+                                                  args.offline_usb)) != 1:
         parser.error("Selecciona admisión Gaming v1 o diagnóstico explícito")
     cloud_pilot = args.gaming_source == "CLOUD"
     if cloud_pilot and (not args.gaming_cloud_addon or args.source_preferences is not None):
@@ -666,7 +806,7 @@ def main():
     if args.source_preferences is not None:
         from r13.storage import validate_source_preferences
 
-        if (args.action not in {"launch", "run"} or not args.gaming_cloud_addon
+        if (args.action not in {"launch", "run"} or not (args.gaming_cloud_addon or args.offline_usb)
                 or len(args.source_preferences.encode()) > 8192):
             parser.error("Las preferencias requieren una sesión Gaming v1 LOCAL/USB")
         try:
@@ -695,18 +835,38 @@ def main():
         gaming_options = ("--gaming-cloud-addon", str(args.gaming_cloud_addon), "--gaming-source", args.gaming_source)
     elif args.diagnostic:
         gaming_options = ("--diagnostic",)
+    elif args.offline_usb:
+        gaming_options = ("--offline-usb", "--gaming-source", "USB")
     if args.action == "launch":
-        command = launch_command(sys.executable, Path(__file__).resolve(), gaming_options)
+        if gate is not None:
+            from r23.recovery_units import provision
+
+            if root != Path("/storage/.kodi/addons/script.emuelec.masqelec"):
+                parser.error("El inicio desde Kodi requiere el addon instalado")
+            try:
+                gate.check_cancelled()
+                provision(root, Systemd.call)
+            except LaunchCancelled:
+                gate.publish("CANCELLED")
+                return 0
+            except (OSError, ValueError, subprocess.SubprocessError):
+                gate.publish("RECOVERY_SETUP_FAILED")
+                return 2
+        command = launch_command(sys.executable, Path(__file__).resolve(), gaming_options,
+                                 interactive=gate is not None)
+        if gate is not None:
+            command.extend(("--launch-ui", gate.identity))
         if preferences is not None:
             command.extend(("--source-preferences", args.source_preferences))
         subprocess.run(command, check=True, timeout=12)
         return 0
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
-    platform = Systemd(root, manual_clearance=args.confirm_pvr_cloud_idle, diagnostic=args.diagnostic)
+    platform = Systemd(root, manual_clearance=args.confirm_pvr_cloud_idle, diagnostic=args.diagnostic,
+                       interactive=gate is not None, offline_usb=args.offline_usb)
     platform.source_preferences = preferences
     journal = Journal(JOURNAL_PATH, LOCK_PATH)
-    supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source)
+    supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source, gate=gate)
     if args.action == "run":
         group = f"/system.slice/{SUPERVISOR}"
         in_supervisor = any(line.rsplit(":", 1)[-1] == group

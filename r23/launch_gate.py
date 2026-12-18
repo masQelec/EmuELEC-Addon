@@ -1,0 +1,88 @@
+"""One launch request exchanged between the Kodi UI and its independent supervisor."""
+
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import time
+
+CONTROL = Path("/run/masqelec-retro-control")
+LAUNCH_ID = re.compile(r"[0-9a-f]{32}")
+
+
+class LaunchCancelled(Exception):
+    pass
+
+
+class LaunchGate:
+    def __init__(self, identity, control=CONTROL):
+        if not LAUNCH_ID.fullmatch(identity):
+            raise ValueError("Identidad de inicio inválida")
+        self.identity = identity
+        self.directory = control / ("ui-" + identity)
+        for directory in (control, self.directory):
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                raise ValueError("Directorio de inicio no verificable")
+
+    @classmethod
+    def create(cls, control=CONTROL):
+        control.mkdir(mode=0o700, exist_ok=True)
+        info = control.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise ValueError("Directorio de inicio no verificable")
+        identity = secrets.token_hex(16)
+        (control / ("ui-" + identity)).mkdir(mode=0o700)
+        return cls(identity, control)
+
+    def publish(self, phase, **fields):
+        stage = self.directory / "stage"
+        temp = stage.with_suffix(".tmp")
+        temp.write_text(json.dumps({"phase": phase, **fields}), encoding="utf-8")
+        temp.replace(stage)
+
+    def stage(self):
+        try:
+            return json.loads((self.directory / "stage").read_bytes())
+        except FileNotFoundError:
+            return {}
+
+    def answer(self, decision):
+        if decision not in {"ready", "cancel", "playback", "recording", "pvr-unknown"}:
+            raise ValueError("Decisión de inicio inválida")
+        path = self.directory / "decision"
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            return False
+        with os.fdopen(fd, "w", encoding="ascii") as stream:
+            stream.write(decision + "\n")
+        return True
+
+    def decision(self):
+        try:
+            return (self.directory / "decision").read_text(encoding="ascii").strip()
+        except FileNotFoundError:
+            return ""
+
+    def check_cancelled(self):
+        if self.decision() == "cancel":
+            raise LaunchCancelled("Inicio cancelado")
+
+    def await_media(self, pvr_active, timeout=10):
+        self.check_cancelled()
+        self.publish("MEDIA_GATE", pvr_active=pvr_active)
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            decision = self.decision()
+            if decision == "ready":
+                return
+            if decision == "cancel":
+                raise LaunchCancelled("Inicio cancelado")
+            if decision in {"playback", "recording", "pvr-unknown"}:
+                self.publish("BLOCKED", reason=decision)
+                raise LaunchCancelled("Reproducción o grabación impide el inicio")
+            time.sleep(0.05)
+        raise OSError("Kodi no acreditó el estado de reproducción y PVR")

@@ -85,3 +85,47 @@ msgstr "No se pudo migrar el perfil existente de EmuELEC."
 msgctxt "#31023"
 msgid "Start EmuELEC? Kodi will stop. Continue only with PVR and Cloud idle."
 msgstr "¿Iniciar EmuELEC? Kodi se detendrá. Continúa solo con PVR y Cloud en reposo."
+
+msgctxt "#31024"
+msgid "Preparing EmuELEC…"
+msgstr "Preparando EmuELEC…"
+
+msgctxt "#31025"
+msgid "Detecting storage…"
+msgstr "Detectando almacenamiento…"
+
+msgctxt "#31026"
+msgid "Checking game libraries…"
+msgstr "Comprobando bibliotecas de juegos…"
+
+msgctxt "#31027"
+msgid "Preparing GamingCloud…"
+msgstr "Preparando GamingCloud…"
+
+msgctxt "#31028"
+msgid "Releasing system resources…"
+msgstr "Liberando recursos del sistema…"
+
+msgctxt "#31029"
+msgid "Starting EmulationStation…"
+msgstr "Iniciando EmulationStation…"
+
+msgctxt "#31030"
+msgid "EmuELEC will start once the active recording has ended."
+msgstr "Espera a que termine la grabación activa para iniciar EmuELEC."
+
+msgctxt "#31031"
+msgid "Could not verify playback or recording status."
+msgstr "No se pudo verificar el estado de reproducción o grabación."
+
+msgctxt "#31032"
+msgid "Back to cancel"
+msgstr "Atrás para cancelar"
+
+msgctxt "#31033"
+msgid "EmuELEC stopped during startup or gameplay. Kodi has recovered."
+msgstr "EmuELEC se interrumpió durante el inicio o la partida. Kodi se ha recuperado."
+
+msgctxt "#31034"
+msgid "Could not verify or install the EmuELEC recovery services."
+msgstr "No se pudieron verificar o instalar los servicios de recuperación de EmuELEC."
