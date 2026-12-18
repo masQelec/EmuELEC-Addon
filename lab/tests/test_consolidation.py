@@ -39,6 +39,9 @@ class USBMetadata(unittest.TestCase):
         first = catalog_entries((alpha, beta), {})
         self.assertEqual([entry.title for entry in first], ["Partida A", "Partida B"])
         self.assertNotEqual(key_for(first[0]), key_for(first[1]))
+        proofs = {"identity_proofs": [{"source": source.identity, "path": "gba/Niñez (Europa).gba",
+                                       "identity": "same-edition"} for source in (alpha, beta)]}
+        self.assertEqual(catalog_entries((alpha, beta), proofs), first)
         run = self.root / "run"
         run.mkdir()
         projection(first, run, self.root)

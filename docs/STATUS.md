@@ -65,7 +65,9 @@ persistencia por procedencia y las pruebas pendientes en NG y NE.
   visto como RO por la unidad tiene aviso visible y ejecuta los núcleos
   Libretro compatibles en un workspace volátil, sin escribir partidas
   en el perfil interno. La escritura portátil en USB sigue pendiente.
-- 18 pruebas dirigidas y regresiones PASS. Los dos árboles conservan
+- 19 pruebas dirigidas y regresiones PASS. Una VM sin red acreditó la
+  ejecución de un fixture USB RO con metadatos y guardado volátil.
+  Los dos árboles conservan
   la ABI y los binarios acreditados. Verificación estructural de
   manifiestos, temas y arte PASS. La interfaz real de ambos destinos
   requiere una nueva ventana autorizada.

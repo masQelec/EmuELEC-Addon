@@ -151,7 +151,7 @@ def usb_metadata(parent):
 
 
 def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False):
-    """Resolve priority only across proven identical games. Browsing never downloads."""
+    """Keep portable USB identities independent, including identical games."""
     proofs = identity_proofs or {}
     result = {}
     for source in sources:  # Kodi settings already supply priority order.
@@ -163,7 +163,8 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
                 names = sorted(parent.iterdir())
             except FileNotFoundError:
                 continue
-            metadata = usb_metadata(parent) if source.identity.startswith("usb-") else {}
+            usb = source.identity.startswith("usb-")
+            metadata = usb_metadata(parent) if usb else {}
             entries, dependencies = [], set()
             for item in names:
                 if item.suffix.lower() not in formats or not visible_filename(item.stem):
@@ -182,11 +183,11 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
                 proof = proofs.get((source.identity, relative))
                 if proof is not None and not IDENTITY.fullmatch(proof):
                     raise ValueError("Untrusted game identity")
-                key = f"{system}:{proof}" if proof else f"{source.identity}:{relative}"
+                key = f"{system}:{proof}" if proof and not usb else f"{source.identity}:{relative}"
                 title, fields = metadata.get(item, ("", ()))
                 result.setdefault(key, Entry(key, system, title or item.stem, source.identity, item,
                                             "NATIVE" if system == "ports" else "LOCAL", True, fields,
-                                            source.identity.startswith("usb-") and source.readonly))
+                                            usb and source.readonly))
     if cloud is not None:
         for system, inventory in cloud.systems.items():
             if not SYSTEM.fullmatch(system):

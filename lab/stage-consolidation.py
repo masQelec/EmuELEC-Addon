@@ -81,16 +81,15 @@ def main():
         parser.error("base must be the frozen R20 candidate for this architecture")
     records = read_manifest(base)
     verify_tree(base, records)
-    excluded = {"resources/fanart.png", *(name for name in records if name.startswith("fixtures/"))}
-    for name in excluded:
-        records.pop(name, None)
+    omitted = {"fixtures", "resources/fanart.png", "bin/compare-libretro"}
+    records = {name: digest for name, digest in records.items()
+               if name not in omitted and not name.startswith("fixtures/")}
     locales = dict(locale_files(args.es_repository))
     if Path("bin/resources/locale/es_ES/LC_MESSAGES/emulationstation2.po") not in locales:
         parser.error("the pinned EmulationStation Spanish catalogue is unavailable")
 
     def ignore(path, names):
-        return {name for name in names if (Path(path) / name).relative_to(base).as_posix()
-                in {"fixtures", "resources/fanart.png"}}
+        return {name for name in names if (Path(path) / name).relative_to(base).as_posix() in omitted}
 
     shutil.copytree(base, out, ignore=ignore)
     overlay = BASE_OVERLAY | (NG_OVERLAY if args.arch == "ng" else {})

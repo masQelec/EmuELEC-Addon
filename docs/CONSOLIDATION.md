@@ -55,8 +55,11 @@ scraper aún requieren el traspaso de escritura al gamelist nativo.
 Los Libretro compatibles pueden arrancar desde un USB cuya vista
 montada es de solo lectura. El catálogo lo indica en la selección y
 los datos temporales se descartan al cerrar el motor. La prueba
-dirigida comprueba que se evita el userdata interno. El guardado USB
-durable y la retirada inesperada quedan para su propio hito.
+dirigida comprueba que se evita el userdata interno. Una VM sin interfaz
+de red y con DynamicUser/seccomp ejecutó el frontend con un motor de
+prueba, proyectó los metadatos y descartó un guardado escrito en el
+directorio volátil. El guardado USB durable y la retirada inesperada
+quedan para su propio hito.
 
 Los candidatos de laboratorio reutilizan 36 ficheros PO del fork
 acreditado, con «Volver a Kodi» añadido a es_ES. El selector nativo
@@ -70,12 +73,13 @@ python3 -B lab/stage-consolidation.py ng "$R20_NG_ADDON" "$ES_REPOSITORY" "$LAB_
 python3 -B lab/stage-consolidation.py ne "$R20_NE_ADDON" "$ES_REPOSITORY" "$LAB_NE_ADDON"
 ```
 
-Manifiestos de laboratorio NG `12eb4d87cba2c6baf749690ad0faa22d6e3f4c6bad1e5cd6ff5a8bc4159827e5`
-y NE `2199d9e8458d78ef3c3ab03ad698b4e1c2a0adef1eb677a0995f27b2ef7da308`.
+Manifiestos de laboratorio NG `482186ed20c98933fe204221f09a4d098f8a48be60846644eb6f8db22e5ae2d6`
+y NE `0685e81f366fb6bc0cb83774a949adc7b631d13c3551697427824874e08cf614`.
 Se conservan los ELF de ES, RetroArch, mGBA y seccomp por ABI. La
 evaluación inicial usa paquetes separados porque el manifiesto y los
 binarios difieren por plataforma. Un ZIP único necesita selección y
 verificación de arquitectura antes de activar las unidades de arranque.
+El conjunto de ensayo excluye el comparador de núcleos y los fixtures.
 La distribución instalable definitiva queda sujeta a la homologación.
 
 ## Política de persistencia
@@ -97,6 +101,16 @@ La distribución instalable definitiva queda sujeta a la homologación.
 - La portabilidad de SRAM se valida por juego y motor. Los savestates
   se acreditan por arquitectura, versión y núcleo. Un estado no acreditado
   se conserva sin cargarlo automáticamente.
+
+El inventario `licenses/CORE-SOURCES.tsv` de R20 fija las mismas revisiones
+de núcleo en NG y NE, con ELF distintos. mGBA expone la SRAM mediante
+`RETRO_MEMORY_SAVE_RAM` y usa una ruta de serialización separada para
+estados. La igualdad de la revisión facilita la prueba con la misma ROM.
+La transferencia de estados entre ABI, configuraciones o motores requiere
+un ensayo por combinación. Faltan una partida portable acreditada y las
+pruebas cruzadas en hardware. Snes9x, Genesis Plus GX y FBNeo figuran
+como no comerciales en el inventario existente. La revisión de licencias
+de distribución debe completarse con los avisos íntegros por componente.
 
 ## Decisiones de integración
 
