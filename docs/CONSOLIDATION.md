@@ -1,48 +1,43 @@
 # Auditoría de consolidación EmuELEC
 
-Base auditada `388fa58863789dc26c018e4f345a04799107a1d9`, EmulationStation
-`3097bf6bcc08e25a24cc1f9067d9e04df801d96f`, Cloud R48
-`024578c2ae33383a4105b01e2a3ed001e197f5c1`. Las evidencias físicas de R19
-corresponden a MASTER NG. R20 aporta artefactos NG y NE y R22 valida el
-piloto GBA en una sesión administrativa separada. R22 cerró como PARTIAL
-físico. La preparación, ejecución y recuperación quedaron acreditadas.
-En la segunda sesión, el operador confirmó imagen y mando correctos,
-y cortes de audio. El estado y la SRAM permanecieron en memoria
-interna tras la salida. La carga del estado sigue pendiente. Cada fila
-expresa el alcance acreditado en la base auditada.
-[Cierre físico R22 y devolución](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7846511298).
+Esta revisión cubre los árboles de laboratorio NG y NE de
+`0.0.7~lab1` y el fork de EmulationStation
+`3097bf6bcc08e25a24cc1f9067d9e04df801d96f`. La evidencia física USB
+corresponde a R19 en MASTER NG. El piloto GBA conserva su revisión
+física `388fa58863789dc26c018e4f345a04799107a1d9` y su
+[diagnóstico independiente](R22-AUDIO-Y-PARTIDAS.md).
 
 | Campo | Resultado |
 |---|---|
-| CURRENT_HEAD | 388fa58863789dc26c018e4f345a04799107a1d9 |
-| EMUELEC_ADDON_ID | `script.emuelec.masqelec` en R20/R22. El nombre del manifiesto incluye todavía masQelec. |
+| CURRENT_HEAD | Base de esta revisión `dcece4b`. Los árboles de consolidación se generaron a partir del hito de implementación `5d9b76d`. |
+| EMUELEC_ADDON_ID | PASS LAB. Los dos manifiestos declaran `script.emuelec.masqelec` y muestran EmuELEC como nombre. |
 | USERDATA_MIGRATION_REQUIRED | Sí, desde la identidad histórica. PASS LAB para copia atómica, repetición, enlaces y perfiles en conflicto. La instalación R22 pasó el invocador de migración en NG. La migración de partidas por origen sigue pendiente. |
 | USB_ROM_DISCOVERY | PASS FÍSICO NG R19 para detección y ejecución del USB observado. PASS LAB R20 para la raíz común y selección por UUID. |
 | USB_SCRAPER | PARTIAL. ES dispone de scraper nativo. R15 usa marcadores en un catálogo temporal y carece de entrega de cambios al USB. |
-| USB_EXISTING_METADATA | PARTIAL. ES lee gamelists nativos. La proyección R15 reconstruye título y ruta del marcador. |
+| USB_EXISTING_METADATA | PASS LAB. R15 importa gamelists con rutas relativas, texto y arte local, y lo muestra mediante la proyección. Presentación física NOT TESTED. |
 | USB_MANUAL_METADATA | PARTIAL. ES dispone de editor nativo. Su persistencia sobre el USB no está integrada. |
-| USB_METADATA_PORTABILITY | NOT TESTED. Faltan rutas relativas de extremo a extremo y traslado entre dispositivos. |
+| USB_METADATA_PORTABILITY | PARTIAL. PASS LAB para conservar identidad y metadatos al cambiar el punto de montaje. El traslado entre decodificadores y la persistencia de ediciones quedan NOT TESTED. |
 | USB_SAVE_PORTABILITY | BLOCKED. El dispatcher guarda en el workspace interno histórico. |
-| USB_READ_ONLY_SUPPORT | PARTIAL. La detección conserva `readonly`. Faltan modo sin guardado y aviso localizado por fuente. |
+| USB_READ_ONLY_SUPPORT | PASS LAB con aviso y guardado volátil para el dispatcher Libretro, comprobados en VM con motor de prueba. Núcleos reales y otros motores en USB RO quedan NOT TESTED físicamente. |
 | USB_CLOUD_COMBINED_CATALOG | PARTIAL. `combine` acepta una vista C13 autenticada en laboratorio. El flujo normal abre USB y R22 utiliza un título Cloud fijo. |
 | USB_PERSISTENCE_PATH | HISTÓRICA `StateDirectory/personal/<id>`. OBJETIVO el directorio `emulators/` del USB propietario. |
 | CLOUD_PERSISTENCE_PATH | HISTÓRICA `StateDirectory/personal/<id>` en R22. OBJETIVO userdata interno del addon con la identidad C13. |
 | MULTIPLE_USB_SUPPORT | PASS LAB para resolución conjunta por UUID, prioridades y rechazo de ambigüedad. NOT TESTED físicamente en simultáneo. |
-| OFFLINE_SUPPORT | PARTIAL. USB conserva origen local y el control Gaming v1 local. Faltan validación offline física e instalación sin GamingCloud. |
+| OFFLINE_SUPPORT | PASS LAB de detección, catálogo y ejecución USB desde una VM sin red con motor de prueba. Instalación limpia y uso offline físicos NOT TESTED. |
 | SINGLE_ENTRY_LAUNCH | PASS LAB R20 para «Iniciar EmuELEC» y Ajustes. Su alcance efectivo es USB. |
 | SPANISH_KODI | PASS LAB para recursos es_ES y navegación R20. Falta validar la presentación definitiva en Kodi. |
-| SPANISH_EMULATIONSTATION | PARTIAL. El fork aporta es_ES y selector nativo. Falta comprobar los recursos empaquetados, predeterminado y persistencia en NG/NE. |
+| SPANISH_EMULATIONSTATION | PASS LAB de empaquetado y siembra de es_ES en perfiles nuevos, con conservación de la selección previa. Menús, scraper y cambios de idioma en pantalla NG/NE NOT TESTED. |
 | SPANISH_RETROARCH | PARTIAL. El lanzador carga la configuración acreditada y el menú rápido. Falta evaluar el idioma efectivo y su persistencia. |
-| THEME_SUPPORT | PARTIAL. ES enumera y guarda `ThemeSet` nativamente. El candidato carece de un conjunto definitivo acreditado. |
-| COMPATIBLE_THEMES | NOT TESTED para Carbon, Simple, Art Book y Comic Book en este empaquetado. |
-| ADDON_ICON | PARTIAL. Hay icono histórico. Falta identidad visual definitiva declarada en `assets`. |
-| ADDON_FANART | PARTIAL. Hay un PNG histórico. Falta el JPG original definitivo declarado en `assets`. |
-| IMPLEMENTED | Unidades de recuperación, aislamiento, motores fijados, detección sysfs/mountinfo, perfil interno y admisión GBA exclusiva. |
-| PENDING | Persistencia portable de USB, puente de metadatos y scraper, navegación y admisión combinadas, temas, interfaz y ZIP final. |
-| PROPOSED_CHANGES | Introducir persistencia por procedencia y un adaptador de metadatos para la proyección existente. Consolidar la identidad y recursos de presentación. |
+| THEME_SUPPORT | PASS LAB de empaquetado, configuración y conservación de `ThemeSet` mediante el mecanismo nativo. Cambio y renderizado mediante mando NOT TESTED. |
+| COMPATIBLE_THEMES | EmuELEC Ligero (predeterminado) y EmuELEC Contraste tienen formato 6 en NG y NE. Carbon, Simple, Art Book y Comic Book quedan NOT TESTED. Rendimiento visual y compatibilidad en hardware NOT TESTED. |
+| ADDON_ICON | PASS LAB. PNG de 256×256, 20 612 bytes, declarado y con integridad verificada. Visualización Kodi NOT TESTED. |
+| ADDON_FANART | PASS LAB. JPEG de 1280×720, 59 299 bytes, declarado y con integridad verificada. Visualización Kodi NOT TESTED. |
+| IMPLEMENTED | Identidad, arte, siembra de presentación, importación de metadatos USB, ejecución USB RO y recursos de recuperación y aislamiento acreditados. |
+| PENDING | Persistencia USB, escritura de metadatos y scraper, recarga tras reconexión, navegación y admisión combinadas, homologación visual y ZIP final. |
+| PROPOSED_CHANGES | Limitar la escritura USB al volumen propietario y a sus destinos de persistencia. Conectar los cambios nativos de metadatos con el gamelist USB y verificar el comportamiento ante retirada. |
 | CLOUD_CHANGES_REQUIRED | Entrega autenticada del catálogo antes de abrir ES y admisión de la selección Cloud desde una sesión de biblioteca combinada. La reserva fija R22 cubre un solo título. |
 | REBUILD_REQUIRED | Sin reconstrucción de motores. Una modificación de escritura nativa o de recarga ES exigirá reconstruir solo ES si su interfaz actual resulta insuficiente. |
-| IMPLEMENTATION_PLAN | Resolver primero identidad, metadatos y persistencia por procedencia en laboratorio. Integrar después el contrato combinado y validar paquetes NG/NE. |
+| IMPLEMENTATION_PLAN | Validar la escritura USB por procedencia y el flujo nativo de metadatos. Integrar después el contrato combinado y homologar instalación y presentación en NG/NE. |
 | BLOCKERS | Contrato combinado, acceso USB de escritura acotado con DynamicUser y ventanas físicas de homologación aún por autorizar. |
 
 ## Avance acreditado en laboratorio
@@ -61,7 +56,11 @@ dirigida comprueba que se evita el userdata interno. Una VM sin interfaz
 de red y con DynamicUser/seccomp ejecutó el frontend con un motor de
 prueba, proyectó los metadatos y descartó un guardado escrito en el
 directorio volátil. El guardado USB durable y la retirada inesperada
-quedan para su propio hito.
+quedan para su propio hito. La inspección posterior de la imagen ext4
+de la VM, en solo lectura, confirmó que el USB conserva únicamente los
+archivos del fixture y que el perfil interno carece de `personal/`.
+Esta inspección cubre la comprobación que el script invitado intentó
+hacer con `find`, ausente en esa imagen.
 
 Los candidatos de laboratorio reutilizan 36 ficheros PO del fork
 acreditado, con «Volver a Kodi» añadido a es_ES. El selector nativo
