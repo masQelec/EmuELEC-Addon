@@ -56,6 +56,11 @@ Rama de desarrollo `feature/r13-c13`. Base publicada de R19
   del estado sigue pendiente. Kodi recuperado, cgroups vacíos,
   `RELEASED/NORMAL`, reserva liberada y multimedia y Tvheadend
   preservados. [Cierre y devolución de exclusividad](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7846511298).
+- **Diagnóstico R22 dirigido.** PASS LAB de escritura y recarga de
+  SRAM y savestate en dos procesos del candidato exacto con una ROM
+  sintética. El ensayo reproduce el rechazo del ajuste a 50 Hz.
+  Los cortes físicos siguen sin causa confirmada y la restauración
+  física queda pendiente. [Audio y partidas](R22-AUDIO-Y-PARTIDAS.md).
 
 La [auditoría de consolidación](CONSOLIDATION.md) fija la política de
 persistencia por procedencia y las pruebas pendientes en NG y NE.
