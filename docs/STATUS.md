@@ -97,6 +97,20 @@ persistencia por procedencia y las pruebas pendientes en NG y NE.
   alcance y procedimiento de actualización en la
   [auditoría de consolidación](CONSOLIDATION.md).
 
+## Consolidación · Cierre lab2 en laboratorio
+
+- `0.0.7~lab2.1` proyecta colecciones USB de miembros estables al
+  selector nativo. PASS LAB al cambiar el punto de montaje y al
+  restablecer valores del editor en el gamelist USB.
+- PASS LAB en VM para cancelación, desmontaje durante la transferencia
+  y recuperación al reconectar. PASS LAB NG ↔ NE con SRAM y estado de
+  la ROM sintética de mGBA. Una ROM de identidad distinta rechaza ese
+  estado en ambas ABI.
+- Se mantiene el aislamiento de red. Scraping con proveedor y admisión
+  Cloud desde el catálogo conjunto siguen pendientes. El procedimiento
+  de instalación y la prueba física dirigida están en el
+  [cierre de lab2](LAB2-CIERRE.md).
+
 ## Catálogo combinado
 
 La navegación combinada conserva la admisión LOCAL/USB y la vista C13

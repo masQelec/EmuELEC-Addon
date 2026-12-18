@@ -6,10 +6,22 @@ import os
 from pathlib import Path
 from xml.etree import ElementTree as XML
 
-from r14.library import ART_FIELDS, ART_FORMATS, GAMELIST_LIMIT, TEXT_FIELDS, file_under, gamelist_path
+from r14.library import (ART_FIELDS, ART_FORMATS, COUNT_FIELDS, FLAG_FIELDS, GAMELIST_LIMIT,
+                         TEXT_FIELDS, file_under, gamelist_path)
 from r15.usb_persistence import Personal
 
-FIELDS = ("name", *TEXT_FIELDS, "favorite", "playcount", "lastplayed", *ART_FIELDS)
+FIELDS = ("name", *TEXT_FIELDS, *FLAG_FIELDS, *COUNT_FIELDS, "lastplayed", *ART_FIELDS)
+
+
+def projected_marker(row, section):
+    value = row.findtext("path", "")
+    path = Path(value)
+    if path.is_absolute():
+        if path.parent != section:
+            return None
+    elif len(path.parts) != 1:
+        return None
+    return path.name
 
 
 def read_gamelist(path):
@@ -40,10 +52,8 @@ def changes(row, before, entry, parent, section, personal):
     current = {"name": entry.title, **dict(entry.metadata)}
     result = {}
     for field in FIELDS:
-        element = row.find(field)
-        if element is None:
-            continue
-        value = (element.text or "").strip()
+        # Native ES omits fields reset to their defaults when it rewrites a row.
+        value = row.findtext(field, "").strip()
         original = before.findtext(field, "").strip()
         if value == original:
             continue
@@ -102,13 +112,13 @@ def reconcile(entries, sources, runtime, credential, key_for):
         section = runtime / "r15-catalog" / system
         document, _ = read_gamelist(section / "gamelist.xml")
         previous, _ = read_gamelist(runtime / ("r15-baseline-" + system + ".xml"))
-        baseline = {row.findtext("path"): row for row in previous.findall("game")}
-        projected = {row.findtext("path"): row for row in document.findall("game")}
+        baseline = {projected_marker(row, section): row for row in previous.findall("game")}
+        projected = {projected_marker(row, section): row for row in document.findall("game")}
         per_source = defaultdict(list)
         for entry in entries:
             if entry.system != system or entry.source not in writable:
                 continue
-            marker = "./" + key_for(entry) + ".r15"
+            marker = key_for(entry) + ".r15"
             row, before = projected.get(marker), baseline.get(marker)
             if row is None or before is None:
                 continue

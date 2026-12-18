@@ -523,6 +523,8 @@ class Systemd:
                                     protection=credentials[USB_PROTECTION.name])
                 endpoint = Path("/run") / ("masqelec-retro-usb-" + secrets.token_hex(8))
                 credentials[CREDENTIAL] = self.usb_service.enter_context(Broker(endpoint, available))
+                collections = PRIVATE_DATA / ".emulationstation/collections"
+                command.append(f"--property=TemporaryFileSystem={collections}:size=4M,mode=1777,nosuid,nodev,noexec")
         if self.source_preferences is not None:
             credentials[SOURCE_PREFERENCES.name] = self.source_preferences
         try:
@@ -604,6 +606,7 @@ def verify_trusted_install(root, *, pilot=False):
                       "runtime/gaming_v1.py", "runtime/native_ports/registry.py"))
         if (root / "runtime/r15/usb_persistence.py").is_file():
             paths.extend(("runtime/r15/usb_persistence.py", "runtime/r15/usb_gamelist.py",
+                          "runtime/r15/usb_collections.py",
                           "runtime/r16/engines.py"))
     if pilot:
         paths.extend(("runtime/r22/pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))

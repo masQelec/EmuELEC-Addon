@@ -360,7 +360,8 @@ def projection(entries, run_dir, home):
             durable_replace(run_dir / ("r15-baseline-" + system + ".xml"), gamelist)
         item = XML.SubElement(systems, "system")
         for key, value in {"name": "r15-" + system, "fullname": system.upper(), "path": str(section),
-                           "extension": ".r15", "command": "/bin/false", "platform": "ignore",
+                           "extension": ".r15", "command": "/bin/false",
+                           "platform": "ignore" if system == "ports" else system,
                            "theme": system}.items():
             XML.SubElement(item, key).text = value
     durable_replace(run_dir / "r15-es_systems.cfg", XML.tostring(systems, encoding="utf-8"))
@@ -387,7 +388,7 @@ def main():
     if admitted == "USB":
         protection = read_profile(USB_PROTECTION, USB_PROTECTION.parent)
     available = sources(settings, admitted, protection=protection)
-    if admitted == "USB" and settings.get("common_layout") and not available:
+    if admitted == "USB" and settings.get("common_layout") and not available and action == "preflight":
         raise ValueError("No matching admitted USB library")
     entries = catalog_entries(available, settings)
     engine_plan = json.loads((root / "r15-engines.json").read_bytes())
@@ -410,13 +411,20 @@ def main():
 
         defaults(home, root)
         projection(entries, run_dir, home)
+        if admitted == "USB":
+            from r15.usb_collections import native_directory, project
+
+            project(entries, available, run_dir, native_directory(home), key_for)
         return 0
     if action == "commit":
         if admitted == "USB" and any(not source.readonly for source in available):
+            from r15.usb_collections import native_directory, persist
             from r15.usb_gamelist import reconcile
             from r15.usb_persistence import CREDS
 
-            reconcile(entries, available, run_dir, read_profile(CREDS, CREDS.parent), key_for)
+            credential = read_profile(CREDS, CREDS.parent)
+            reconcile(entries, available, run_dir, credential, key_for)
+            persist(entries, available, run_dir, native_directory(home), credential, key_for)
         return 0
     if action != "run" or len(options) != 1:
         raise ValueError("Unknown R09 dispatch action")

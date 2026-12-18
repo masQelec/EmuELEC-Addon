@@ -11,8 +11,11 @@ from r16.engines import SYSTEM_FORMATS as SUPPORTED
 
 SYSTEM = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 GAMELIST_LIMIT = 16 * 1024 * 1024
-TEXT_FIELDS = ("desc", "genre", "developer", "publisher", "players", "releasedate", "region", "lang")
-ART_FIELDS = ("image", "thumbnail", "marquee")
+TEXT_FIELDS = ("desc", "genre", "developer", "publisher", "players", "releasedate", "region", "lang",
+               "sortname", "family", "rating")
+ART_FIELDS = ("image", "thumbnail", "marquee", "fanart", "titleshot")
+FLAG_FIELDS = ("favorite", "hidden", "kidgame")
+COUNT_FIELDS = ("playcount", "gametime")
 ART_FORMATS = {".png", ".jpg", ".jpeg", ".webp"}
 
 
@@ -137,12 +140,14 @@ def usb_metadata(parent):
                 continue
             if art.suffix.lower() in ART_FORMATS:
                 fields[field] = str(art)
-        favorite = row.findtext("favorite", "").strip().lower()
-        if favorite in {"true", "false"}:
-            fields["favorite"] = favorite
-        count = row.findtext("playcount", "").strip()
-        if re.fullmatch(r"[0-9]{1,9}", count):
-            fields["playcount"] = count
+        for field in FLAG_FIELDS:
+            flag = row.findtext(field, "").strip().lower()
+            if flag in {"true", "false"}:
+                fields[field] = flag
+        for field in COUNT_FIELDS:
+            count = row.findtext(field, "").strip()
+            if re.fullmatch(r"[0-9]{1,9}", count):
+                fields[field] = count
         played = row.findtext("lastplayed", "").strip()
         if re.fullmatch(r"[0-9]{8}T[0-9]{6}", played):
             fields["lastplayed"] = played

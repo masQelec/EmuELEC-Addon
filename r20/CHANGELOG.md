@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.7~lab2.1
+
+- Colecciones personalizadas USB con miembros por identidad estable.
+- El editor nativo puede restablecer campos de metadatos USB a su valor por defecto.
+
 ## 0.0.7~lab2
 
 - Partidas, estados, capturas y configuración particular en el USB propietario.

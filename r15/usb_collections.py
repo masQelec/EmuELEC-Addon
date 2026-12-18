@@ -1,0 +1,135 @@
+"""Project native custom collections into a USB session and commit stable members."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+
+from r13.master import durable_replace
+from r13.path_trust import read_mounts
+from r14.library import file_under
+from r14.profiles import mount_at
+
+COLLECTION_LIMIT = 1024 * 1024
+STABLE_KEY = re.compile(r"[a-f0-9]{64}")
+
+
+def valid_name(name):
+    return (0 < len(name) <= 100 and name == name.strip() and name not in {".", ".."}
+            and all(ord(char) >= 32 and char not in '\\/:*?"<>|~' for char in name))
+
+
+def collection_data(raw):
+    if len(raw) > COLLECTION_LIMIT:
+        raise ValueError("Colecciones USB demasiado grandes")
+    obj = json.loads(raw)
+    if not isinstance(obj, dict) or obj.get("schema") != 1 or set(obj) != {"schema", "collections"}:
+        raise ValueError("Formato de colecciones USB inválido")
+    rows = obj["collections"]
+    if not isinstance(rows, dict) or len(rows) > 256:
+        raise ValueError("Colecciones USB inválidas")
+    for name, members in rows.items():
+        if (not valid_name(name) or not isinstance(members, list)
+                or not all(isinstance(item, str) and STABLE_KEY.fullmatch(item) for item in members)
+                or len(members) != len(set(members))):
+            raise ValueError("Miembros de colección USB inválidos")
+    return rows
+
+
+def load(source):
+    if source.volume is None:
+        return {}, None
+    store = source.volume / "emulators/personal/emuelec-v1" / source.identity / "collections.json"
+    try:
+        path = file_under(source.volume, store)
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return {}, None
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Archivo de colecciones USB inválido")
+        raw = stream.read(COLLECTION_LIMIT + 1)
+    return collection_data(raw), hashlib.sha256(raw).hexdigest()
+
+
+def native_directory(home):
+    path = home / ".emulationstation/collections"
+    mount, = [item for item in read_mounts() if item.mount_id == mount_at(path)]
+    if mount.target != path or mount.fs != "tmpfs" or mount.readonly:
+        raise ValueError("Falta el espacio de colecciones aislado de EmulationStation")
+    return path
+
+
+def catalog_paths(entries, runtime, key_for):
+    return {key_for(entry): (entry.source, runtime / "r15-catalog" / entry.system / (key_for(entry) + ".r15"))
+            for entry in entries if entry.source.startswith("usb-")}
+
+
+def project(entries, sources, runtime, native, key_for):
+    visible = catalog_paths(entries, runtime, key_for)
+    merged = {}
+    baseline = {}
+    for source in sources:
+        collections, digest = load(source)
+        baseline[source.identity] = {"collections": collections, "digest": digest}
+        for name, members in collections.items():
+            resolved = [str(visible[key][1]) for key in members
+                        if key in visible and visible[key][0] == source.identity]
+            merged.setdefault(name, []).extend(resolved)
+    for file in native.glob("custom-*.cfg"):
+        file.unlink()
+    for name, members in merged.items():
+        durable_replace(native / ("custom-" + name + ".cfg"), "".join(row + "\n" for row in members).encode())
+    durable_replace(runtime / "r15-collections.json", json.dumps({
+        "volumes": baseline, "visible": {key: identity for key, (identity, _) in visible.items()},
+    }).encode())
+
+
+def native_members(native, paths):
+    resolved = {}
+    files = sorted(native.glob("custom-*.cfg"))
+    if len(files) > 256:
+        raise ValueError("Demasiadas colecciones de EmulationStation")
+    for file in files:
+        name = file.name[7:-4]
+        if not valid_name(name):
+            continue
+        fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("Colección nativa inválida")
+            raw = stream.read(COLLECTION_LIMIT + 1)
+        if len(raw) > COLLECTION_LIMIT:
+            raise ValueError("Colección nativa demasiado grande")
+        resolved[name] = {paths[line]: None for line in raw.decode().splitlines() if line in paths}
+    return resolved
+
+
+def persist(entries, sources, runtime, native, credential, key_for):
+    from r15.usb_persistence import Personal
+
+    baseline = json.loads((runtime / "r15-collections.json").read_bytes())
+    paths = {str(path): key for key, (identity, path) in catalog_paths(entries, runtime, key_for).items()
+             if baseline["visible"].get(key) == identity}
+    current = native_members(native, paths)
+    present = set(paths.values())
+    for source in sources:
+        identity = source.identity
+        if source.readonly or identity not in baseline["volumes"]:
+            continue
+        original = baseline["volumes"][identity]
+        result = {}
+        old = original["collections"]
+        for name in sorted(set(old) | set(current)):
+            missing = [key for key in old.get(name, []) if key not in present]
+            selected = [key for key in current.get(name, {}) if baseline["visible"].get(key) == identity]
+            if missing or selected:
+                result[name] = missing + selected
+        if result == old:
+            continue
+        raw = json.dumps({"schema": 1, "collections": result}, ensure_ascii=False).encode()
+        collection_data(raw)
+        Personal(credential, identity, "collections", "0" * 64).send_blob("collections", raw, original["digest"])

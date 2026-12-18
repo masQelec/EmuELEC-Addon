@@ -19,6 +19,7 @@ from zipfile import ZipFile
 from r13.path_trust import descriptor_mount
 from r13.storage import IDENTITY
 from r14.library import ART_FORMATS, GAMELIST_LIMIT, SUPPORTED, SYSTEM
+from r15.usb_collections import COLLECTION_LIMIT, collection_data
 
 CREDENTIAL = "usb-persistence"
 CREDS = Path("/run/credentials/masqelec-retro-frontend.service") / CREDENTIAL
@@ -193,7 +194,7 @@ class Broker:
         if not isinstance(request, dict) or not hmac.compare_digest(str(request.get("secret", "")), self.secret):
             raise ValueError("USB persistence authentication failed")
         operation, identity, system, token = (request[key] for key in ("op", "source", "system", "token"))
-        if (operation not in {"load", "save", "gamelist", "art"} or not IDENTITY.fullmatch(identity)
+        if (operation not in {"load", "save", "gamelist", "art", "collections"} or not IDENTITY.fullmatch(identity)
                 or not SYSTEM.fullmatch(system) or not DIGEST.fullmatch(token)):
             raise ValueError("Invalid USB persistence key")
         source, mount = self.volumes[identity]
@@ -201,6 +202,9 @@ class Broker:
         parents = ("emulators", "personal", "emuelec-v1", identity, system)
         name = token + ".zip"
         mode, limit = 0o600, MAX_BYTES
+        if operation == "collections":
+            parents = parents[:-1]
+            name, mode, limit = "collections.json", 0o644, COLLECTION_LIMIT
         if operation in {"gamelist", "art"}:
             if system not in SUPPORTED:
                 raise ValueError("Invalid USB gamelist platform")
@@ -229,7 +233,7 @@ class Broker:
         if type(size) is not int or not 0 < size <= limit or (
                 expected is not None and not DIGEST.fullmatch(expected)):
             raise ValueError("Invalid USB save size or revision")
-        with volume_path(volume, mount, parents, create=operation in {"save", "art"}) as directory:
+        with volume_path(volume, mount, parents, create=operation in {"save", "art", "collections"}) as directory:
             with snapshot(directory, mount, name) as (original, _, actual):
                 if actual != expected and not (operation == "art" and actual == token):
                     raise ValueError("La partida USB cambió desde su lectura")
@@ -241,12 +245,14 @@ class Broker:
                 with os.fdopen(fd, "w+b") as target:
                     os.fchmod(fd, mode)
                     digest = transfer(stream, target, size)
-                    if operation in {"art", "gamelist"}:
+                    if operation in {"art", "gamelist", "collections"}:
                         target.seek(0)
                     if operation == "art" and (digest != token or not art_header(target.read(12), extension)):
                         raise ValueError("Invalid USB artwork")
                     if operation == "gamelist" and gamelist_commands(gamelist(target.read(size))) - allowed_commands:
                         raise ValueError("El gamelist USB contiene comandos nuevos")
+                    if operation == "collections":
+                        collection_data(target.read(size))
                     target.flush()
                     os.fsync(target.fileno())
                 if self.done.is_set():
@@ -361,11 +367,14 @@ class Personal:
                     raise ValueError("USB save digest mismatch")
 
     def gamelist(self, data, previous):
-        with self.connect("gamelist", size=len(data), previous=previous) as stream:
+        self.send_blob("gamelist", data, previous)
+
+    def send_blob(self, operation, data, previous):
+        with self.connect(operation, size=len(data), previous=previous) as stream:
             stream.write(data)
             stream.flush()
             if self.response(stream)["sha256"] != hashlib.sha256(data).hexdigest():
-                raise ValueError("USB gamelist digest mismatch")
+                raise ValueError("USB metadata digest mismatch")
 
     def art(self, asset):
         size = asset.stat().st_size

@@ -31,6 +31,7 @@ BASE_OVERLAY = {
     "runtime/r15/dispatch.py": "r15/dispatch.py",
     "runtime/r15/usb_persistence.py": "r15/usb_persistence.py",
     "runtime/r15/usb_gamelist.py": "r15/usb_gamelist.py",
+    "runtime/r15/usb_collections.py": "r15/usb_collections.py",
     "runtime/r13/storage.py": "r13/storage.py",
     "runtime/supervisor.py": "lab/runtime/supervisor.py",
     "runtime/frontend.sh": "r15/frontend.sh",
