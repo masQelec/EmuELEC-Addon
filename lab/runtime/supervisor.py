@@ -94,16 +94,25 @@ class Supervisor:
         if self.gaming is None:
             return
         source = self.source
-        if source not in {"LOCAL", "USB"}:
+        if source not in {"LOCAL", "USB", "CLOUD"}:
             raise RuntimeError("Fuente no autorizada para Gaming v1")
         before = self.platform.kodi_invocation()
         client = self.gaming(self.journal.boot_id, None)
-        self.journal.write("CLOUD_PREPARE", cloud_session=client.session,
+        self.journal.write("CLOUD_PREPARE", cloud_session=client.session, cloud_source=source,
                            cloud_boot=self.journal.boot_id, kodi_before=before, cloud_phase="prepare", cloud_retirement=None)
-        client.prepare(source)
+        if source == "CLOUD":
+            from r22 import pilot
+
+            client.pilot_operation("prepare")
+            client.prepare(source, resources=(pilot.RESOURCE,))
+            self.platform.prepare_pilot_binding()
+        else:
+            client.prepare(source)
         self.journal.write("CLOUD_CONFIRM", restore_pending=True, cloud_phase="confirm")
         client.confirm()
         self.journal.write("CLOUD_CONFIRMED", cloud_phase="confirmed")
+        if source == "CLOUD":
+            self.platform.confirm_pilot_binding(client)
         self.platform.check_pvr()
         if self.platform.kodi_invocation() != before:
             raise RuntimeError("La instancia Kodi cambió antes de STOP")
@@ -126,7 +135,7 @@ class Supervisor:
                 retirement = "cancel"
             elif (status["mode"] == "NORMAL" and status.get("reason") == "SESSION_UNKNOWN"
                   and state["cloud_phase"] == "prepare"):
-                retirement = "none"
+                retirement = "discard" if state.get("cloud_source") == "CLOUD" else "none"
             else:
                 raise RuntimeError("No se pudo reconciliar la sesión Gaming v1")
             self.journal.write("CLOUD_RETIRING", cloud_retirement=retirement)
@@ -136,6 +145,8 @@ class Supervisor:
             client.release(reconciled=retirement == "reconcile")
         elif retirement == "cancel":
             client.cancel()
+        elif retirement == "discard":
+            client.pilot_operation("discard")
         elif retirement != "none":
             raise RuntimeError("Decisión de recuperación Gaming inválida")
         self.journal.write("CLOUD_RETIRED", cloud_session=None)
@@ -222,6 +233,8 @@ class Systemd:
         self.root = root
         self.manual_clearance = manual_clearance
         self.source_preferences = None
+        self.pilot_credential = None
+        self.pilot_bind = None
         self.pvr_pids = {}
         self.admitted_source = None
         self.diagnostic = diagnostic
@@ -446,8 +459,13 @@ class Systemd:
         self.verify_graphics_released()
 
     @staticmethod
-    def runtime_options():
+    def runtime_options(*, cloud_pilot=False):
         # The canary and runtime share this security profile.
+        inaccessible = ("-/flash -/storage/.update -/storage/.config -/storage/.kodi/userdata "
+                        "-/storage/.cache -/storage/.mnt -/storage/.masqelec-retro -/emuelec "
+                        "-/run/systemd/private -/run/dbus -/run/user")
+        if cloud_pilot:
+            inaccessible += " -/storage/emulators"
         settings = [
             "Type=exec", "KillMode=control-group", "SendSIGKILL=yes", "TimeoutStopSec=12s",
             "Restart=no", "DynamicUser=yes", f"User={RUNTIME_USER}", "SupplementaryGroups=audio video input",
@@ -460,8 +478,7 @@ class Systemd:
             "ProtectKernelModules=yes", "PrivateNetwork=yes", "PrivateMounts=yes",
             "ReadOnlyPaths=/run", "ReadWritePaths=/run/masqelec-retro-runtime",
             "UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT GLIBC_TUNABLES",
-            "InaccessiblePaths=-/flash -/storage/.update -/storage/.config -/storage/.kodi/userdata "
-            "-/storage/.cache -/storage/.mnt -/storage/.masqelec-retro -/emuelec -/run/systemd/private -/run/dbus -/run/user",
+            f"InaccessiblePaths={inaccessible}",
             "DevicePolicy=closed", "DeviceAllow=char-input r", "DeviceAllow=char-alsa rw",
             "DeviceAllow=/dev/fb0 rw", "DeviceAllow=/dev/mali0 rw", "DeviceAllow=/dev/dri/card0 rw",
         ]
@@ -475,17 +492,24 @@ class Systemd:
                 raise RuntimeError("Falta el dispatcher de la fuente admitida")
             scope = [f"--setenv=MASQELEC_R15_SOURCE={source}"]
             frontend = ["--frontend", source]
+        elif self.admitted_source == "CLOUD" and self.pilot_bind and self.pilot_credential:
+            scope = [self.pilot_bind]
+            # The existing ELF applies seccomp before the shell consumes the pilot credential.
+            frontend = ["--frontend-diagnostic"]
         elif self.diagnostic and self.admitted_source is None:
             frontend = ["--frontend-diagnostic"]
         else:
             raise RuntimeError("Falta una fuente admitida para el frontend")
         profile_b = [f"--property=DeviceAllow=/dev/fb{index} rw" for index in (1, 2, 3)]
-        command = [SYSTEMD_RUN, f"--unit={FRONTEND}", *self.runtime_options(), *profile_b, *scope,
+        command = [SYSTEMD_RUN, f"--unit={FRONTEND}",
+                   *self.runtime_options(cloud_pilot=self.admitted_source == "CLOUD"), *profile_b, *scope,
                    f"--property=BindsTo={SUPERVISOR}", f"--property=After={SUPERVISOR}"]
         launch = [str(self.root / "runtime/seccomp-launch"), *frontend]
         from r13.storage import SOURCE_PREFERENCES, USB_PROTECTION, observed_mounts, usb_protection_snapshot
 
         credentials = {}
+        if self.admitted_source == "CLOUD":
+            credentials["r22-selection"] = self.pilot_credential
         if self.admitted_source == "USB":
             credentials[USB_PROTECTION.name] = usb_protection_snapshot(observed_mounts())
         if self.source_preferences is not None:
@@ -497,6 +521,21 @@ class Systemd:
                 file.flush()
                 command.append(f"--property=LoadCredential={name}:{file.name}")
             self.call(*command, *launch)
+
+    def prepare_pilot_binding(self):
+        from r22 import pilot
+
+        pilot.engine_files(self.root)
+        self.pilot_bind = pilot.bind_option(pilot.CACHE_OBJECT)
+        pilot.prepare_target()
+
+    def confirm_pilot_binding(self, client):
+        from r22 import pilot
+
+        receipt = pilot.cloud_handoff(client.pilot_operation("bind-source"), client.boot, client.session)
+        if self.pilot_bind != pilot.bind_option(pilot.CACHE_OBJECT):
+            raise PermissionError(pilot.BLOCKED)
+        self.pilot_credential = receipt
 
     def wait_frontend(self):
         while True:
@@ -537,7 +576,7 @@ class Systemd:
         raise TimeoutError("Kodi no mantuvo su proceso multimedia activo")
 
 
-def verify_trusted_install(root):
+def verify_trusted_install(root, *, pilot=False):
     paths = ["runtime/supervisor.py", "runtime/seccomp-launch", "runtime/frontend.sh",
              "runtime/retro-kodi-launch", "runtime/storage-setup.py", "lib/libseccomp.so.2",
              "bin/emulationstation", "bin/retroarch", "runtime/r13/path_trust.py"]
@@ -545,6 +584,8 @@ def verify_trusted_install(root):
         paths.extend(("r15-engines.json", "runtime/r15/dispatch.py", "runtime/r14/library.py",
                       "runtime/r14/profiles.py", "runtime/r13/master.py", "runtime/r13/storage.py",
                       "runtime/gaming_v1.py", "runtime/native_ports/registry.py"))
+    if pilot:
+        paths.extend(("runtime/r22/pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
     tree = TrustedTree(root, paths)
     tree.verify(tree.verify())
 
@@ -578,7 +619,7 @@ def main():
     parser.add_argument("--authorize-device", action="store_true")
     parser.add_argument("--confirm-pvr-cloud-idle", action="store_true")
     parser.add_argument("--gaming-cloud-addon", type=Path)
-    parser.add_argument("--gaming-source", choices=("LOCAL", "USB"), default="LOCAL")
+    parser.add_argument("--gaming-source", choices=("LOCAL", "USB", "CLOUD"), default="LOCAL")
     parser.add_argument("--diagnostic", action="store_true")
     parser.add_argument("--source-preferences")
     args = parser.parse_args()
@@ -594,6 +635,9 @@ def main():
         parser.error("Se requiere conformidad explícita de Tvheadend y Cloud")
     if args.action in {"launch", "run"} and bool(args.gaming_cloud_addon) == args.diagnostic:
         parser.error("Selecciona admisión Gaming v1 o diagnóstico explícito")
+    cloud_pilot = args.gaming_source == "CLOUD"
+    if cloud_pilot and (not args.gaming_cloud_addon or args.source_preferences is not None):
+        parser.error("El piloto GBA requiere el controlador Cloud y su selección fija")
     preferences = None
     if args.source_preferences is not None:
         from r13.storage import validate_source_preferences
@@ -608,7 +652,7 @@ def main():
             parser.error("Preferencias de almacenamiento inválidas")
     if os.geteuid() != 0:
         parser.error("La activación del servicio requiere el gestor del sistema")
-    verify_trusted_install(root)
+    verify_trusted_install(root, pilot=cloud_pilot)
     if args.action == "isolation-check":
         # Explicit canary operation. It never writes the session journal or controls Kodi.
         Path(LOCK_PATH).mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -622,7 +666,8 @@ def main():
     if args.gaming_cloud_addon:
         from gaming_v1 import Gaming, installed_command
         exchange = installed_command(args.gaming_cloud_addon)
-        gaming = lambda boot, session: Gaming(exchange, boot, session=session)
+        pilot_command = installed_command(args.gaming_cloud_addon, pilot=True) if cloud_pilot else None
+        gaming = lambda boot, session: Gaming(exchange, boot, session=session, pilot=pilot_command)
         gaming_options = ("--gaming-cloud-addon", str(args.gaming_cloud_addon), "--gaming-source", args.gaming_source)
     elif args.diagnostic:
         gaming_options = ("--diagnostic",)

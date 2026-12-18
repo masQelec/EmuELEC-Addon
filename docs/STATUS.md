@@ -27,15 +27,29 @@ Rama de desarrollo `feature/r13-c13`. Base publicada de R19
   NE `74d0f8c395af8a0c16dbd06afcc3a49ad338b76ef8f0495c1318075efad93575`.
   Artefactos y pruebas en `audit/r20/` del laboratorio.
 
-## Catálogo combinado y piloto
+## R48 / R22 · PASS LAB del candidato NG
 
-La propuesta recibida de Cloud mantiene la admisión Gaming v1 para LOCAL/USB
-y la vista local C13 autenticada para navegación. El dispatcher ya compone la
-vista con una entrada C13 de prueba y bloquea su ejecución con
-`CLOUD_RESOURCE_UNVERIFIED`. Queda pendiente integrar la entrega autenticada
-de la vista activa al runtime, fijar la generación a la sesión y comprobar la
-recarga segura. Identidad editorial por biblioteca, plataforma e ID estable.
-Identidad de ejecución USB por UUID y ruta relativa validada.
+- Revisión Cloud 4 y clave R47 verificadas. Solo Advance Wars 2 usa la
+  preparación local de 8 MiB en este piloto. Se comprobó el perfil
+  RetroArch/mGBA y las dependencias directas contra la referencia NG.
+- El supervisor consume el contrato de Cloud `024578c2ae33383a4105b01e2a3ed001e197f5c1`.
+  Verifica el traspaso después de CONFIRMED y enlaza un archivo RO al
+  DynamicUser. El recuperador precedente conserva la prueba de cierre
+  para la retirada. Se reutilizan el seccomp, binarios y configuración de R20.
+- 13 pruebas dirigidas, intercambio con el controlador Cloud y bind RO en
+  VM PASS. Cloud acredita el canario aislado en MASTER NG. Evidencias
+  EmuELEC en `audit/r22/` del laboratorio.
+- La instalación efectiva sigue con `CLOUD_RESOURCE_UNVERIFIED`. Falta
+  autorizar ambos candidatos y cerrar el primer juego real en la
+  [única ventana conjunta](R22-MASTER-NG.md).
+
+## Catálogo combinado
+
+La navegación combinada conserva la admisión LOCAL/USB y la vista C13
+autenticada. El piloto R22 utiliza una selección fija administrativa. La
+entrega de la vista activa al catálogo combinado y su recarga segura
+siguen pendientes. La identidad editorial usa biblioteca, plataforma e
+ID estable. La ejecución USB usa UUID y ruta relativa validada.
 
 R19 sigue instalado en NG como respaldo, con el addon efectivo
 `cb5fb7380025cf1cf8e5078f299ae05c72575218`. Juegos, Ajustes, LOCAL, USB,

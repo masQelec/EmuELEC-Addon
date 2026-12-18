@@ -23,8 +23,11 @@ def uuid_text(value):
         return False
 
 
-def installed_command(root):
-    tree = TrustedTree(root, ("addon.xml", "lib/gaming.py"), scan=("lib",))
+def installed_command(root, *, pilot=False):
+    paths = ("addon.xml", "lib/gaming.py")
+    if pilot:
+        paths += ("lib/gaming_local_pilot.py",)
+    tree = TrustedTree(root, paths, scan=("lib",))
     with tree.open() as (fd, expected):
         manifest_fd = os.open("addon.xml", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
         with os.fdopen(manifest_fd, "rb") as stream:
@@ -39,12 +42,12 @@ def installed_command(root):
             raise PermissionError("Unexpected Cloud addon identity")
         tree.verify(expected)
 
-    def exchange(payload, timeout):
+    def invoke(module, arguments, payload, timeout):
         with tree.open() as (fd, current):
             if current != expected:
                 raise PermissionError("Cloud controller changed")
             result = subprocess.run(
-                ["/usr/bin/python3", "-B", "-X", "pycache_prefix=/dev/null", "-m", "lib.gaming"],
+                ["/usr/bin/python3", "-B", "-X", "pycache_prefix=/dev/null", "-m", module, *arguments],
                 cwd=f"/proc/self/fd/{fd}", pass_fds=(fd,),
                 env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, input=payload,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=True,
@@ -52,7 +55,9 @@ def installed_command(root):
             tree.verify(expected)
         return result.stdout
 
-    return exchange
+    if pilot:
+        return lambda operation, session: invoke("lib.gaming_local_pilot", (operation, session), b"", 30)
+    return lambda payload, timeout: invoke("lib.gaming", (), payload, timeout)
 
 
 def unique_object(fields):
@@ -63,11 +68,12 @@ def unique_object(fields):
 
 
 class Gaming:
-    def __init__(self, exchange, boot_id, *, session=None, timeout=3):
+    def __init__(self, exchange, boot_id, *, session=None, timeout=3, pilot=None):
         self.exchange = exchange
         self.boot = boot_id
         self.session = str(uuid4()) if session is None else session
         self.timeout = timeout
+        self.pilot = pilot
         if not uuid_text(self.boot) or not uuid_text(self.session) or not 0 < timeout <= 10:
             raise ValueError("Invalid Gaming client identity or deadline")
 
@@ -95,8 +101,12 @@ class Gaming:
         return response
 
     def prepare(self, source, *, resources=(), max_wait=20):
-        # C13's v1 only negotiates LOCAL and USB. A catalogue is not launch admission.
-        if source not in SOURCE or resources:
+        if source == "CLOUD":
+            from r22.pilot import RESOURCE
+
+            if self.pilot is None or tuple(resources) != (RESOURCE,):
+                raise ProtocolError("CLOUD_RESOURCE_UNVERIFIED")
+        elif source not in SOURCE or resources:
             raise ProtocolError("CLOUD_RESOURCE_UNVERIFIED")
         if not 0 < max_wait <= 30:
             raise ValueError("Invalid admission budget")
@@ -105,9 +115,11 @@ class Gaming:
         if (caps["result"] != "OK" or not isinstance(sources, list) or source not in sources
                 or not all(isinstance(item, str) for item in sources)
                 or type(deadline) is not int or deadline <= 0):
+            if source == "CLOUD":
+                raise ProtocolError("CLOUD_RESOURCE_UNVERIFIED")
             raise ProtocolError("Unsupported Gaming v1 capabilities")
         end = time.monotonic() + min(deadline, max_wait)
-        response = self.call("prepare_gaming", source=source, resources=[], remaining=end - time.monotonic())
+        response = self.call("prepare_gaming", source=source, resources=list(resources), remaining=end - time.monotonic())
         while response["mode"] == "DRAINING" and response["result"] == "DRAINING":
             remaining = end - time.monotonic()
             if remaining <= 0:
@@ -115,7 +127,17 @@ class Gaming:
             time.sleep(min(0.1, remaining))
             response = self.call("status", remaining=end - time.monotonic())
         if response["mode"] != "DRAINING" or response["result"] != "READY" or response.get("blockers") != []:
+            if source == "CLOUD":
+                raise ProtocolError("CLOUD_RESOURCE_UNVERIFIED")
             raise ProtocolError("Gaming admission denied")
+
+    def pilot_operation(self, operation):
+        if self.pilot is None:
+            raise ProtocolError("CLOUD_RESOURCE_UNVERIFIED")
+        try:
+            return self.pilot(operation, self.session)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise ProtocolError("CLOUD_RESOURCE_UNVERIFIED") from error
 
     def confirm(self):
         try:
