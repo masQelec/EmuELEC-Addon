@@ -50,6 +50,12 @@ Rama de desarrollo `feature/r13-c13`. Base publicada de R19
   quedaron sin comprobación. Salida ordenada, Kodi recuperado,
   `RELEASED/NORMAL`, ocho montajes preservados y misma instancia
   de Tvheadend. Exclusividad devuelta. [Cierre en #8](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7845588469).
+- **Segunda sesión física con mando.** El operador confirmó imagen y
+  mando correctos. Detectó cortes de audio. El estado de RetroArch y
+  la SRAM quedaron en el almacenamiento interno tras salir. La carga
+  del estado sigue pendiente. Kodi recuperado, cgroups vacíos,
+  `RELEASED/NORMAL`, reserva liberada y multimedia y Tvheadend
+  preservados. [Cierre y devolución de exclusividad](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7846511298).
 
 La [auditoría de consolidación](CONSOLIDATION.md) fija la política de
 persistencia por procedencia y las pruebas pendientes en NG y NE.

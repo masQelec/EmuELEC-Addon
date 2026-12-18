@@ -6,9 +6,11 @@ Base auditada `388fa58863789dc26c018e4f345a04799107a1d9`, EmulationStation
 corresponden a MASTER NG. R20 aporta artefactos NG y NE y R22 valida el
 piloto GBA en una sesión administrativa separada. R22 cerró como PARTIAL
 físico. La preparación, ejecución y recuperación quedaron acreditadas.
-El uso interactivo del mando, la percepción audiovisual y la relectura
-del guardado siguen pendientes. Cada fila expresa el alcance acreditado
-en esta base. [Cierre físico R22](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7845588469).
+En la segunda sesión, el operador confirmó imagen y mando correctos,
+y cortes de audio. El estado y la SRAM permanecieron en memoria
+interna tras la salida. La carga del estado sigue pendiente. Cada fila
+expresa el alcance acreditado en la base auditada.
+[Cierre físico R22 y devolución](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7846511298).
 
 | Campo | Resultado |
 |---|---|
