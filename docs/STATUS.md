@@ -39,8 +39,12 @@ Rama de desarrollo `feature/r13-c13`. Base publicada de R19
 - 13 pruebas dirigidas, intercambio con el controlador Cloud y bind RO en
   VM PASS. Cloud acredita el canario aislado en MASTER NG. Evidencias
   EmuELEC en `audit/r22/` del laboratorio.
+- Preflight MASTER NG PASS. ZIP y manifiesto de EmuELEC cotejados en el
+  área de pruebas, instalación verificada por `TrustedTree` y cierre
+  dinámico RetroArch/mGBA resuelto por el cargador ARM del firmware.
+  Mando detectado, Kodi y Tvheadend en reposo durante la observación.
 - La instalación efectiva sigue con `CLOUD_RESOURCE_UNVERIFIED`. Falta
-  autorizar ambos candidatos y cerrar el primer juego real en la
+  activar el permiso del boot en el controlador Cloud y cerrar el juego en la
   [única ventana conjunta](R22-MASTER-NG.md).
 
 ## Catálogo combinado

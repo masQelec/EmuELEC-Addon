@@ -35,8 +35,9 @@ def main():
     shutil.copytree(base, out)
     for name, path in FILES.items():
         target = out / name
-        target.parent.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
         target.write_bytes(path.read_bytes())
+        target.chmod(target.stat().st_mode & ~0o022)
     (out / "SHA256SUMS").write_bytes(manifest)
     verify_tree(out, records)
     print(f"NG_R22={hashlib.sha256(manifest).hexdigest()}")
