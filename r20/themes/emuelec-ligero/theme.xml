@@ -1,0 +1,23 @@
+<theme>
+  <formatVersion>6</formatVersion>
+  <view name="system">
+    <carousel name="systemcarousel">
+      <color>142239</color>
+    </carousel>
+  </view>
+  <view name="basic,detailed,grid">
+    <image name="background">
+      <path>../../resources/white.png</path>
+      <color>142239</color>
+    </image>
+    <text name="logoText">
+      <color>F5F1E8</color>
+    </text>
+    <textlist name="gamelist">
+      <primaryColor>F5F1E8</primaryColor>
+      <secondaryColor>ACBBD2</secondaryColor>
+      <selectorColor>176C72</selectorColor>
+      <selectedColor>FFFFFF</selectedColor>
+    </textlist>
+  </view>
+</theme>

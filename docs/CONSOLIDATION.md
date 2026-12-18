@@ -43,6 +43,41 @@ en esta base. [Cierre físico R22](https://github.com/masQelec/service.cloud.mas
 | IMPLEMENTATION_PLAN | Resolver primero identidad, metadatos y persistencia por procedencia en laboratorio. Integrar después el contrato combinado y validar paquetes NG/NE. |
 | BLOCKERS | Contrato combinado, acceso USB de escritura acotado con DynamicUser y ventanas físicas de homologación aún por autorizar. |
 
+## Avance acreditado en laboratorio
+
+`0.0.7~lab1` incluye lectura de gamelists USB relativos y recursos
+gráficos existentes. Mantiene favoritos y estadísticas importados en
+la vista y excluye vídeos y comandos del gamelist. Las pruebas conservan
+la identidad al mover el mismo volumen entre dos rutas y muestran como
+distintos dos juegos homónimos de UUID diferentes. La edición y el
+scraper aún requieren el traspaso de escritura al gamelist nativo.
+
+Los Libretro compatibles pueden arrancar desde un USB cuya vista
+montada es de solo lectura. El catálogo lo indica en la selección y
+los datos temporales se descartan al cerrar el motor. La prueba
+dirigida comprueba que se evita el userdata interno. El guardado USB
+durable y la retirada inesperada quedan para su propio hito.
+
+Los candidatos de laboratorio reutilizan 36 ficheros PO del fork
+acreditado, con «Volver a Kodi» añadido a es_ES. El selector nativo
+lee los temas EmuELEC Ligero y EmuELEC Contraste, ambos de formato
+6 y con recursos pequeños. Los ajustes se siembran en el perfil ES
+solo cuando falta el valor. La compatibilidad visual y el cambio
+de estilo por mando siguen sin prueba física.
+
+```sh
+python3 -B lab/stage-consolidation.py ng "$R20_NG_ADDON" "$ES_REPOSITORY" "$LAB_NG_ADDON"
+python3 -B lab/stage-consolidation.py ne "$R20_NE_ADDON" "$ES_REPOSITORY" "$LAB_NE_ADDON"
+```
+
+Manifiestos de laboratorio NG `12eb4d87cba2c6baf749690ad0faa22d6e3f4c6bad1e5cd6ff5a8bc4159827e5`
+y NE `2199d9e8458d78ef3c3ab03ad698b4e1c2a0adef1eb677a0995f27b2ef7da308`.
+Se conservan los ELF de ES, RetroArch, mGBA y seccomp por ABI. La
+evaluación inicial usa paquetes separados porque el manifiesto y los
+binarios difieren por plataforma. Un ZIP único necesita selección y
+verificación de arquitectura antes de activar las unidades de arranque.
+La distribución instalable definitiva queda sujeta a la homologación.
+
 ## Política de persistencia
 
 - USB conserva juegos, recursos, gamelists e imágenes existentes y todos

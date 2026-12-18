@@ -54,6 +54,22 @@ Rama de desarrollo `feature/r13-c13`. Base publicada de R19
 La [auditoría de consolidación](CONSOLIDATION.md) fija la política de
 persistencia por procedencia y las pruebas pendientes en NG y NE.
 
+## Consolidación · PASS LAB de identidad y lectura USB
+
+- Los árboles `0.0.7~lab1` NG y NE declaran el nombre EmuELEC, icono
+  256×256, fanart 1280×720 y changelog. Reutilizan los binarios de R20,
+  36 catálogos nativos de EmulationStation y dos temas ligeros. Los
+  valores iniciales conservan idioma y tema elegidos por el usuario.
+- La proyección lee gamelists relativos, carátulas, logos y metadatos
+  USB. Mantiene identidades por origen, UUID y ruta relativa. Un USB
+  visto como RO por la unidad tiene aviso visible y ejecuta los núcleos
+  Libretro compatibles en un workspace volátil, sin escribir partidas
+  en el perfil interno. La escritura portátil en USB sigue pendiente.
+- 18 pruebas dirigidas y regresiones PASS. Los dos árboles conservan
+  la ABI y los binarios acreditados. Verificación estructural de
+  manifiestos, temas y arte PASS. La interfaz real de ambos destinos
+  requiere una nueva ventana autorizada.
+
 ## Catálogo combinado
 
 La navegación combinada conserva la admisión LOCAL/USB y la vista C13
@@ -62,13 +78,7 @@ entrega de la vista activa al catálogo combinado y su recarga segura
 siguen pendientes. La identidad editorial usa biblioteca, plataforma e
 ID estable. La ejecución USB usa UUID y ruta relativa validada.
 
-R19 sigue instalado en NG como respaldo, con el addon efectivo
-`cb5fb7380025cf1cf8e5078f299ae05c72575218`. Juegos, Ajustes, LOCAL, USB,
-persistencia, HDMI y Gaming v1 pasaron físicamente. Recuperación R09 8/8.
+R22 queda instalado en MASTER NG y R19 se conserva como respaldo.
+En R19 pasaron físicamente Juegos, Ajustes, LOCAL, USB, persistencia
+histórica, HDMI y Gaming v1. Recuperación R09 8/8.
 [R19](../lab/stage-r19.py), `audit/r19/physical/RESULTS.md`.
-
-La actualización física R20 requiere autorización, coordinación con Cloud y
-sesión Gaming cerrada. Copiar el perfil con Kodi detenido mediante
-`runtime/r20/migration.py /storage/.kodi/userdata/addon_data`, conservar el
-perfil antiguo y respaldar las unidades. Restaurar los archivos de servicio
-previos y volver al addon R19 si falla la comprobación de recuperación o USB.

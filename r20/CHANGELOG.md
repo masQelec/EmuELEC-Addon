@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.0.7~lab1
+
+- Identidad EmuELEC y arte original declarado en Kodi.
+- Idioma español inicial y temas ligero y contraste en el selector nativo
+  de EmulationStation. Conservación de la selección previa.
+- Lectura de gamelists relativos, carátulas y metadatos de USB en el
+  catálogo de juegos, con identidades independientes por volumen.
+
+## 0.0.6
+
+- Migración del addon previo, lanzamiento USB y recuperación externa de Kodi.
+- Piloto NG con preparación Cloud de Advance Wars 2 mediante RetroArch y mGBA.

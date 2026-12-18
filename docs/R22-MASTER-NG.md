@@ -18,7 +18,8 @@ administrativa devuelve el control a Kodi al cerrar RetroArch.
 EmuELEC reutiliza los binarios y la configuración de R20. La receta
 verifica el manifiesto R20 NG y superpone cuatro fuentes. El verificador
 local autentica C12 y comprueba la generación, selección y hashes del
-perfil de lanzamiento.
+perfil de lanzamiento. Ejecutar esta reproducción desde el commit
+`388fa58863789dc26c018e4f345a04799107a1d9`.
 
 ```sh
 python3 -B lab/stage-r22.py "$R20_NG_ADDON" "$R22_NG_ADDON"

@@ -1,0 +1,110 @@
+"""Assemble laboratory NG or NE over the accredited R20 runtime."""
+import argparse
+import hashlib
+from io import BytesIO
+from pathlib import Path, PurePosixPath
+import re
+import runpy
+import shutil
+import subprocess
+import tarfile
+
+
+helpers = runpy.run_path(str(Path(__file__).with_name("stage-r19.py")))
+sha, read_manifest, verify_tree = (helpers[key] for key in ("sha", "read_manifest", "verify_tree"))
+REPO = Path(__file__).resolve().parents[1]
+R20 = {
+    "ng": "aa61c564eabedcf2d39b190d8321429606260de2801d79efb753bb91d4b5fe9d",
+    "ne": "74d0f8c395af8a0c16dbd06afcc3a49ad338b76ef8f0495c1318075efad93575",
+}
+ES = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
+BASE_OVERLAY = {
+    "addon.xml": "r20/addon.xml",
+    "changelog.txt": "r20/CHANGELOG.md",
+    "default.py": "r20/kodi_entry.py",
+    "resources/icon.png": "r20/branding/icon.png",
+    "resources/fanart.jpg": "r20/branding/fanart.jpg",
+    "runtime/r14/library.py": "r14/library.py",
+    "runtime/r14/presentation.py": "r14/presentation.py",
+    "runtime/r15/dispatch.py": "r15/dispatch.py",
+}
+NG_OVERLAY = {
+    "runtime/supervisor.py": "lab/runtime/supervisor.py",
+    "runtime/frontend.sh": "r15/frontend.sh",
+    "runtime/gaming_v1.py": "r13/gaming_v1.py",
+    "runtime/r22/pilot.py": "r22/pilot.py",
+}
+RETURN_SPANISH = b'''
+msgid "RETURN TO KODI"
+msgstr "Volver a Kodi"
+
+msgid "RETURN TO KODI?"
+msgstr "\xc2\xbfVolver a Kodi?"
+'''
+
+
+def locale_files(repository):
+    packed = subprocess.check_output(["git", "-C", str(repository), "archive", ES, "locale/lang"], timeout=25)
+    with tarfile.open(fileobj=BytesIO(packed)) as archive:
+        for item in archive:
+            if not item.isfile() or not re.fullmatch(
+                    r"locale/lang/[a-z]{2,3}(?:_[A-Z]{2})?/LC_MESSAGES/(?:emulationstation2|es-features)\.po",
+                    item.name):
+                continue
+            with archive.extractfile(item) as stream:
+                data = stream.read()
+            name = PurePosixPath(item.name).relative_to("locale/lang")
+            if name.as_posix() == "es_ES/LC_MESSAGES/emulationstation2.po" and b'msgid "RETURN TO KODI"' not in data:
+                data = data.rstrip() + b"\n" + RETURN_SPANISH
+            yield Path("bin/resources/locale") / name, data
+
+
+def install_data(out, records, name, data):
+    path = out / name
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    path.write_bytes(data)
+    path.chmod(path.stat().st_mode & ~0o022)
+    records[str(name)] = hashlib.sha256(data).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("arch", choices=tuple(R20))
+    parser.add_argument("base", type=Path)
+    parser.add_argument("es_repository", type=Path)
+    parser.add_argument("out", type=Path)
+    args = parser.parse_args()
+    base, out = args.base.resolve(strict=True), args.out.resolve()
+    if out.name != "script.emuelec.masqelec" or out.is_relative_to(base):
+        parser.error("output must be a new script.emuelec.masqelec directory")
+    if sha(base / "SHA256SUMS") != R20[args.arch]:
+        parser.error("base must be the frozen R20 candidate for this architecture")
+    records = read_manifest(base)
+    verify_tree(base, records)
+    excluded = {"resources/fanart.png", *(name for name in records if name.startswith("fixtures/"))}
+    for name in excluded:
+        records.pop(name, None)
+    locales = dict(locale_files(args.es_repository))
+    if Path("bin/resources/locale/es_ES/LC_MESSAGES/emulationstation2.po") not in locales:
+        parser.error("the pinned EmulationStation Spanish catalogue is unavailable")
+
+    def ignore(path, names):
+        return {name for name in names if (Path(path) / name).relative_to(base).as_posix()
+                in {"fixtures", "resources/fanart.png"}}
+
+    shutil.copytree(base, out, ignore=ignore)
+    overlay = BASE_OVERLAY | (NG_OVERLAY if args.arch == "ng" else {})
+    for name, source in overlay.items():
+        install_data(out, records, name, (REPO / source).read_bytes())
+    for theme in sorted((REPO / "r20/themes").glob("*/theme.xml")):
+        install_data(out, records, Path("bin/themes") / theme.parent.name / theme.name, theme.read_bytes())
+    for name, data in locales.items():
+        install_data(out, records, name, data)
+    manifest = "".join(f"{digest}  {name}\n" for name, digest in sorted(records.items())).encode()
+    (out / "SHA256SUMS").write_bytes(manifest)
+    verify_tree(out, records)
+    print(f"{args.arch.upper()}_LAB={hashlib.sha256(manifest).hexdigest()} LOCALES={len(locales)}")
+
+
+if __name__ == "__main__":
+    main()

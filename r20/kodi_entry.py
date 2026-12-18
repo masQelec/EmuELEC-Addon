@@ -40,9 +40,15 @@ def main():
         handle = int(sys.argv[1])
         request = parse_qs(sys.argv[2].lstrip("?"))
         if "action" not in request:
+            art = {kind: str(root / "resources" / filename)
+                   for kind, filename in (("icon", "icon.png"), ("fanart", "fanart.jpg"))
+                   if (root / "resources" / filename).is_file()}
             for action, label in (("start", text(31020)), ("settings", text(31018))):
                 target = f"{sys.argv[0]}?{urlencode({'action': action})}"
-                xbmcplugin.addDirectoryItem(handle, target, xbmcgui.ListItem(label), isFolder=True)
+                item = xbmcgui.ListItem(label)
+                if art:
+                    item.setArt(art)
+                xbmcplugin.addDirectoryItem(handle, target, item, isFolder=True)
             xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
             return
         xbmcplugin.endOfDirectory(handle, succeeded=False)

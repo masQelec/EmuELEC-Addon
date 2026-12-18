@@ -1,4 +1,5 @@
 """Resolve an opaque ES selection within the existing R09 handoff."""
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -110,13 +111,17 @@ def consume_marker(path):
     return token
 
 
-def local_game(entry, source, home, root, engine_plan, profile, *, run=subprocess.run, native=None):
+def local_game(entry, source, home, root, engine_plan, profile, *, run=subprocess.run, native=None,
+               runtime_dir=None):
     """Run a packaged driver in the current R09 cgroup, using argv only."""
     if entry.source != source.identity or entry.source == "cloud" or not entry.available:
         raise ValueError("Selected resource no longer belongs to the admitted source")
     abi = ABI[engine_plan["platform"]]
     records = engine_plan["sha256"]
     engine = profile.get("engine", GATED.get(entry.system))
+    readonly_usb = source.identity.startswith("usb-") and source.readonly
+    if readonly_usb and (runtime_dir is None or engine not in SYSTEM_ENGINES.get(entry.system, ())):
+        raise ValueError("Este juego requiere un USB con escritura")
     if engine == "native" and entry.system == "ports" and native:
         # The existing PortMaster/native registry owns executable, ABI and controller policy.
         file_under(source.library or source.roms, entry.path)
@@ -149,22 +154,30 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
     else:
         raise ValueError("Engine unavailable or mismatched")
 
-    workspace = private_workspace(home, key_for(entry))
-    environment = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
-                   "XDG_CONFIG_HOME": str(workspace), "LD_LIBRARY_PATH": str(root / "lib")}
-    for variable in ("LD_PRELOAD", "LD_AUDIT", "GLIBC_TUNABLES"):
-        environment.pop(variable, None)
-    if engine == "standalone":
-        return run(command, cwd=workspace, env=environment, check=False).returncode
-    return retroarch(command, entry.path, workspace, home, environment, engine, profile, run,
-                     library=source.library)
+    if readonly_usb:
+        directory(runtime_dir, runtime_dir)
+        transient = tempfile.TemporaryDirectory(dir=runtime_dir, prefix="emuelec-usb-ro-")
+    else:
+        transient = nullcontext()
+    with transient as scratch:
+        boundary = Path(scratch) if scratch else home
+        workspace = private_workspace(boundary, key_for(entry))
+        environment = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
+                       "XDG_CONFIG_HOME": str(workspace), "LD_LIBRARY_PATH": str(root / "lib")}
+        for variable in ("LD_PRELOAD", "LD_AUDIT", "GLIBC_TUNABLES"):
+            environment.pop(variable, None)
+        if engine == "standalone":
+            return run(command, cwd=workspace, env=environment, check=False).returncode
+        return retroarch(command, entry.path, workspace, home, environment, engine, profile, run,
+                         library=source.library, workspace_root=boundary)
 
 
-def retroarch(command, content, workspace, home, environment, engine, profile, run, *, library=None):
+def retroarch(command, content, workspace, home, environment, engine, profile, run, *, library=None,
+              workspace_root=None):
     """Reuse the same local persistence and configuration for games and Libretro ports."""
     bios = workspace / "bios"
     bios.mkdir(mode=0o700, exist_ok=True)
-    directory(bios, home)
+    directory(bios, workspace_root or home)
     name = profile.get("bios")
     if name is not None:
         sizes = {"pcsx": {"scph5500.bin": 524288, "scph5501.bin": 524288, "scph5502.bin": 524288},
@@ -195,7 +208,7 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
         raise ValueError("Explicit BIOS approval required")
     remaps = workspace / "remaps"
     remaps.mkdir(mode=0o700, exist_ok=True)
-    directory(remaps, home)
+    directory(remaps, workspace_root or home)
     if any(char in str(workspace) for char in '\r\n"\\'):
         raise ValueError("Workspace cannot be expressed as a RetroArch setting")
     with tempfile.NamedTemporaryFile(mode="w", dir=workspace, suffix=".cfg") as extra:
@@ -307,7 +320,10 @@ def projection(entries, run_dir, home):
             os.close(os.open(section / marker, os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600))
             game = XML.SubElement(games, "game")
             XML.SubElement(game, "path").text = "./" + marker
-            XML.SubElement(game, "name").text = entry.title
+            title = entry.title + " (USB de solo lectura, sin guardado)" if entry.readonly else entry.title
+            XML.SubElement(game, "name").text = title
+            for name, value in entry.metadata:
+                XML.SubElement(game, name).text = value
         durable_replace(section / "gamelist.xml", XML.tostring(games, encoding="utf-8"))
         item = XML.SubElement(systems, "system")
         for key, value in {"name": "r15-" + system, "fullname": system.upper(), "path": str(section),
@@ -357,6 +373,9 @@ def main():
                           "engines": sorted(engine_plan["sha256"].keys())}))
         return 0
     if action == "prepare":
+        from r14.presentation import defaults
+
+        defaults(home, root)
         projection(entries, run_dir, home)
         return 0
     if action != "run" or len(options) != 1:
@@ -367,7 +386,7 @@ def main():
     entry = select(entries, token)
     source, = (item for item in available if item.identity == entry.source)
     return local_game(entry, source, home, root, engine_plan, settings.get("games", {}).get(token, {}),
-                      native=native_launcher(root, home, source, engine_plan))
+                      native=native_launcher(root, home, source, engine_plan), runtime_dir=run_dir)
 
 
 if __name__ == "__main__":

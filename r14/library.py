@@ -4,11 +4,16 @@ import os
 from pathlib import Path
 import re
 import stat
+from xml.etree import ElementTree as XML
 
 from r13.storage import IDENTITY
 from r16.engines import SYSTEM_FORMATS as SUPPORTED
 
 SYSTEM = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+GAMELIST_LIMIT = 16 * 1024 * 1024
+TEXT_FIELDS = ("desc", "genre", "developer", "publisher", "players", "releasedate", "region", "lang")
+ART_FIELDS = ("image", "thumbnail", "marquee")
+ART_FORMATS = {".png", ".jpg", ".jpeg", ".webp"}
 
 
 @dataclass(frozen=True)
@@ -20,6 +25,8 @@ class Entry:
     path: Path
     strategy: str
     available: bool
+    metadata: tuple[tuple[str, str], ...] = ()
+    readonly: bool = False
 
 
 def file_under(root, path):
@@ -77,6 +84,72 @@ def references(source, path):
     return tuple(dict.fromkeys(members))
 
 
+def visible_filename(name):
+    # EmulationStation receives an opaque marker. Only the displayed name
+    # and the persistent identity need to represent the original spelling.
+    return bool(name) and not name.startswith(".") and not any(
+        ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or char in "\ufffe\uffff" for char in name)
+
+
+def gamelist_path(parent, value):
+    candidate = Path(value)
+    if not value or candidate.is_absolute() or ".." in candidate.parts or any(char in value for char in "\\:\0"):
+        raise ValueError("Invalid relative gamelist path")
+    return file_under(parent, parent / candidate)
+
+
+def usb_metadata(parent):
+    """Read portable ES metadata. The native gamelist remains on its USB."""
+    try:
+        path = file_under(parent, parent / "gamelist.xml")
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > GAMELIST_LIMIT:
+                return {}
+            raw = stream.read(GAMELIST_LIMIT + 1)
+        if len(raw) > GAMELIST_LIMIT:
+            return {}
+        document = raw.decode("utf-8-sig")
+        if "<!DOCTYPE" in document.upper():
+            return {}
+        root = XML.fromstring(document)
+    except (OSError, ValueError, XML.ParseError):
+        return {}
+    if root.tag != "gameList":
+        return {}
+    result = {}
+    for row in root.findall("game"):
+        try:
+            rom = gamelist_path(parent, row.findtext("path", "").strip())
+        except (OSError, ValueError):
+            continue
+        title = row.findtext("name", "").strip()[:256]
+        fields = {}
+        for field in TEXT_FIELDS:
+            value = row.findtext(field, "").strip()
+            if value:
+                fields[field] = value[:16384 if field == "desc" else 256]
+        for field in ART_FIELDS:
+            try:
+                art = gamelist_path(parent, row.findtext(field, "").strip())
+            except (OSError, ValueError):
+                continue
+            if art.suffix.lower() in ART_FORMATS:
+                fields[field] = str(art)
+        favorite = row.findtext("favorite", "").strip().lower()
+        if favorite in {"true", "false"}:
+            fields["favorite"] = favorite
+        count = row.findtext("playcount", "").strip()
+        if re.fullmatch(r"[0-9]{1,9}", count):
+            fields["playcount"] = count
+        played = row.findtext("lastplayed", "").strip()
+        if re.fullmatch(r"[0-9]{8}T[0-9]{6}", played):
+            fields["lastplayed"] = played
+        result.setdefault(rom, (title, tuple(fields.items())))
+    return result
+
+
 def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False):
     """Resolve priority only across proven identical games. Browsing never downloads."""
     proofs = identity_proofs or {}
@@ -90,9 +163,10 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
                 names = sorted(parent.iterdir())
             except FileNotFoundError:
                 continue
+            metadata = usb_metadata(parent) if source.identity.startswith("usb-") else {}
             entries, dependencies = [], set()
             for item in names:
-                if item.suffix.lower() not in formats or not IDENTITY.fullmatch(item.stem):
+                if item.suffix.lower() not in formats or not visible_filename(item.stem):
                     continue
                 try:
                     members = references(source, item)
@@ -109,8 +183,10 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
                 if proof is not None and not IDENTITY.fullmatch(proof):
                     raise ValueError("Untrusted game identity")
                 key = f"{system}:{proof}" if proof else f"{source.identity}:{relative}"
-                result.setdefault(key, Entry(key, system, item.stem, source.identity, item,
-                                            "NATIVE" if system == "ports" else "LOCAL", True))
+                title, fields = metadata.get(item, ("", ()))
+                result.setdefault(key, Entry(key, system, title or item.stem, source.identity, item,
+                                            "NATIVE" if system == "ports" else "LOCAL", True, fields,
+                                            source.identity.startswith("usb-") and source.readonly))
     if cloud is not None:
         for system, inventory in cloud.systems.items():
             if not SYSTEM.fullmatch(system):

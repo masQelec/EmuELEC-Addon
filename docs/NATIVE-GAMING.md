@@ -76,8 +76,10 @@ discos protegidos. El montaje, UUID y rutas de las ROMs se siguen
 resolviendo en la unidad aislada. El arranque LOCAL carece de esta
 dependencia.
 
-RetroArch carga una configuración de sesión que conserva las rutas
-locales de partidas. Start + Select abre su menú y L3 + R3 solicita
+En FIX5, RetroArch cargaba las rutas de partidas internas del piloto.
+La [política vigente](CONSOLIDATION.md#política-de-persistencia) asigna
+el destino definitivo según la biblioteca propietaria. Start + Select
+abre su menú y L3 + R3 solicita
 la salida normal en mandos compatibles. El proceso termina mediante el
 ciclo de RetroArch, lo que permite guardar y que el dispatcher vuelva
 a EmulationStation. Queda por comprobar ambos gestos y la reapertura
