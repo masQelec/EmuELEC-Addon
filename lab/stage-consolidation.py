@@ -10,7 +10,7 @@ import subprocess
 import tarfile
 from xml.etree import ElementTree as XML
 from zipfile import ZIP_DEFLATED, ZipFile
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
 
 helpers = runpy.run_path(str(Path(__file__).with_name("stage-r19.py")))
@@ -133,12 +133,20 @@ def main():
         install_data(out, records, name, (REPO / source).read_bytes())
     for strings in (REPO / "r13/kodi/resources/language").glob("*/strings.po"):
         install_data(out, records, strings.relative_to(REPO / "r13/kodi"), strings.read_bytes())
-    with Image.open(out / "resources/fanart.jpg") as fanart:
+    with Image.open(out / "resources/fanart.jpg") as fanart, Image.open(out / "resources/icon.png") as icon:
         for width, height in ((1280, 720), (1920, 1080)):
             scaled = fanart.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
             dimmed = ImageEnhance.Brightness(scaled).enhance(100 / 255).convert("RGBA")
-            install_data(out, records, f"resources/handoff-{width}x{height}.bgra",
-                         dimmed.tobytes("raw", "BGRA"))
+            size = height // 5
+            dimmed.alpha_composite(icon.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS),
+                                   ((width - size) // 2, height // 4))
+            font = ImageFont.load_default(size=height // 25)
+            for name, message in (("handoff", "Iniciando EmulationStation…"), ("return", "Volviendo a Kodi…")):
+                frame = dimmed.copy()
+                ImageDraw.Draw(frame).text((width // 2, 4 * height // 5), message, font=font,
+                                           fill="white", anchor="mm")
+                install_data(out, records, f"resources/{name}-{width}x{height}.bgra",
+                             frame.tobytes("raw", "BGRA"))
     frontend = args.es_bin.read_bytes()
     expected_abi = (1, 40) if args.arch == "ng" else (2, 183)
     if frontend[:4] != b"\x7fELF" or (frontend[4], int.from_bytes(frontend[18:20], "little")) != expected_abi:

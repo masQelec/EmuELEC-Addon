@@ -246,6 +246,8 @@ class Supervisor:
                 if attempts >= MAX_RESTORE_ATTEMPTS:
                     raise RuntimeError("Presupuesto de arranque agotado")
                 self.journal.write("STARTING_KODI", attempts=attempts + 1)
+                if self.journal.state.get("launch_ui"):
+                    self.platform.show_splash(returning=True)
                 self.platform.start_kodi()
             if not self.platform.kodi_active():
                 raise RuntimeError("Kodi no está activo tras la restauración")
@@ -509,13 +511,22 @@ class Systemd:
             raise RuntimeError("Kodi cambió de estado durante la transición")
         self.verify_graphics_released()
         if self.interactive and self.admitted_source == "USB":
-            from r23.splash_handoff import show
+            self.show_splash()
 
-            try:
-                if show(self.root / "resources"):
-                    print("EmuELEC: fondo de transición presentado", flush=True)
-            except (OSError, ValueError):
-                print("EmuELEC: fondo de transición no disponible", file=sys.stderr)
+    def show_splash(self, *, returning=False):
+        if not (self.root / "runtime/r23/splash_handoff.py").is_file():
+            return
+        from r23.splash_handoff import show
+
+        try:
+            if returning:
+                self.verify_graphics_released()
+            if show(self.root / "resources", returning=returning):
+                print("EmuELEC: fondo de regreso a Kodi presentado" if returning else
+                      "EmuELEC: fondo de transición presentado", flush=True)
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f"EmuELEC: fondo de transición no disponible ({type(error).__name__})",
+                  file=sys.stderr, flush=True)
 
     @staticmethod
     def runtime_options(*, cloud_pilot=False):
@@ -562,6 +573,7 @@ class Systemd:
         profile_b = [f"--property=DeviceAllow=/dev/fb{index} rw" for index in (1, 2, 3)]
         command = [SYSTEMD_RUN, f"--unit={FRONTEND}",
                    *self.runtime_options(cloud_pilot=self.admitted_source == "CLOUD"), *profile_b, *scope,
+                   "--property=StandardOutput=journal", "--property=StandardError=journal",
                    f"--property=BindsTo={SUPERVISOR}", f"--property=After={SUPERVISOR}"]
         launch = [str(self.root / "runtime/seccomp-launch"), *frontend]
         from r13.storage import SOURCE_PREFERENCES, USB_PROTECTION, observed_mounts, usb_protection_snapshot
@@ -730,7 +742,8 @@ def verify_trusted_install(root, *, pilot=False):
             paths.extend(("runtime/r23/launch_gate.py", "runtime/r23/recovery_units.py"))
         if (root / "runtime/r23/splash_handoff.py").is_file():
             paths.extend(("runtime/r23/splash_handoff.py", "resources/handoff-1280x720.bgra",
-                          "resources/handoff-1920x1080.bgra"))
+                          "resources/handoff-1920x1080.bgra", "resources/return-1280x720.bgra",
+                          "resources/return-1920x1080.bgra"))
         if (root / "runtime/r15/usb_persistence.py").is_file():
             paths.extend(("runtime/r15/usb_persistence.py", "runtime/r15/usb_gamelist.py",
                           "runtime/r15/usb_collections.py",

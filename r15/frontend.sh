@@ -134,7 +134,13 @@ while :; do
     fi
     printf 'A6 ES_EXIT %s pid=%s\n' "$(cut -d' ' -f1 /proc/uptime)" "$frontend"
     if [ "${mode:-}" = USB ]; then
-        /usr/bin/python3 -IB "$dispatch" commit
+        if /usr/bin/python3 -IB "$dispatch" commit; then
+            :
+        else
+            status=$?
+            printf 'R15 USB_COMMIT_FAILED status=%s\n' "$status"
+            exit "$status"
+        fi
     fi
     if [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
         exit 0
@@ -143,7 +149,17 @@ while :; do
     if [ -s "$marker" ]; then
         [ -n "${MASQELEC_R15_CATALOG:-}" ]
         saved=$(head -c 65 "$marker")
-        /usr/bin/python3 -IB "$dispatch" run "$marker"
+        printf 'R15 GAME_START %s\n' "$(cut -d' ' -f1 /proc/uptime)"
+        if /usr/bin/python3 -IB "$dispatch" run "$marker"; then
+            printf 'R15 GAME_EXIT status=0\n'
+        else
+            status=$?
+            printf 'R15 GAME_FAILED status=%s\n' "$status"
+            # Resume the catalog only after the dispatcher consumed the request.
+            if [ -e "$marker" ] || [ -L "$marker" ]; then
+                exit "$status"
+            fi
+        fi
         export MASQELEC_R15_RESUME="$saved"
         unset MASQELEC_PILOT_RESUME
         /usr/bin/python3 -IB "$dispatch" prepare

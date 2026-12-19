@@ -108,6 +108,7 @@ def start(root, interpreter, preferences, text, gate, loading):
                         loading.phase(text(PHASE_TEXT[phase]))
                     if phase in {"STOPPING_KODI", "STARTING_EMULATIONSTATION"}:
                         loading.commit()
+                        loading.activity.setLabel("")
                     elif phase == "MEDIA_GATE" and not loading.committed:
                         decision = "cancel" if loading.cancelled else media_decision(stage.get("pvr_active", True))
                         gate.answer(decision)
@@ -128,7 +129,8 @@ def start(root, interpreter, preferences, text, gate, loading):
                     return 31013
                 if elapsed > 150:
                     return 31013
-                loading.animate(int(elapsed * 4))
+                if phase not in {"STOPPING_KODI", "STARTING_EMULATIONSTATION"}:
+                    loading.animate(int(elapsed * 4))
             loading.kodi_exiting = loading.committed
         return None
     except (OSError, ValueError):

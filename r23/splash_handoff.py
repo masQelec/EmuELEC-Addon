@@ -10,6 +10,7 @@ from array import array
 FB_DEVICE = Path("/dev/fb0")
 GET_VARIABLE = 0x4600
 GET_FIXED = 0x4602
+UNBLANK = 0x4611
 ART_SIZES = ((1280, 720), (1920, 1080))
 BGRA = [16, 8, 0, 8, 8, 0, 0, 8, 0, 24, 8, 0]
 
@@ -62,7 +63,7 @@ def write_frame(fd, image, layout):
                 raise OSError("Transferencia incompleta del fondo de EmuELEC")
 
 
-def show(assets):
+def show(assets, *, returning=False):
     fd = os.open(FB_DEVICE, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
@@ -72,13 +73,20 @@ def show(assets):
         fcntl.ioctl(fd, GET_VARIABLE, variable)
         raw = bytearray(ctypes.sizeof(Fixed))
         fcntl.ioctl(fd, GET_FIXED, raw)
-        layout = viewport(variable, Fixed.from_buffer(raw))
+        fixed = Fixed.from_buffer(raw)
+        if fixed.id != b"OSD FB":
+            return False
+        layout = viewport(variable, fixed)
         if layout is None:
             return False
         width, height, _, _ = layout
-        with (assets / f"handoff-{width}x{height}.bgra").open("rb") as source:
+        prefix = "return" if returning else "handoff"
+        with (assets / f"{prefix}-{width}x{height}.bgra").open("rb") as source:
             image = source.read(width * height * 4 + 1)
         write_frame(fd, image, layout)
+        # Amlogic can leave this plane disabled after the previous renderer.
+        # Unblank the populated OSD plane without changing the HDMI mode.
+        fcntl.ioctl(fd, UNBLANK, 0)
         return True
     finally:
         os.close(fd)

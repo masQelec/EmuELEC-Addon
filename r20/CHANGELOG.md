@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.7~r23.3
+
+- Presenta una transición de marca al abrir EmulationStation y al volver a Kodi.
+- Conserva el catálogo tras un fallo de juego con la solicitud ya consumida y
+  registra por separado la escritura de metadatos y la ejecución del juego.
+
 ## 0.0.7~r23.2
 
 - Restablece el traspaso de selección USB a los motores y el regreso al catálogo.

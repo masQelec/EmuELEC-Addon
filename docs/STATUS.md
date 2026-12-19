@@ -139,7 +139,11 @@ persistencia por procedencia y las pruebas pendientes en NG y NE.
 - **PASS FÍSICO** de FIX1 para llegar desde Juegos al catálogo.
   **FAIL FÍSICO** de selección del juego USB y continuidad visual.
   [FIX2](R23-FIX2.md) restaura el enlace R15 y presenta el fondo
-  al liberar el framebuffer. Pendiente prueba física del ZIP actualizado.
+  al liberar el framebuffer.
+- **PASS FÍSICO** de actualización FIX2, inicio desde Juegos y recuperación
+  de Kodi. **FAIL FÍSICO** de continuidad visual y ejecución USB en FIX2.
+  **PASS LAB** de la transición de ida y vuelta y del retorno al catálogo
+  ante fallo del motor en FIX3. [Evidencias y candidatos](R24-FIX3.md).
 
 ## Catálogo combinado
 
@@ -149,7 +153,8 @@ entrega de la vista activa al catálogo combinado y su recarga segura
 siguen pendientes. La identidad editorial usa biblioteca, plataforma e
 ID estable. La ejecución USB usa UUID y ruta relativa validada.
 
-R22 queda instalado en MASTER NG y R19 se conserva como respaldo.
+MASTER NG conserva FIX2 como instalación de desarrollo. R22 y R19
+se conservan como artefactos acreditados.
 En R19 pasaron físicamente Juegos, Ajustes, LOCAL, USB, persistencia
 histórica, HDMI y Gaming v1. Recuperación R09 8/8.
 [R19](../lab/stage-r19.py), `audit/r19/physical/RESULTS.md`.
