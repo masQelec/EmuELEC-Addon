@@ -60,7 +60,8 @@ def parse_view(response, now):
                     or not any(row["strategy"] == strategy and row["availability"] == state
                                for strategy, state in STRATEGIES)):
                 raise ProtocolError("Entrada Cloud inválida")
-    return PinnedView(body["library"], body["generation"], response["expires_at"], body["platforms"])
+    return PinnedView(body["library"], body["generation"], response["expires_at"], body["platforms"],
+                      response["storage"])
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,7 @@ class PinnedView:
     generation: str
     expires_at: float
     platforms: dict
+    storage: str
 
     def selection(self, system, game, now):
         if now >= self.expires_at:

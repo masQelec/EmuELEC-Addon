@@ -19,9 +19,13 @@ La instalación observada fue `0.0.7~r24.2`, manifiesto `5360c7b2b92ccff4794d163
 
 ## Catálogo
 
-NG consume la vista autenticada de Cloud tras la admisión Gaming v1. Fija su generación y combina por plataforma todas las entradas de la vista, incluidos juegos con estrategia o motor pendientes. La portada, el logo y la captura se proyectan desde los medios locales que devuelva Cloud y se cotejan con los descriptores de la generación. Los medios se materializan en segundo plano, sujetos al tamaño máximo del contrato. Su disponibilidad y su actualización visual quedan pendientes de comprobar en EmulationStation real.
+NG consume la vista autenticada de Cloud tras la admisión Gaming v1. Proyecta localmente la generación fijada y combina por plataforma las entradas de la vista, incluidos juegos con estrategia o motor pendientes. El estado muestra si falta verificación o conexión. La portada, el logo y la captura proceden de los medios locales que devuelve Cloud y se cotejan con los descriptores de la generación. Los medios se materializan en segundo plano. Su actualización visual queda por comprobar en EmulationStation real.
 
-La ejecución Cloud inicial sigue limitada a GBA de un archivo de hasta 64 MiB por `LOCAL_PREPARATION`. La navegación no lee ROMs ni recorre el montaje remoto. USB conserva la ruta de guardado y su independencia. NE conserva su catálogo USB. La activación en MASTER NG y la comparación entre el inventario del slot 3 y la generación publicada siguen en coordinación. [Cloud #8](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7874847456)
+La ejecución Cloud inicial sigue limitada a GBA de un archivo de hasta 64 MiB por `LOCAL_PREPARATION`. Solo una identidad admisible en el catálogo C12 puede solicitar reserva. La navegación no lee ROMs ni recorre el montaje remoto. USB conserva sus guardados y su independencia. NE conserva su catálogo USB.
+
+La vista de navegación local no necesita una firma adicional y carece de autoridad de ejecución. La incorporación automática de ROMs visibles que todavía no figuren en C12 requiere el inventario y el contrato de navegación de Cloud. La interfaz actual reúne USB y Cloud en un catálogo común. El proceso de EmulationStation vuelve a abrirse al retornar de un juego mediante el mecanismo R15. Conservar un único proceso durante el juego requiere acreditar la cesión y recuperación de GPU, framebuffer y audio sin relanzar el frontend.
+
+La activación en MASTER NG y la comparación entre el inventario del slot 3 y la generación publicada siguen en coordinación. [Cloud #8](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7874947213)
 
 ## Historial
 

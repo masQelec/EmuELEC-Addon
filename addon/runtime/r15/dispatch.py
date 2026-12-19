@@ -455,6 +455,8 @@ def main():
     token = consume_marker(Path(options[0]))
     entry = select(entries, token, mixed=mixed is not None)
     if entry.source == "cloud":
+        if entry.system != "gba" or entry.strategy != "LOCAL_PREPARATION":
+            raise ValueError("Este juego Cloud aún no está disponible para ejecución")
         from r24.catalog import launch_selection
 
         return launch_selection(token)

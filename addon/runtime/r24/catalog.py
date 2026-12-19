@@ -46,13 +46,17 @@ def frontend_view(pinned, images=None):
                 metadata.update(images.get((system, game), {}))
             playable = system == "gba" and row["strategy"] == "LOCAL_PREPARATION"
             if playable:
-                label = "GamingCloud"
+                label = "GamingCloud · pendiente de verificación"
             elif row["strategy"] == "REMOTE_READ":
                 label = "GamingCloud · lectura remota pendiente"
             elif row["strategy"] is None:
                 label = "GamingCloud · preparación no disponible"
             else:
                 label = "GamingCloud · motor pendiente"
+            if pinned.storage == "OFFLINE":
+                label += " · sin conexión"
+            elif pinned.storage == "MOUNT_UNAVAILABLE":
+                label += " · montaje no disponible"
             systems[system][game] = {"title": f"{title} ({label})", "metadata": metadata,
                                      "strategy": row["strategy"], "availability": row["availability"]}
     return {"library": pinned.library, "systems": systems}

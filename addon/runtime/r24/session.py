@@ -71,9 +71,10 @@ class Session:
         self.client = client
         self.pinned = pinned
         self.journal = journal
-        self.catalog = frontend_view(pinned)
         self.tokens = {token_for(pinned.library, system, game): (system, game)
-                       for system, games in self.catalog["systems"].items() for game in games}
+                       for system, games in frontend_view(pinned)["systems"].items()
+                       for game, row in games.items()
+                       if system == "gba" and row["strategy"] == "LOCAL_PREPARATION"}
         self.secret = secrets.token_hex(32)
         self.listener = None
 
