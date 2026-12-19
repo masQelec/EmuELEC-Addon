@@ -122,6 +122,18 @@ persistencia por procedencia y las pruebas pendientes en NG y NE.
   Quedan pendientes proveedor real, homologación Kodi y ACK del catálogo
   Cloud. [Candidatos y ventana dirigida](R23.md).
 
+## R24 · Homologación en MASTER NG
+
+- **PASS FÍSICO** de icono, fanart y ajustes contextuales, confirmado
+  por Carlos. La instalación manual coincide con el manifiesto R23
+  `4536c111…`. El ZIP NG se cotejó también en MASTER. La instalación
+  o actualización mediante el instalador de Kodi sigue pendiente.
+- Cloud confirmó `NORMAL` sin reservas y mantuvo abierta la
+  coordinación mientras Kodi escanea la biblioteca de vídeo. El
+  proveedor de scraping aún carece de configuración local. R22
+  mantiene sus dos guardados y requiere autorización para el boot
+  actual. [Coordinación R24](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7867259596).
+
 ## Catálogo combinado
 
 La navegación combinada conserva la admisión LOCAL/USB y la vista C13
