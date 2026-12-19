@@ -144,6 +144,12 @@ persistencia por procedencia y las pruebas pendientes en NG y NE.
   de Kodi. **FAIL FÍSICO** de continuidad visual y ejecución USB en FIX2.
   **PASS LAB** de la transición de ida y vuelta y del retorno al catálogo
   ante fallo del motor en FIX3. [Evidencias y candidatos](R24-FIX3.md).
+- FIX3 en MASTER NG registró la selección USB y el código 1 del juego,
+  seguido de regreso a EmulationStation y Kodi. Reproducido en el equipo
+  `EACCES` al abrir la ROM GBA USB desde la identidad del frontend.
+  `0.0.7~r24.2` prepara por el broker solo la ROM GBA admitida que dé
+  ese error. La ejecución con el nuevo ZIP está pendiente del ACK físico.
+  [Diagnóstico y candidatos](R24-USB-EACCES.md).
 
 ## Catálogo combinado
 

@@ -622,13 +622,14 @@ class Systemd:
             mounts = observed_mounts()
             credentials[USB_PROTECTION.name] = usb_protection_snapshot(mounts)
             if (self.root / "runtime/r15/usb_persistence.py").is_file():
-                from r15.dispatch import sources
+                from r15.dispatch import catalog_entries, sources
                 from r15.usb_persistence import Broker, CREDENTIAL
 
                 available = sources(self.source_preferences or {}, "USB", mounts=mounts,
                                     protection=credentials[USB_PROTECTION.name])
                 endpoint = Path("/run") / ("masqelec-retro-usb-" + secrets.token_hex(8))
-                credentials[CREDENTIAL] = self.usb_service.enter_context(Broker(endpoint, available))
+                games = catalog_entries(available, self.source_preferences or {})
+                credentials[CREDENTIAL] = self.usb_service.enter_context(Broker(endpoint, available, games=games))
                 collections = PRIVATE_DATA / ".emulationstation/collections"
                 command.append(f"--property=TemporaryFileSystem={collections}:size=4M,mode=1777,nosuid,nodev,noexec")
         if self.source_preferences is not None:

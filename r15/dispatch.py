@@ -126,6 +126,18 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
             boundary = Path(scratch)
             workspace = private_workspace(boundary, key_for(entry))
             personal = None
+            content = entry.path
+            if entry.system == "gba" and entry.path.suffix.lower() == ".gba":
+                try:
+                    os.close(os.open(content, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK))
+                except PermissionError:
+                    from r15.usb_persistence import Personal
+
+                    if usb_credential is None:
+                        raise ValueError("La ROM USB GBA requiere el broker de lectura")
+                    content = boundary / "content.gba"
+                    Personal(usb_credential, source.identity, entry.system, key_for(entry)).load_gba(content)
+                    print("R15 USB_GBA_READ_OK", flush=True)
             if not source.readonly:
                 from r15.usb_persistence import Personal
 
@@ -141,7 +153,7 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
                     raise ValueError("Configuración particular USB inválida")
                 profile = {**profile, **selected}
             status = launch_game(entry, source, home, root, engine_plan, profile, run, native,
-                                 workspace, boundary)
+                                 workspace, boundary, content=content)
             if status == 0 and personal is not None:
                 personal.save(workspace)
             return status
@@ -149,7 +161,7 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
     return launch_game(entry, source, home, root, engine_plan, profile, run, native, workspace, home)
 
 
-def launch_game(entry, source, home, root, engine_plan, profile, run, native, workspace, boundary):
+def launch_game(entry, source, home, root, engine_plan, profile, run, native, workspace, boundary, *, content=None):
     abi = ABI[engine_plan["platform"]]
     records = engine_plan["sha256"]
     engine = profile.get("engine", GATED.get(entry.system))
@@ -194,7 +206,7 @@ def launch_game(entry, source, home, root, engine_plan, profile, run, native, wo
         environment.pop(variable, None)
     if engine == "standalone":
         return run(command, cwd=workspace, env=environment, check=False).returncode
-    return retroarch(command, entry.path, workspace, home, environment, engine, profile, run,
+    return retroarch(command, entry.path if content is None else content, workspace, home, environment, engine, profile, run,
                      library=source.library, workspace_root=boundary, portable=boundary != home)
 
 
@@ -448,10 +460,11 @@ def main():
         return launch_selection(token)
     source, = (item for item in available if item.identity == entry.source)
     usb_credential = None
-    if admitted == "USB" and not source.readonly:
+    if admitted == "USB":
         from r15.usb_persistence import CREDS
 
-        usb_credential = read_profile(CREDS, CREDS.parent)
+        if CREDS.is_file() or not source.readonly:
+            usb_credential = read_profile(CREDS, CREDS.parent)
     game_profile = {} if admitted == "USB" else settings.get("games", {}).get(token, {})
     return local_game(entry, source, home, root, engine_plan, game_profile,
                       native=native_launcher(root, home, source, engine_plan), runtime_dir=run_dir,

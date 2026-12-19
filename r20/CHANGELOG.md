@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.7~r24.2
+
+- Permite abrir una ROM GBA admitida cuyo permiso en el USB deniega
+  la lectura al emulador. El broker entrega el archivo al espacio
+  temporal del juego y conserva intactos la ROM y sus permisos.
+
 ## 0.0.7~r24.1
 
 - Candidato NG de laboratorio para el catálogo mixto con Gaming v1.

@@ -25,6 +25,7 @@ CREDENTIAL = "usb-persistence"
 CREDS = Path("/run/credentials/masqelec-retro-frontend.service") / CREDENTIAL
 MAX_BYTES = 128 * 1024 * 1024
 ART_LIMIT = 8 * 1024 * 1024
+GBA_LIMIT = 64 * 1024 * 1024
 DIGEST = re.compile(r"[0-9a-f]{64}")
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 REGULAR = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -96,7 +97,7 @@ def open_dir(parent, component, mount, *, create=False):
 
 
 @contextmanager
-def volume_path(path, mount, parts, *, create=False):
+def volume_path(path, mount, parts, *, create=False, reading=False):
     """Pin each path component by descriptor and refuse links and nested mounts."""
     with ExitStack() as stack:
         current = os.open("/", DIRECTORY)
@@ -104,8 +105,8 @@ def volume_path(path, mount, parts, *, create=False):
         for part in path.parts[1:]:
             current = os.open(part, DIRECTORY, dir_fd=current)
             stack.callback(os.close, current)
-        if descriptor_mount(current) != mount or os.fstatvfs(current).f_flag & os.ST_RDONLY:
-            raise ValueError("El USB propietario ya no está disponible para escritura")
+        if descriptor_mount(current) != mount or (not reading and os.fstatvfs(current).f_flag & os.ST_RDONLY):
+            raise ValueError("El montaje del USB propietario cambió o no permite la operación")
         for part in parts:
             current = open_dir(current, part, mount, create=create)
             stack.callback(os.close, current)
@@ -130,24 +131,42 @@ def snapshot(directory, mount, name):
 
 
 class Broker:
-    """Own only the portable snapshot store, scoped to mounted volumes for one session."""
+    """Serve portable data and selected GBA files from the admitted USB mounts."""
 
-    def __init__(self, path, sources):
+    def __init__(self, path, sources, *, games=()):
         self.path = path
         self.secret = secrets.token_hex(32)
         self.volumes = {}
+        self.roms = {}
+        mounts = {}
         for source in sources:
-            if source.readonly or source.volume is None:
+            if source.volume is None:
                 continue
             fd = os.open(source.roms, DIRECTORY)
             try:
                 mount = descriptor_mount(fd)
                 if source.mount_id and source.mount_id != mount:
                     raise ValueError("El montaje USB cambió antes de preparar la sesión")
-                with volume_path(source.volume, mount, ()):
-                    self.volumes[source.identity] = (source, mount)
+                with volume_path(source.volume, mount, (), reading=source.readonly):
+                    mounts[source.identity] = (source, mount)
+                    if not source.readonly:
+                        self.volumes[source.identity] = (source, mount)
             finally:
                 os.close(fd)
+        for game in games:
+            if game.source not in mounts or game.system != "gba" or game.path.suffix.lower() != ".gba":
+                continue
+            source, mount = mounts[game.source]
+            try:
+                info = game.path.lstat()
+            except FileNotFoundError:
+                continue
+            if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= GBA_LIMIT):
+                token = hashlib.sha256(game.key.encode()).hexdigest()
+                relative = game.path.relative_to(source.system_directory("gba"))
+                if len(relative.parts) == 1:
+                    parents = game.path.parent.relative_to(source.volume).parts
+                    self.roms[game.source, token] = (source.volume, mount, parents, relative.name, info)
         self.done = Event()
 
     def __enter__(self):
@@ -194,9 +213,13 @@ class Broker:
         if not isinstance(request, dict) or not hmac.compare_digest(str(request.get("secret", "")), self.secret):
             raise ValueError("USB persistence authentication failed")
         operation, identity, system, token = (request[key] for key in ("op", "source", "system", "token"))
-        if (operation not in {"load", "save", "gamelist", "art", "collections"} or not IDENTITY.fullmatch(identity)
+        if (operation not in {"load", "save", "gamelist", "art", "collections", "gba"} or not IDENTITY.fullmatch(identity)
                 or not SYSTEM.fullmatch(system) or not DIGEST.fullmatch(token)):
             raise ValueError("Invalid USB persistence key")
+        if operation == "gba":
+            if system != "gba" or (identity, token) not in self.roms:
+                raise ValueError("ROM GBA fuera del catálogo USB admitido")
+            return self.read_rom(stream, self.roms[identity, token])
         source, mount = self.volumes[identity]
         volume = source.volume
         parents = ("emulators", "personal", "emuelec-v1", identity, system)
@@ -272,6 +295,25 @@ class Broker:
                 except FileNotFoundError:
                     pass
         frame(stream, {"sha256": digest})
+
+    @staticmethod
+    def read_rom(stream, selection):
+        volume, mount, parents, name, original = selection
+        with volume_path(volume, mount, parents, reading=True) as directory:
+            fd = os.open(name, REGULAR, dir_fd=directory)
+            with os.fdopen(fd, "rb") as source:
+                current = os.fstat(fd)
+                if (descriptor_mount(fd) != mount or not os.path.samestat(current, original)
+                        or (current.st_mode, current.st_size, current.st_nlink, current.st_ctime_ns)
+                        != (original.st_mode, original.st_size, original.st_nlink, original.st_ctime_ns)):
+                    raise ValueError("La ROM USB cambió desde su admisión")
+                frame(stream, {"size": current.st_size})
+                digest = transfer(source, stream, current.st_size)
+                stream.flush()
+                current = os.fstat(fd)
+                if (current.st_mtime_ns, current.st_ctime_ns) != (original.st_mtime_ns, original.st_ctime_ns):
+                    raise ValueError("La ROM USB cambió durante la lectura")
+                frame(stream, {"sha256": digest})
 
 
 def archive_path(name):
@@ -354,6 +396,16 @@ class Personal:
                     if transfer(stream, data, reply["size"]) != self.previous:
                         raise ValueError("USB snapshot digest mismatch")
                     restore_archive(data, workspace)
+
+    def load_gba(self, target):
+        with self.connect("gba") as stream:
+            size = self.response(stream)["size"]
+            if type(size) is not int or not 0 < size <= GBA_LIMIT:
+                raise ValueError("Tamaño de ROM GBA inválido")
+            with target.open("xb") as content:
+                digest = transfer(stream, content, size)
+                if self.response(stream)["sha256"] != digest:
+                    raise ValueError("La ROM GBA transferida no coincide")
 
     def save(self, workspace):
         with TemporaryFile(dir=workspace.parent) as data:
