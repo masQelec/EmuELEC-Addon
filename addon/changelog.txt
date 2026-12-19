@@ -1,4 +1,8 @@
 # Changelog
+## 1.0.1 · Desarrollo
+
+- Prueba física de audio: controlador alsathread en el perfil Libretro común; pendiente de homologación. Sin cambios de HDMI, vídeo o latencia.
+
 ## 1.0.0 · Desarrollo
 
 - Consolida el addon, las herramientas y los perfiles NG y NE en master.
