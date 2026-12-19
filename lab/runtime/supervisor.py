@@ -508,6 +508,14 @@ class Systemd:
         if self.kodi_state() != "stopped":
             raise RuntimeError("Kodi cambió de estado durante la transición")
         self.verify_graphics_released()
+        if self.interactive and self.admitted_source == "USB":
+            from r23.splash_handoff import show
+
+            try:
+                if show(self.root / "resources"):
+                    print("EmuELEC: fondo de transición presentado", flush=True)
+            except (OSError, ValueError):
+                print("EmuELEC: fondo de transición no disponible", file=sys.stderr)
 
     @staticmethod
     def runtime_options(*, cloud_pilot=False):
@@ -720,6 +728,9 @@ def verify_trusted_install(root, *, pilot=False):
                       "runtime/gaming_v1.py", "runtime/native_ports/registry.py"))
         if (root / "runtime/r23/launch_gate.py").is_file():
             paths.extend(("runtime/r23/launch_gate.py", "runtime/r23/recovery_units.py"))
+        if (root / "runtime/r23/splash_handoff.py").is_file():
+            paths.extend(("runtime/r23/splash_handoff.py", "resources/handoff-1280x720.bgra",
+                          "resources/handoff-1920x1080.bgra"))
         if (root / "runtime/r15/usb_persistence.py").is_file():
             paths.extend(("runtime/r15/usb_persistence.py", "runtime/r15/usb_gamelist.py",
                           "runtime/r15/usb_collections.py",

@@ -10,6 +10,7 @@ import subprocess
 import tarfile
 from xml.etree import ElementTree as XML
 from zipfile import ZIP_DEFLATED, ZipFile
+from PIL import Image, ImageEnhance
 
 
 helpers = runpy.run_path(str(Path(__file__).with_name("stage-r19.py")))
@@ -41,6 +42,7 @@ BASE_OVERLAY = {
     "runtime/scraper_service.py": "r23/scraper_service.py",
     "runtime/r23/launch_gate.py": "r23/launch_gate.py",
     "runtime/r23/recovery_units.py": "r23/recovery_units.py",
+    "runtime/r23/splash_handoff.py": "r23/splash_handoff.py",
 }
 NG_OVERLAY = {
     "runtime/r22/pilot.py": "r22/pilot.py",
@@ -131,6 +133,12 @@ def main():
         install_data(out, records, name, (REPO / source).read_bytes())
     for strings in (REPO / "r13/kodi/resources/language").glob("*/strings.po"):
         install_data(out, records, strings.relative_to(REPO / "r13/kodi"), strings.read_bytes())
+    with Image.open(out / "resources/fanart.jpg") as fanart:
+        for width, height in ((1280, 720), (1920, 1080)):
+            scaled = fanart.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
+            dimmed = ImageEnhance.Brightness(scaled).enhance(100 / 255).convert("RGBA")
+            install_data(out, records, f"resources/handoff-{width}x{height}.bgra",
+                         dimmed.tobytes("raw", "BGRA"))
     frontend = args.es_bin.read_bytes()
     expected_abi = (1, 40) if args.arch == "ng" else (2, 183)
     if frontend[:4] != b"\x7fELF" or (frontend[4], int.from_bytes(frontend[18:20], "little")) != expected_abi:

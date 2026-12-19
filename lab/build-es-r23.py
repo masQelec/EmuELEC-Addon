@@ -18,7 +18,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arch", choices=("ng", "ne"))
     parser.add_argument("output", type=Path)
+    parser.add_argument("--objects-from", type=Path, help="reuse the compiled R23 scraper objects")
     args = parser.parse_args()
+    reuse = args.objects_from.resolve(strict=True) / args.arch if args.objects_from else None
     lab = Path(__file__).resolve().parents[3]
     pinned = lab / "build/r13-es"
     original = Path((lab / f"build/r04-{args.arch}/source.path").read_text().strip())
@@ -47,6 +49,10 @@ def main():
 
     replacements = {}
     for unit in UNITS:
+        if reuse is not None:
+            output = (reuse / (unit + ".o")).resolve(strict=True)
+            replacements[output.name] = output
+            continue
         command = iter(compile_commands[unit][:-1])
         cleaned = []
         input_file = source / Path(compile_commands[unit][-1]).relative_to(original)
@@ -64,7 +70,8 @@ def main():
         run(cleaned + [str(input_file), "-o", str(output)], build, dest / (unit + ".log"))
         replacements[output.name] = output
 
-    for folder in (lab / f"audit/r13-c13/objects-{args.arch}", lab / "audit/r15" / args.arch):
+    # R15 extends FileData and ViewController with the USB handoff and resume.
+    for folder in (lab / "audit/r15" / args.arch, lab / f"audit/r13-c13/objects-{args.arch}"):
         for obj in folder.glob("*.cpp.o"):
             replacements.setdefault(obj.name, obj)
     prior = lab / "audit/r18-exit" / args.arch

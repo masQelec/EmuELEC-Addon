@@ -29,6 +29,7 @@ class Loading(xbmcgui.WindowDialog):
         super().__init__()
         self.cancelled = False
         self.committed = False
+        self.kodi_exiting = False
         width, height = self.getWidth(), self.getHeight()
         icon = height // 5
         self.label = xbmcgui.ControlLabel(width // 12, 3 * height // 4, 5 * width // 6,
@@ -128,6 +129,7 @@ def start(root, interpreter, preferences, text, gate, loading):
                 if elapsed > 150:
                     return 31013
                 loading.animate(int(elapsed * 4))
+            loading.kodi_exiting = loading.committed
         return None
     except (OSError, ValueError):
         return 31013
@@ -160,7 +162,8 @@ def main():
         sys.path.insert(0, str(root / "runtime"))
         result = prepare(root, interpreter, addon, loading)
     finally:
-        loading.close()
+        if not loading.kodi_exiting:
+            loading.close()
     if result:
         dialog.ok("EmuELEC", text(result))
 

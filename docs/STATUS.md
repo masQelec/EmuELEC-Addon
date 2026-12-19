@@ -136,6 +136,10 @@ persistencia por procedencia y las pruebas pendientes en NG y NE.
   R22 quedó aplazado por prioridad de FIX1. El proveedor de
   scraping carece de configuración local.
   [ACK R24](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7867307493).
+- **PASS FÍSICO** de FIX1 para llegar desde Juegos al catálogo.
+  **FAIL FÍSICO** de selección del juego USB y continuidad visual.
+  [FIX2](R23-FIX2.md) restaura el enlace R15 y presenta el fondo
+  al liberar el framebuffer. Pendiente prueba física del ZIP actualizado.
 
 ## Catálogo combinado
 

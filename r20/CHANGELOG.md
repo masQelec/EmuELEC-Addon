@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.7~r23.2
+
+- Restablece el traspaso de selección USB a los motores y el regreso al catálogo.
+- Mantiene el fondo durante el traspaso gráfico en modos Amlogic compatibles.
+
 ## 0.0.7~r23.1
 
 - Restablece los permisos de ejecución del iniciador tras instalar el ZIP
