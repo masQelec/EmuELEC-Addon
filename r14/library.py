@@ -213,7 +213,9 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
                 if not IDENTITY.fullmatch(game_id):
                     raise ValueError("Invalid Cloud game identity")
                 key = f"{cloud.library}:{system}:{game_id}"
+                strategy = game.get("strategy") or "CLOUD_RESOURCE_UNVERIFIED"
                 result[key] = Entry(key, system, game["title"], "cloud",
                                     cloud.directory / system / f"{game_id}.cloud",
-                                    "CLOUD_RESOURCE_UNVERIFIED", cloud_available)
+                                    strategy, cloud_available,
+                                    tuple(game.get("metadata", {}).items()))
     return tuple(result.values())

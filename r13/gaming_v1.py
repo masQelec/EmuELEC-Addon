@@ -23,10 +23,14 @@ def uuid_text(value):
         return False
 
 
-def installed_command(root, *, pilot=False):
+def installed_command(root, *, pilot=False, mixed=False):
     paths = ("addon.xml", "lib/gaming.py")
+    if pilot and mixed:
+        raise ValueError("Select exactly one Cloud extension")
     if pilot:
         paths += ("lib/gaming_local_pilot.py",)
+    if mixed:
+        paths += ("lib/gaming_mixed.py",)
     tree = TrustedTree(root, paths, scan=("lib",))
     with tree.open() as (fd, expected):
         manifest_fd = os.open("addon.xml", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
@@ -57,7 +61,8 @@ def installed_command(root, *, pilot=False):
 
     if pilot:
         return lambda operation, session: invoke("lib.gaming_local_pilot", (operation, session), b"", 30)
-    return lambda payload, timeout: invoke("lib.gaming", (), payload, timeout)
+    module = "lib.gaming_mixed" if mixed else "lib.gaming"
+    return lambda payload, timeout: invoke(module, (), payload, timeout)
 
 
 def unique_object(fields):

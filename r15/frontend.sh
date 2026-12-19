@@ -26,6 +26,9 @@ mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$state/bios"
 export MASQELEC_KODIELEC_MODE=1 MASQELEC_FRONTEND_PID=$$
 export SDL_KODIELEC_UDEV_SCAN_ONLY=1 SDL_JOYSTICK_DISABLE_UDEV=1
 export SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1 SDL_JOYSTICK_HIDAPI=0
+if [ "$mode" = --diagnostic ] && [ -f /run/credentials/masqelec-retro-game.service/mixed-game ]; then
+    exec /usr/bin/python3 -IB "$root/runtime/r24/game.py"
+fi
 if [ "$mode" = --diagnostic ] &&
    { [ -f /run/credentials/masqelec-retro-frontend.service/r22-selection ] ||
      [ -s /run/masqelec-r22/advance-wars-2.gba ]; }; then

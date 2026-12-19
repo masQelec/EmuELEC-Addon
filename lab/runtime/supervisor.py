@@ -87,19 +87,20 @@ class Journal:
 
 
 class Supervisor:
-    def __init__(self, journal, platform, *, gaming=None, source="LOCAL", gate=None):
+    def __init__(self, journal, platform, *, gaming=None, source="LOCAL", gate=None, mixed=None):
         self.journal = journal
         self.platform = platform
         self.gaming = gaming
         self.source = source
         self.gate = gate
+        self.mixed = mixed
 
     def media_gate(self):
         if self.gate is not None:
             self.platform.check_pvr()
             self.gate.await_media(bool(self.platform.pvr_pids))
 
-    def admit(self):
+    def admit(self, *, has_usb=True):
         if self.gaming is None:
             if self.gate is not None:
                 self.media_gate()
@@ -110,6 +111,19 @@ class Supervisor:
             raise RuntimeError("Fuente no autorizada para Gaming v1")
         before = self.platform.kodi_invocation()
         client = self.gaming(self.journal.boot_id, None)
+        mixed = None
+        if self.mixed is not None and source == "USB" and self.gate is not None:
+            from r13.gaming_v1 import ProtocolError
+
+            try:
+                candidate = self.mixed(self.journal.boot_id, client.session)
+                if candidate.enabled():
+                    mixed = candidate
+            except (OSError, ValueError, ProtocolError):
+                print("EmuELEC: capability gaming-mixed no disponible", flush=True)
+        if not has_usb and mixed is None:
+            self.gate.publish("EMPTY_USB")
+            raise LaunchCancelled("No se encontraron juegos USB")
         self.journal.write("CLOUD_PREPARE", cloud_session=client.session, cloud_source=source,
                            cloud_boot=self.journal.boot_id, kodi_before=before, cloud_phase="prepare", cloud_retirement=None)
         if source == "CLOUD":
@@ -126,6 +140,13 @@ class Supervisor:
         self.journal.write("CLOUD_CONFIRMED", cloud_phase="confirmed")
         if source == "CLOUD":
             self.platform.confirm_pilot_binding(client)
+        if mixed is not None:
+            from r24.session import Session
+
+            try:
+                self.platform.mixed_session = Session(mixed, mixed.open(), self.journal)
+            except ProtocolError:
+                print("EmuELEC: vista GamingCloud no disponible para esta sesión", flush=True)
         self.platform.check_pvr()
         if self.platform.kodi_invocation() != before:
             raise RuntimeError("La instancia Kodi cambió antes de STOP")
@@ -155,6 +176,12 @@ class Supervisor:
         if retirement in {"release", "reconcile"}:
             if self.platform.kodi_invocation() == state["kodi_before"]:
                 raise RuntimeError("Falta acreditar una instancia Kodi nueva")
+            if state.get("mixed_reservation"):
+                from r24.session import recover
+
+                if self.mixed is None:
+                    raise RuntimeError("Falta el controlador de recuperación gaming-mixed")
+                recover(self.mixed(self.journal.boot_id, session), self.journal, self.platform)
             client.release(reconciled=retirement == "reconcile")
         elif retirement == "cancel":
             client.cancel()
@@ -167,7 +194,8 @@ class Supervisor:
 
     def run(self, *, defer_release=False):
         with self.journal.lock():
-            if self.journal.state["restore_pending"] or self.journal.state.get("cloud_session"):
+            if (self.journal.state["restore_pending"] or self.journal.state.get("cloud_session")
+                    or self.journal.state.get("mixed_reservation")):
                 raise RuntimeError("Una sesión previa requiere recuperación")
             failed = False
             try:
@@ -176,11 +204,12 @@ class Supervisor:
                                    launch_ui=self.gate.identity if self.gate else None)
                 self.journal.write("PREFLIGHT")
                 self.platform.preflight()
+                has_usb = True
                 if self.gate is not None:
-                    self.platform.prepare_usb_library(self.gate)
+                    has_usb = self.platform.prepare_usb_library(self.gate)
                     if self.gaming is not None:
                         self.gate.publish("CLOUD_PREPARE")
-                self.admit()
+                self.admit(has_usb=has_usb)
                 if self.gate is not None:
                     self.gate.publish("STOPPING_KODI")
                 self.journal.write("STOPPING_KODI", restore_pending=True, kodi_handoff=True)
@@ -236,6 +265,10 @@ class Supervisor:
             return not failed
         try:
             self.journal.write("STOPPING")
+            if self.journal.state.get("mixed_reservation"):
+                from r24.session import stop_game
+
+                stop_game(self.platform)
             if self.journal.state.get("frontend_pending"):
                 self.platform.stop_frontend()
                 self.journal.write("STOPPING", frontend_pending=False)
@@ -270,6 +303,7 @@ class Systemd:
         self.pilot_credential = None
         self.pilot_bind = None
         self.usb_service = contextlib.ExitStack()
+        self.mixed_session = None
         self.pvr_pids = {}
         self.admitted_source = None
         self.diagnostic = diagnostic
@@ -478,10 +512,12 @@ class Systemd:
                             protection=usb_protection_snapshot(mounts))
         gate.check_cancelled()
         gate.publish("CHECKING_LIBRARIES")
-        if not catalog_entries(available, self.source_preferences):
+        has_usb = bool(catalog_entries(available, self.source_preferences))
+        if not has_usb and self.offline_usb:
             gate.publish("EMPTY_USB")
             raise LaunchCancelled("No se encontraron juegos USB")
         gate.check_cancelled()
+        return has_usb
 
     def wait_state(self, unit, wanted, timeout):
         until = time.monotonic() + timeout
@@ -597,6 +633,9 @@ class Systemd:
                 command.append(f"--property=TemporaryFileSystem={collections}:size=4M,mode=1777,nosuid,nodev,noexec")
         if self.source_preferences is not None:
             credentials[SOURCE_PREFERENCES.name] = self.source_preferences
+        if self.mixed_session is not None:
+            credentials["mixed-catalog"] = self.mixed_session.catalog
+            credentials["mixed-socket"] = self.usb_service.enter_context(self.mixed_session.socket())
         try:
             with contextlib.ExitStack() as temporary:
                 token = self.start_scraper(available, temporary)
@@ -698,6 +737,8 @@ class Systemd:
                     return
                 if self.kodi_state() != "stopped":
                     raise RuntimeError("Kodi reapareció durante la emulación")
+                if self.mixed_session is not None:
+                    self.mixed_session.poll(self)
                 time.sleep(1)
         finally:
             self.usb_service.close()
@@ -750,6 +791,10 @@ def verify_trusted_install(root, *, pilot=False):
                           "runtime/r16/engines.py"))
         if (root / "runtime/scraper_service.py").is_file():
             paths.append("runtime/scraper_service.py")
+        if (root / "runtime/r24/session.py").is_file():
+            paths.extend(("runtime/r13/gaming_mixed.py", "runtime/r13/gaming_v1.py",
+                          "runtime/r24/catalog.py", "runtime/r24/game.py", "runtime/r24/session.py",
+                          "runtime/r22/pilot.py"))
     if pilot:
         paths.extend(("runtime/r22/pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
     tree = TrustedTree(root, paths)
@@ -850,12 +895,19 @@ def main():
         print("PASS unidad canario de aislamiento")
         return 0
     gaming = None
+    mixed = None
     gaming_options = ()
     if args.gaming_cloud_addon:
         from gaming_v1 import Gaming, installed_command
         exchange = installed_command(args.gaming_cloud_addon)
         pilot_command = installed_command(args.gaming_cloud_addon, pilot=True) if cloud_pilot else None
         gaming = lambda boot, session: Gaming(exchange, boot, session=session, pilot=pilot_command)
+        if ((root / "platform.txt").read_text().strip() == "Amlogic-ng.arm"
+                and (root / "runtime/r24/session.py").is_file()
+                and (args.gaming_cloud_addon / "lib/gaming_mixed.py").is_file()):
+            from r24.session import connection
+
+            mixed = lambda boot, session: connection(args.gaming_cloud_addon, boot, session)
         gaming_options = ("--gaming-cloud-addon", str(args.gaming_cloud_addon), "--gaming-source", args.gaming_source)
     elif args.diagnostic:
         gaming_options = ("--diagnostic",)
@@ -891,7 +943,7 @@ def main():
                        interactive=gate is not None, offline_usb=args.offline_usb)
     platform.source_preferences = preferences
     journal = Journal(JOURNAL_PATH, LOCK_PATH)
-    supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source, gate=gate)
+    supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source, gate=gate, mixed=mixed)
     if args.action == "run":
         group = f"/system.slice/{SUPERVISOR}"
         in_supervisor = any(line.rsplit(":", 1)[-1] == group

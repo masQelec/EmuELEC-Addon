@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.7~r24.1
+
+- Candidato NG de laboratorio para el catálogo mixto con Gaming v1.
+  Las partidas GBA Cloud se autorizan individualmente y conservan sus
+  guardados internos. Los juegos USB conservan su almacenamiento y su
+  funcionamiento sin conexión.
+
 ## 0.0.7~r23.3
 
 - Presenta una transición de marca al abrir EmulationStation y al volver a Kodi.

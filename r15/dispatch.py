@@ -72,12 +72,14 @@ def sources(settings, admitted, *, mounts=None, devices=None, protection=None):
     raise ValueError("CLOUD_RESOURCE_UNVERIFIED")
 
 
-def select(entries, token):
+def select(entries, token, *, mixed=False):
     if not TOKEN.fullmatch(token):
         raise ValueError("Invalid launch marker")
     for entry in entries:
         if key_for(entry) != token:
             continue
+        if entry.source == "cloud" and mixed:
+            return entry
         if entry.source == "cloud" or entry.strategy == "CLOUD_RESOURCE_UNVERIFIED":
             raise ValueError("CLOUD_RESOURCE_UNVERIFIED")
         if entry.available:
@@ -393,7 +395,12 @@ def main():
     available = sources(settings, admitted, protection=protection)
     if admitted == "USB" and settings.get("common_layout") and not available and action == "preflight":
         raise ValueError("No matching admitted USB library")
-    entries = catalog_entries(available, settings)
+    mixed = None
+    if admitted == "USB" and (root / "runtime/r24/catalog.py").is_file():
+        from r24.catalog import load_view
+
+        mixed = load_view()
+    entries = catalog_entries(available, settings, c13_view=mixed)
     engine_plan = json.loads((root / "r15-engines.json").read_bytes())
     if (root / "platform.txt").read_text().strip() != engine_plan["platform"]:
         raise ValueError("Engine registry differs from the runtime platform")
@@ -434,7 +441,11 @@ def main():
     if Path(options[0]) != run_dir / "r09-a6-pilot-handoff":
         raise ValueError("Unexpected R09 marker path")
     token = consume_marker(Path(options[0]))
-    entry = select(entries, token)
+    entry = select(entries, token, mixed=mixed is not None)
+    if entry.source == "cloud":
+        from r24.catalog import launch_selection
+
+        return launch_selection(token)
     source, = (item for item in available if item.identity == entry.source)
     usb_credential = None
     if admitted == "USB" and not source.readonly:

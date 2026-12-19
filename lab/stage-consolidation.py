@@ -46,6 +46,11 @@ BASE_OVERLAY = {
 }
 NG_OVERLAY = {
     "runtime/r22/pilot.py": "r22/pilot.py",
+    "runtime/r13/gaming_v1.py": "r13/gaming_v1.py",
+    "runtime/r13/gaming_mixed.py": "r13/gaming_mixed.py",
+    "runtime/r24/catalog.py": "r24/catalog.py",
+    "runtime/r24/game.py": "r24/game.py",
+    "runtime/r24/session.py": "r24/session.py",
 }
 RETURN_SPANISH = b'''
 msgid "RETURN TO KODI"

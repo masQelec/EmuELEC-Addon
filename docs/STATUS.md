@@ -147,11 +147,14 @@ persistencia por procedencia y las pruebas pendientes en NG y NE.
 
 ## Catálogo combinado
 
-La navegación combinada conserva la admisión LOCAL/USB y la vista C13
-autenticada. El piloto R22 utiliza una selección fija administrativa. La
-entrega de la vista activa al catálogo combinado y su recarga segura
-siguen pendientes. La identidad editorial usa biblioteca, plataforma e
-ID estable. La ejecución USB usa UUID y ruta relativa validada.
+`0.0.7~r24.1` consume `gaming-mixed/1` en NG con Cloud `ee348cc`.
+**PASS LAB** de vista autenticada fijada, combinación por plataforma,
+dos reservas consecutivas y entrega RO al DynamicUser en VM. La
+ejecución integrada se limita a GBA con `LOCAL_PREPARATION` de hasta
+64 MiB. El montaje real, el juego desde el catálogo mixto y la
+homologación Kodi quedan pendientes en MASTER NG. NE conserva su
+catálogo USB. R22 utiliza su selección fija y mantiene pendiente la
+prueba física dirigida. [Contrato y candidatos R24](R24-MIXED.md).
 
 MASTER NG conserva FIX2 como instalación de desarrollo. R22 y R19
 se conservan como artefactos acreditados.
