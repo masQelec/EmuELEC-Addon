@@ -1,0 +1,9 @@
+# Cortes de audio en MASTER NG
+
+Carlos confirmó los cortes reproduciendo un juego GBA desde USB en `0.0.7~r24.2`. El journal acredita finalización con código 0, regreso al catálogo y recuperación de Kodi.
+
+En ese boot, MASTER NG informó `1080p50hz`. El kernel registró reactivaciones consecutivas de TDM1 y SPDIF-A a 48 kHz antes de la salida del juego. Es evidencia de reinicios del flujo PCM durante el tramo registrado. El journal conserva los eventos del controlador, sin el estado de ALSA en la aplicación, por lo que queda por confirmar si se trata de XRUN, y si hay relación con la sincronización de vídeo o la planificación.
+
+El perfil empaquetado usa `alsa`, `fbdev_mali`, vsync y vídeo sin hilo separado. Deja en el motor la negociación de dispositivo, frecuencia y latencia. La receta original de EmuELEC en la revisión `7051dda96e` configura `alsathread` y vídeo en hilo separado. La regla de 44,1 kHz de esa receta es específica de Odroid XU3. Es una comparación de configuración, sin una medición en hardware equivalente con esa receta. La evidencia anterior recoge el valor de 59,73 FPS anunciado por mGBA. [Evidencia anterior](R22-AUDIO-Y-PARTIDAS.md)
+
+`tools/sample-audio.py` corresponde a una toma de solo lectura durante una sesión GBA que ya esté abierta con coordinación. Registra HDMI, nodo PCM, parámetros de hardware y software, estado de búfer, tiempos de planificación y carga. Para correlacionar el corte audible, conservar el journal del mismo intervalo y la observación de Carlos. La prueba de una sola variable de audio o vídeo queda condicionada al resultado de esa toma. Se conservó la configuración efectiva de audio.

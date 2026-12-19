@@ -1,0 +1,9 @@
+[Unit]
+Description=One EmuELEC recovery check after boot
+
+[Timer]
+OnBootSec=45s
+RemainAfterElapse=yes
+
+[Install]
+WantedBy=timers.target

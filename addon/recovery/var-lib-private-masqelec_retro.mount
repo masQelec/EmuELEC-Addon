@@ -1,0 +1,15 @@
+[Unit]
+Description=Bind persistent EmuELEC data into systemd private state
+DefaultDependencies=no
+RequiresMountsFor=/storage/.masqelec-retro
+Requires=masqelec-retro-storage.service
+After=masqelec-retro-storage.service
+Before=umount.target
+Conflicts=umount.target
+
+[Mount]
+What=/storage/.masqelec-retro/data
+Where=/var/lib/private/masqelec_retro
+Type=none
+Options=bind,nosuid,nodev,noexec
+DirectoryMode=0700

@@ -1,0 +1,136 @@
+"""EmuELEC consumer for Cloud gaming-mixed/1 at ee348cc."""
+
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+from uuid import uuid4
+
+from r13.gaming_v1 import ProtocolError, unique_object, uuid_text
+
+VERSION = "gaming-mixed/1"
+MAX_ROM = 64 * 1024 * 1024
+MAX_VIEW = 32 * 1024 * 1024
+MAX_IMAGE = 8 * 1024 * 1024
+IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,48}")
+SHA256 = re.compile(r"[a-f0-9]{64}")
+VIEW_KEYS = ("library", "generation", "platforms")
+STORAGE = {"OFFLINE", "MOUNT_UNAVAILABLE", "UNVERIFIED"}
+STRATEGIES = {
+    ("LOCAL_PREPARATION", "UNVERIFIED"),
+    ("REMOTE_READ", "PROJECTION_UNAVAILABLE"),
+    (None, "PREPARATION_UNSUPPORTED"),
+}
+RESERVE_KEYS = ("library", "generation", "system", "game", "reservation")
+
+
+def matches(pattern, value):
+    return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def expires(value, now, max_age):
+    return type(value) in (int, float) and now < value <= now + max_age
+
+
+def canonical(value):
+    return (json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False,
+                       separators=(",", ":")) + "\n").encode()
+
+
+def parse_view(response, now):
+    if (response.get("result") != "OK" or not uuid_text(response.get("library"))
+            or not matches(SHA256, response.get("generation")) or not matches(SHA256, response.get("digest"))
+            or response.get("storage") not in STORAGE or not expires(response.get("expires_at"), now, 43200)
+            or not isinstance(response.get("platforms"), dict)):
+        raise ProtocolError("Vista Cloud no verificada")
+    body = {key: response[key] for key in VIEW_KEYS}
+    if hashlib.sha256(canonical(body)).hexdigest() != response["digest"]:
+        raise ProtocolError("La vista Cloud no coincide con su digest")
+    for system, games in body["platforms"].items():
+        if not matches(IDENTIFIER, system) or system == "ports" or not isinstance(games, dict):
+            raise ProtocolError("Plataforma Cloud inválida")
+        for game, row in games.items():
+            if (not matches(IDENTIFIER, game) or not isinstance(row, dict)
+                    or set(row) != {"metadata", "images", "strategy", "availability"}
+                    or not isinstance(row["metadata"], dict) or not isinstance(row["images"], dict)
+                    or not isinstance(row["metadata"].get("title"), str) or not row["metadata"]["title"].strip()
+                    or not any(row["strategy"] == strategy and row["availability"] == state
+                               for strategy, state in STRATEGIES)):
+                raise ProtocolError("Entrada Cloud inválida")
+    return PinnedView(body["library"], body["generation"], response["expires_at"], body["platforms"])
+
+
+@dataclass(frozen=True)
+class PinnedView:
+    library: str
+    generation: str
+    expires_at: float
+    platforms: dict
+
+    def selection(self, system, game, now):
+        if now >= self.expires_at:
+            raise ProtocolError("El catálogo Cloud ha caducado")
+        if self.platforms.get(system, {}).get(game, {}).get("strategy") != "LOCAL_PREPARATION":
+            raise ProtocolError("El juego Cloud aún no admite preparación local")
+        return dict(zip(RESERVE_KEYS, (self.library, self.generation, system, game, str(uuid4()))))
+
+
+class Mixed:
+    def __init__(self, exchange, boot, session, *, clock=time.monotonic):
+        if not uuid_text(boot) or not uuid_text(session):
+            raise ValueError("Identidad de sesión gaming-mixed inválida")
+        self.exchange = exchange
+        self.boot = boot
+        self.session = session
+        self.clock = clock
+
+    def call(self, operation, *, timeout=4, **fields):
+        identity = {} if operation == "capabilities" else {"boot": self.boot, "session": self.session}
+        request = {"version": VERSION, "operation": operation, **identity, **fields}
+        try:
+            raw = self.exchange(canonical(request), timeout)
+            limit = {"open": MAX_VIEW, "view": MAX_VIEW,
+                     "image": (MAX_IMAGE + 2) // 3 * 4 + 16384}.get(operation, 16384)
+            if not isinstance(raw, bytes) or not 0 < len(raw) <= limit:
+                raise ValueError("Invalid mixed response size")
+            data = json.loads(raw, object_pairs_hook=unique_object)
+            if (not isinstance(data, dict) or data.get("version") != VERSION
+                    or not isinstance(data.get("result"), str)):
+                raise ValueError("Invalid mixed response")
+        except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as error:
+            raise ProtocolError("Controlador gaming-mixed sin verificar") from error
+        return data
+
+    def enabled(self):
+        response = self.call("capabilities")
+        return (response["result"] == "OK" and type(response.get("gaming")) is int
+                and response["gaming"] == 1 and response.get("capabilities") == [VERSION]
+                and response.get("preparation") == ["LOCAL_PREPARATION"])
+
+    def open(self):
+        try:
+            return parse_view(self.call("open"), self.clock())
+        except (TypeError, ValueError, OverflowError, RecursionError) as error:
+            raise ProtocolError("Vista Cloud inválida") from error
+
+    def prepared(self, response, selection, result="PREPARED"):
+        if (response.get("result") != result or response.get("boot") != self.boot
+                or response.get("session") != self.session
+                or any(response.get(key) != selection[key] for key in RESERVE_KEYS)
+                or response.get("strategy") != "LOCAL_PREPARATION"
+                or not expires(response.get("expires_at"), self.clock(), 120)
+                or type(response.get("bytes")) is not int or not 0 < response["bytes"] <= MAX_ROM
+                or not matches(SHA256, response.get("sha256"))):
+            raise ProtocolError("Reserva Cloud no acreditada")
+        return response["bytes"], response["sha256"]
+
+    def offered(self, response, selection, expected, cache):
+        if self.prepared(response, selection, "OFFERED") != expected:
+            raise ProtocolError("La oferta cambió el contenido preparado")
+        source = cache / expected[1]
+        if response.get("source") != str(source):
+            raise ProtocolError("La oferta no apunta al objeto de caché autorizado")
+        return Path(source)

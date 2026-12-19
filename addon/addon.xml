@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="script.emuelec.masqelec" name="EmuELEC" version="1.0.0" provider-name="masQelec">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="default.py">
+    <provides>game executable</provides>
+  </extension>
+  <extension point="xbmc.python.script" library="default.py"/>
+  <extension point="xbmc.service" library="recovery_notice.py"/>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="es_ES">Emulación nativa en KodiELEC</summary>
+    <description lang="es_ES">Descubre tus juegos USB en EmulationStation y ejecútalos con los emuladores de KodiELEC. Al salir, EmuELEC restaura Kodi.</description>
+    <platform>linux</platform>
+    <news>Versión de desarrollo. Bibliotecas USB y catálogo GamingCloud según disponibilidad.</news>
+    <assets>
+      <icon>resources/icon.png</icon>
+      <fanart>resources/fanart.jpg</fanart>
+    </assets>
+  </extension>
+</addon>

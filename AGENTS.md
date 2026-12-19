@@ -1,38 +1,7 @@
 # EmuELEC masQelec
 
-Aplicar la política del laboratorio en /home/ubuntu/GitHub/emuelec-lab/AGENTS.md.
-Preservar Cloud, KodiELEC, artefactos, datos personales y WIP. Los
-despliegues, cambios de firmware y pruebas físicas requieren
-autorización expresa.
+Desarrollar en `master` y publicar avances acreditados sin reescribir el historial. Aplicar las reglas de eficiencia y protección del laboratorio en `/home/ubuntu/GitHub/emuelec-lab/AGENTS.md`. En este repositorio, la política indicada por el propietario para `master` prevalece sobre la antigua rama de desarrollo.
 
-## Eficiencia y continuidad
+Preservar Cloud, KodiELEC, artefactos, guardados y trabajo en curso. Los despliegues, cambios de firmware, pruebas físicas y activaciones Cloud requieren coordinación y autorización. Distinguir las pruebas de regresión de las físicas y no repetir evidencias vigentes.
 
-- Usar un único agente por defecto. Cuando el entorno permita elegir,
-  usar un modelo económico y razonamiento bajo o medio para tareas
-  ordinarias. Reservar el razonamiento alto para problemas complejos.
-- Consultar únicamente los archivos relevantes. Reutilizar la
-  documentación y evidencias acreditadas. Evitar auditorías generales
-  y diagnósticos duplicados.
-- Agrupar cambios relacionados antes de validar. Repetir pruebas PASS
-  solo ante una regresión justificada. Compilar solo componentes afectados.
-- Mantener un único estado compacto en `docs/STATUS.md` del addon.
-  Limitar los informes finales a resultados, HEAD, bloqueos y siguiente paso.
-- Publicar hitos acreditados en sus ramas de desarrollo sin acumular
-  commits locales. Continuar las tareas independientes autorizadas.
-
-## Publicación en ramas de desarrollo
-
-- Registrar cada hito funcional o corrección acreditada mediante commit.
-- Tras cada PASS LAB o PASS FÍSICO, sincronizar con GitHub los commits
-  de la rama de desarrollo correspondiente. Evitar acumular fases en local.
-- Actualizar STATUS y la documentación de continuidad. Conservar referencias,
-  procedimientos de reproducción y hashes de cada candidato.
-- Verificar el SHA completo del HEAD remoto después de cada push.
-- Conservar el historial. Quedan excluidos force-push y reescrituras.
-- Identificar los candidatos de desarrollo como tales. La publicación de
-  código de trabajo no equivale a una versión estable.
-- Revisar el historial saliente para excluir secretos, datos personales,
-  ROMs, BIOS, cachés, logs sensibles y binarios voluminosos.
-- Los merges a ramas estables, releases de producción, actualizaciones del
-  repositorio distribuido a usuarios, intervenciones físicas y cambios en
-  otros proyectos requieren autorización específica.
+Usar `addon/` como fuente del paquete, `tools/` para empaquetar y diagnosticar y `tests/` para las regresiones. Reutilizar binarios por ABI. Revisar el estado y los bloqueos en `docs/STATUS.md`. Las publicaciones de desarrollo quedan separadas de la distribución a clientes.
