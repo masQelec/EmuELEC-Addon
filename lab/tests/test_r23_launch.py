@@ -1,13 +1,16 @@
 """Protect the launch handoff while Kodi owns the display and PVR state."""
 
+import hashlib
+import os
 from pathlib import Path
+import stat
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
 from r13.storage import Mount
 from r23.launch_gate import LaunchGate
-from r23.recovery_units import UNITS, add_missing
+from r23.recovery_units import LAUNCH_FILES, UNITS, add_missing, secure_unit_directory, verify_launch_modes
 from supervisor import Journal, Supervisor, cloud_absent, launch_command
 
 
@@ -69,3 +72,45 @@ class Startup(unittest.TestCase):
             self.assertTrue(add_missing(destination, content))
             self.assertFalse(add_missing(destination, content))
             self.assertEqual({file.name for file in destination.iterdir()}, set(UNITS))
+
+    def test_kodi_zip_modes_are_restored_only_after_every_file_is_verified(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            runtime = root / "runtime"
+            runtime.mkdir()
+            rows = []
+            for name in LAUNCH_FILES:
+                path = runtime / name
+                path.write_bytes(name.encode())
+                path.chmod(0o644)
+                rows.append(f"{hashlib.sha256(name.encode()).hexdigest()}  runtime/{name}\n")
+            (root / "SHA256SUMS").write_text("".join(rows))
+            corrupt = runtime / LAUNCH_FILES[-1]
+            corrupt.write_bytes(b"unexpected content")
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with self.assertRaises(PermissionError):
+                    verify_launch_modes(fd)
+                self.assertEqual({stat.S_IMODE(path.stat().st_mode) for path in runtime.iterdir()}, {0o644})
+                corrupt.write_bytes(LAUNCH_FILES[-1].encode())
+                verify_launch_modes(fd)
+                verify_launch_modes(fd)
+                self.assertEqual({stat.S_IMODE(path.stat().st_mode) for path in runtime.iterdir()}, {0o755})
+            finally:
+                os.close(fd)
+
+    def test_only_the_expected_kodielec_directory_mode_is_hardened(self):
+        with TemporaryDirectory() as work:
+            path = Path(work)
+            path.chmod(0o775)
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                secure_unit_directory(fd, os.geteuid(), os.getegid())
+                secure_unit_directory(fd, os.geteuid(), os.getegid())
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o755)
+                path.chmod(0o777)
+                with self.assertRaises(PermissionError):
+                    secure_unit_directory(fd, os.geteuid(), os.getegid())
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o777)
+            finally:
+                os.close(fd)

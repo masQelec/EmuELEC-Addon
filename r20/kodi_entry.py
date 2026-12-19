@@ -86,9 +86,7 @@ def media_decision(pvr_active):
         return "pvr-unknown"
 
 
-def start(root, interpreter, preferences, text, gate):
-    loading = Loading(root / "resources", text)
-    loading.show()
+def start(root, interpreter, preferences, text, gate, loading):
     try:
         payload = base64.urlsafe_b64encode(json.dumps(preferences, separators=(",", ":")).encode())
         command = [str(interpreter), "-B", str(root / "runtime/supervisor.py"),
@@ -131,8 +129,8 @@ def start(root, interpreter, preferences, text, gate):
                     return 31013
                 loading.animate(int(elapsed * 4))
         return None
-    finally:
-        loading.close()
+    except (OSError, ValueError):
+        return 31013
 
 
 def main():
@@ -144,14 +142,30 @@ def main():
     if not interpreter.is_file():
         dialog.ok("EmuELEC", text(31016))
         return
+    handle = None
     if sys.argv[0].startswith(f"plugin://{addon.getAddonInfo('id')}/"):
         request = parse_qs(sys.argv[2].lstrip("?"))
+        handle = int(sys.argv[1])
         actions = request.get("action", ["start"])
-        xbmcplugin.endOfDirectory(int(sys.argv[1]), succeeded=actions == ["start"], cacheToDisc=False)
         if actions != ["start"]:
+            xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
             return
 
-    sys.path.insert(0, str(root / "runtime"))
+    loading = Loading(root / "resources", text)
+    loading.show()
+    try:
+        # Acknowledge the Games plugin only after the branded window covers Kodi's view.
+        if handle is not None:
+            xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+        sys.path.insert(0, str(root / "runtime"))
+        result = prepare(root, interpreter, addon, loading)
+    finally:
+        loading.close()
+    if result:
+        dialog.ok("EmuELEC", text(result))
+
+
+def prepare(root, interpreter, addon, loading):
     from r13.storage import validate_source_preferences
     from r20.migration import migrate_userdata
     from r23.launch_gate import LaunchGate
@@ -159,24 +173,24 @@ def main():
     try:
         if migrate_userdata(Path(xbmcvfs.translatePath("special://profile/addon_data"))):
             addon = xbmcaddon.Addon()
-            text = addon.getLocalizedString
     except (OSError, ValueError):
-        dialog.ok("EmuELEC", text(31022))
-        return
-
+        return 31022
     try:
         preferences = validate_source_preferences({
             "local_root": "/storage/roms", "usb_uuids": [],
             "usb_rom_root": addon.getSettingString("r13_usb_rom_root") or "roms",
             "common_layout": True,
         })
-        initial = media_decision(False)
-        result = (start(root, interpreter, preferences, text, LaunchGate.create())
-                  if initial == "ready" else BLOCKED_TEXT[initial])
     except (OSError, ValueError):
-        result = 31015
-    if result:
-        dialog.ok("EmuELEC", text(result))
+        return 31015
+    initial = media_decision(False)
+    if initial != "ready":
+        return BLOCKED_TEXT[initial]
+    try:
+        gate = LaunchGate.create()
+    except (OSError, ValueError):
+        return 31013
+    return start(root, interpreter, preferences, addon.getLocalizedString, gate, loading)
 
 
 if __name__ == "__main__":

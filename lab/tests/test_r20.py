@@ -104,12 +104,18 @@ class EntryPoint(unittest.TestCase):
             entry = importlib.import_module("r20.kodi_entry")
             self.addCleanup(sys.modules.pop, "r20.kodi_entry", None)
         url = f"plugin://{ADDON_ID}/"
-        with patch("r20.migration.migrate_userdata", return_value=False), \
+        order = []
+        plugin.endOfDirectory.side_effect = lambda *args, **kwargs: order.append("kodi")
+        loading = Mock()
+        loading.show.side_effect = lambda: order.append("emuelec")
+        with patch.object(entry, "Loading", return_value=loading), \
+                patch("r20.migration.migrate_userdata", return_value=False), \
                 patch("r23.launch_gate.LaunchGate.create", return_value=object()), \
                 patch.object(sys, "path", list(sys.path)), patch.object(entry, "start", return_value=None) as start:
             with patch.object(entry, "media_decision", return_value="ready"):
                 with patch.object(sys, "argv", [url, "1", "?content_type=game"]):
                     entry.main()
+                self.assertEqual(order, ["emuelec", "kodi"])
                 self.assertEqual(start.call_args.args[2], {
                     "local_root": "/storage/roms", "usb_uuids": [],
                     "usb_rom_root": "personalizada", "common_layout": True,

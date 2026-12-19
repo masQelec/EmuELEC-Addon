@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.7~r23.1
+
+- Restablece los permisos de ejecución del iniciador tras instalar el ZIP
+  desde Kodi, previa comprobación de integridad.
+- Corrige el modo del directorio de unidades KodiELEC antes de validar
+  la recuperación y muestra la preparación antes de cerrar la vista de Juegos.
+
 ## 0.0.7~r23
 
 - Scraping USB desde EmulationStation por un servicio Unix restringido.

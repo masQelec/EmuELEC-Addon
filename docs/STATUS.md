@@ -126,13 +126,16 @@ persistencia por procedencia y las pruebas pendientes en NG y NE.
 
 - **PASS FÍSICO** de icono, fanart y ajustes contextuales, confirmado
   por Carlos. La instalación manual coincide con el manifiesto R23
-  `4536c111…`. El ZIP NG se cotejó también en MASTER. La instalación
-  o actualización mediante el instalador de Kodi sigue pendiente.
-- Cloud confirmó `NORMAL` sin reservas y mantuvo abierta la
-  coordinación mientras Kodi escanea la biblioteca de vídeo. El
-  proveedor de scraping aún carece de configuración local. R22
-  mantiene sus dos guardados y requiere autorización para el boot
-  actual. [Coordinación R24](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7867259596).
+  `4536c111…`. Kodi registró después la instalación mediante ZIP y
+  los archivos coincidieron con el manifiesto.
+- El primer arranque rechazó los permisos del directorio de
+  unidades. Kodi había retirado también permisos de ejecución.
+  [FIX1](R23-FIX1.md) cubre los dos hallazgos y prepara la ventana
+  de actualización y arranque.
+- Cloud entregó la exclusividad al terminar el escaneo de Kodi.
+  R22 quedó aplazado por prioridad de FIX1. El proveedor de
+  scraping carece de configuración local.
+  [ACK R24](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7867307493).
 
 ## Catálogo combinado
 

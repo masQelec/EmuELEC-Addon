@@ -1,12 +1,13 @@
 """Install only the addon's already packaged recovery units on a clean host."""
 
 from contextlib import ExitStack
+import hashlib
 import os
 from pathlib import Path
 import stat
 from tempfile import NamedTemporaryFile
 
-from r13.path_trust import TrustedTree
+from r13.path_trust import TrustedTree, descriptor_mount
 
 UNIT_DIRECTORY = Path("/storage/.config/system.d")
 UNITS = (
@@ -15,6 +16,60 @@ UNITS = (
     "masqelec-retro-boot-recovery.service",
     "masqelec-retro-boot-recovery.timer",
 )
+LAUNCH_FILES = ("seccomp-launch", "retro-kodi-launch", "frontend.sh")
+
+
+def verify_launch_modes(root_fd):
+    """Restore only the manifest-verified modes Kodi strips under runtime/."""
+    manifest_fd = os.open("SHA256SUMS", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=root_fd)
+    with os.fdopen(manifest_fd, "rb") as stream:
+        raw = stream.read(262145)
+    if len(raw) > 262144:
+        raise ValueError("Manifiesto EmuELEC demasiado grande")
+    expected_names = {"runtime/" + name for name in LAUNCH_FILES}
+    checksums = {}
+    for row in raw.decode("utf-8").splitlines():
+        hash_value, _, name = row.partition("  ")
+        if name in expected_names:
+            if name in checksums:
+                raise ValueError("Entrada ejecutable duplicada en el manifiesto")
+            checksums[name] = hash_value
+    with ExitStack() as stack:
+        runtime = os.open("runtime", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+        stack.callback(os.close, runtime)
+        restore = []
+        for name in LAUNCH_FILES:
+            fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=runtime)
+            stream = stack.enter_context(os.fdopen(fd, "rb"))
+            info = os.fstat(fd)
+            mode = stat.S_IMODE(info.st_mode)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_nlink != 1 or mode not in {0o644, 0o755}
+                    or hashlib.file_digest(stream, "sha256").hexdigest() != checksums.get("runtime/" + name)):
+                raise PermissionError("Ejecutable EmuELEC sin integridad acreditada")
+            if mode == 0o644:
+                restore.append(fd)
+        for fd in restore:
+            os.fchmod(fd, 0o755)
+            os.fsync(fd)
+
+
+def restore_launch_modes(package):
+    paths = ("SHA256SUMS", *("runtime/" + name for name in LAUNCH_FILES))
+    with TrustedTree(package, paths).open() as (root_fd, _):
+        verify_launch_modes(root_fd)
+
+
+def secure_unit_directory(fd, uid, gid):
+    info = os.fstat(fd)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or info.st_gid != gid:
+        raise PermissionError("Directorio de unidades KodiELEC no verificable")
+    mode = stat.S_IMODE(info.st_mode)
+    if mode == 0o775:
+        os.fchmod(fd, 0o755)
+        os.fsync(fd)
+    elif mode & 0o7022:
+        raise PermissionError("Permisos inesperados en el directorio de unidades KodiELEC")
 
 
 def add_missing(destination, content):
@@ -54,13 +109,20 @@ def add_missing(destination, content):
 
 def provision(package, call):
     destination = UNIT_DIRECTORY
-    # KodiELEC loads this persistent directory on the next boot.
-    if not destination.exists():
-        for parent in (destination.parent.parent, destination.parent):
-            info = parent.lstat()
-            if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-                raise PermissionError("Directorio de unidades KodiELEC no verificable")
-        destination.mkdir(mode=0o755)
+    # KodiELEC's existing root:root 0775 directory needs group writes removed
+    # before the standard trust check. Other owners, links and modes fail closed.
+    with TrustedTree(destination.parent, ()).open() as (parent, _):
+        try:
+            os.mkdir(destination.name, mode=0o755, dir_fd=parent)
+        except FileExistsError:
+            pass
+        directory = os.open(destination.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        try:
+            if descriptor_mount(directory) != descriptor_mount(parent):
+                raise PermissionError("Montaje de unidades KodiELEC inesperado")
+            secure_unit_directory(directory, 0, 0)
+        finally:
+            os.close(directory)
     trust = TrustedTree(destination, ())
     source = TrustedTree(package / "recovery", UNITS)
     with trust.open(), source.open() as (fd, expected):
