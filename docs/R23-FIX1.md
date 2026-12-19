@@ -28,6 +28,12 @@ actualización de `0.0.7~r23` a `0.0.7~r23.1` seguida de un ciclo
 USB y retorno a Kodi dentro de la ventana coordinada.
 [Coordinación Cloud](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7867449000).
 
+Una VM ext4 reprodujo el directorio 0775 y los iniciadores 0644 con
+los archivos del ZIP NG. Pasaron el aprovisionamiento limpio y una
+segunda ejecución conservando las unidades. La VM comprobó las
+llamadas al gestor mediante un doble de pruebas. Evidencia local
+en `audit/r23-fix1-vm.ZlIQavv5/checked.log`.
+
 Artefactos en `audit/r23-fix1-candidates.ru5Q1lgj/`.
 
 | ABI | SHA-256 de `SHA256SUMS` | SHA-256 del ZIP |
