@@ -167,6 +167,28 @@ def usb_metadata(parent):
     return result
 
 
+def rom_files(parent, *, recursive):
+    """Enumerate ROM directories without following symlinks or crossing devices."""
+    if not recursive:
+        yield from sorted(parent.iterdir())
+        return
+    device = parent.lstat().st_dev
+    for directory, dirs, files in os.walk(parent, followlinks=False):
+        base = Path(directory)
+        safe = []
+        for name in sorted(dirs):
+            if not visible_filename(name) or name.lower() in {"images", "media", "videos", "downloaded_images"}:
+                continue
+            try:
+                info = (base / name).lstat()
+                if stat.S_ISDIR(info.st_mode) and info.st_dev == device:
+                    safe.append(name)
+            except OSError:
+                continue
+        dirs[:] = safe
+        yield from (base / name for name in sorted(files))
+
+
 def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False):
     """Keep portable USB identities independent, including identical games."""
     proofs = identity_proofs or {}
@@ -177,8 +199,8 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
             try:
                 if not stat.S_ISDIR(parent.lstat().st_mode) or parent.lstat().st_dev != source.roms.lstat().st_dev:
                     continue
-                names = sorted(parent.iterdir())
-            except FileNotFoundError:
+                names = rom_files(parent, recursive=source.identity.startswith("usb-") and system != "ports")
+            except OSError:
                 continue
             usb = source.identity.startswith("usb-")
             metadata = usb_metadata(parent) if usb else {}

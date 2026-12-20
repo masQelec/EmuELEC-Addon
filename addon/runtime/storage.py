@@ -19,6 +19,10 @@ SOURCE_PREFERENCES = USB_PROTECTION.with_name("source-preferences")
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 SUPPORTED = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "vfat", "exfat", "ntfs", "ntfs3", "fuseblk"}
 IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")
+USB_ALIASES = {"megadrive": ("genesis",), "psx": ("ps1", "playstation"),
+               "mastersystem": ("sms",), "gamegear": ("gg",),
+               "gba": ("gameboyadvance",), "gb": ("gameboy",), "gbc": ("gameboycolor",),
+               "nes": ("famicom",), "snes": ("sfc", "superfamicom")}
 
 
 @dataclass(frozen=True)
@@ -43,7 +47,19 @@ class Source:
     def system_directory(self, system):
         if system == "ports" and self.library is not None:
             return self.library / "ports"
-        return self.roms / system
+        canonical = self.roms / system
+        if not self.identity.startswith("usb-") or canonical.exists() or canonical.is_symlink():
+            return canonical
+        candidates = []
+        for alias in USB_ALIASES.get(system, ()):
+            path = self.roms / alias
+            try:
+                info = path.lstat()
+                if stat.S_ISDIR(info.st_mode) and info.st_dev == self.roms.lstat().st_dev:
+                    candidates.append(path)
+            except OSError:
+                continue
+        return candidates[0] if len(candidates) == 1 else canonical
 
 
 def absolute_local(path):
