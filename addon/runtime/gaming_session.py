@@ -221,6 +221,20 @@ class Session:
             success = platform.property(UNIT, "Result") == "success"
             if self.client.call("release", reservation=reservation)["result"] != "RELEASED":
                 raise ProtocolError("Cloud aún conserva la reserva del juego")
+        except (ProtocolError, OSError, ValueError, subprocess.SubprocessError) as error:
+            # OFFERED cannot be cancelled. Preserve the journal for recovery
+            # after Kodi restoration unless Cloud confirms a terminal release.
+            print(f"EmuELEC: fallo durante ejecución Cloud: {error}", flush=True)
+            stop_game(platform)
+            status = self.client.call("status", reservation=reservation)
+            if status["result"] == "RUNNING":
+                if self.client.call("release", reservation=reservation)["result"] == "RELEASED":
+                    clear(self.journal, reservation)
+                    return False
+            elif status["result"] == "RELEASED":
+                clear(self.journal, reservation)
+                return False
+            raise
         finally:
             stop_game(platform)
         clear(self.journal, reservation)
