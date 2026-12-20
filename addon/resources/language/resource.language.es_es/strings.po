@@ -145,3 +145,39 @@ msgstr "Cloud no respondió a tiempo ({0})."
 msgctxt "#31038"
 msgid "Cloud is completing an operation that cannot be interrupted ({0})."
 msgstr "Cloud está terminando una operación que no debe interrumpirse ({0})."
+
+msgctxt "#31039"
+msgid "Configurar scraper (solo MASTER)"
+msgstr "Configurar scraper (solo MASTER)"
+
+msgctxt "#31040"
+msgid "Scraping reservado al MASTER identificado por Cloud."
+msgstr "Scraping reservado al MASTER identificado por Cloud."
+
+msgctxt "#31041"
+msgid "Introduce las credenciales de desarrollador y usuario de ScreenScraper. Se guardarán únicamente en el dispositivo."
+msgstr "Introduce las credenciales de desarrollador y usuario de ScreenScraper. Se guardarán únicamente en el dispositivo."
+
+msgctxt "#31042"
+msgid "Identificador de desarrollador"
+msgstr "Identificador de desarrollador"
+
+msgctxt "#31043"
+msgid "Contraseña de desarrollador"
+msgstr "Contraseña de desarrollador"
+
+msgctxt "#31044"
+msgid "Usuario ScreenScraper"
+msgstr "Usuario ScreenScraper"
+
+msgctxt "#31045"
+msgid "Contraseña ScreenScraper"
+msgstr "Contraseña ScreenScraper"
+
+msgctxt "#31046"
+msgid "No se pudieron guardar las credenciales."
+msgstr "No se pudieron guardar las credenciales."
+
+msgctxt "#31047"
+msgid "Credenciales guardadas. Acceso API aún no verificado."
+msgstr "Credenciales guardadas. Acceso API aún no verificado."

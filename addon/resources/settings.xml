@@ -2,5 +2,6 @@
 <settings>
   <category label="31003">
     <setting id="r13_usb_rom_root" label="31006" type="text" default="roms" />
+    <setting id="configure_scraper" label="31039" type="action" action="RunScript(script.emuelec.masqelec,configure-scraper)" option="close" />
   </category>
 </settings>

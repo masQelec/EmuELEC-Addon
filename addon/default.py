@@ -2,6 +2,8 @@
 
 import base64
 import json
+import os
+import stat
 from pathlib import Path
 import re
 import subprocess
@@ -161,6 +163,10 @@ def main():
     if not interpreter.is_file():
         dialog.ok("EmuELEC", text(31016))
         return
+    if sys.argv[1:] == ["configure-scraper"]:
+        sys.path.insert(0, str(root / "runtime"))
+        configure_scraper(dialog, text)
+        return
     handle = None
     if sys.argv[0].startswith(f"plugin://{addon.getAddonInfo('id')}/"):
         request = parse_qs(sys.argv[2].lstrip("?"))
@@ -183,6 +189,53 @@ def main():
             loading.close()
     if result:
         dialog.ok("EmuELEC", text(result) if isinstance(result, int) else result)
+
+
+def configure_scraper(dialog, text):
+    from gaming_v1 import master_authorized
+    from scraper_service import CONFIG, provider_config
+    cloud = Path("/storage/.kodi/addons/service.cloud.masqelec")
+    if not master_authorized(cloud):
+        dialog.ok("EmuELEC", text(31040))
+        return
+    if not dialog.yesno("ScreenScraper", text(31041)):
+        return
+    values = {}
+    for key, label in (("devid", 31042), ("devpassword", 31043),
+                       ("ssid", 31044), ("sspassword", 31045)):
+        value = dialog.input(text(label), type=xbmcgui.INPUT_ALPHANUM,
+                             option=xbmcgui.ALPHANUM_HIDE_INPUT)
+        if not value:
+            return
+        values[key] = value
+    try:
+        raw = json.dumps(values).encode("utf-8")
+        provider_config(raw)
+        if not master_authorized(cloud):
+            raise PermissionError("MASTER role unavailable")
+        CONFIG.parent.mkdir(mode=0o700, exist_ok=True)
+        info = CONFIG.parent.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077):
+            raise PermissionError("Unsafe credential directory")
+        with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            try:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+                os.replace(temporary, CONFIG)
+            finally:
+                temporary.unlink(missing_ok=True)
+        fd = os.open(CONFIG.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        dialog.ok("EmuELEC", text(31046))
+        return
+    dialog.ok("EmuELEC", text(31047))
 
 
 def prepare(root, interpreter, addon, loading):
