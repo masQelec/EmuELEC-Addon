@@ -7,3 +7,5 @@ Remaining release blockers: upstream source and historical main/GuiMenu/core obj
 Do not deploy this checkpoint as a finished release. No regression execution or physical evidence yet. Existing recovery journal and game keys are unchanged. Reuse of historical non-scraper objects still requires provenance verification.
 
 Cloud custom collections now share native session projection with USB, but persist separately in private data/collections/cloud.json. Missing catalog members are retained. USB persistence contract unchanged. Cloud favorites and play history remain pending; no regression tests executed.
+
+Private Cloud metadata overlay persists native ES favorite, playcount, gametime and lastplayed edits by stable token, separate from signed editorial data. It retains absent games. Actual ES counter updates and clean exit behavior require physical validation; no claim of independent runtime tracking or crash recovery.

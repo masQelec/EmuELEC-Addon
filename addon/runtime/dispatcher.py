@@ -416,6 +416,8 @@ def projection(entries, run_dir, home):
     # Production systems are exclusively the admitted USB and Cloud projection.
     # Preserve native user configuration on disk, but never execute its commands.
     systems = XML.Element("systemList")
+    from cloud_personal import load, FIELDS
+    personal = load(home)
     grouped = {}
     for entry in entries:
         grouped.setdefault(entry.system, []).append(entry)
@@ -431,14 +433,18 @@ def projection(entries, run_dir, home):
             XML.SubElement(game, "path").text = "./" + marker
             title = entry.title + " (USB de solo lectura, sin guardado)" if entry.readonly else entry.title
             XML.SubElement(game, "name").text = title
-            for name, value in entry.metadata:
+            metadata = dict(entry.metadata)
+            if entry.source == "cloud":
+                metadata = {k: v for k, v in metadata.items() if k not in FIELDS}
+                metadata.update(personal.get(key_for(entry), {}))
+            for name, value in metadata.items():
                 if name == "scrap":
                     XML.SubElement(game, "scrap", name="ScreenScraper", date=value)
                 else:
                     XML.SubElement(game, name).text = value
         gamelist = XML.tostring(games, encoding="utf-8")
         durable_replace(section / "gamelist.xml", gamelist)
-        if any(entry.source.startswith("usb-") and not entry.readonly
+        if any(entry.source == "cloud" or (entry.source.startswith("usb-") and not entry.readonly)
                for entry in grouped[system]):
             durable_replace(run_dir / ("catalog-baseline-" + system + ".xml"), gamelist)
         item = XML.SubElement(systems, "system")
@@ -515,6 +521,8 @@ def main():
         if admitted == "USB":
             from usb_collections import native_directory, persist
             from usb_gamelist import reconcile
+            from cloud_personal import persist as persist_cloud
+            persist_cloud(home, entries, run_dir, key_for)
             if any(not source.readonly for source in available):
                 reconcile(entries, available, run_dir, usb_credential, key_for)
             persist(entries, available, run_dir, native_directory(home), usb_credential, key_for, home=home)
