@@ -186,3 +186,27 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
   ni se programa por temporizador hasta verificar la cancelación segura
   ante un lanzamiento y acreditar derechos del proveedor. No hay
   publicación ni nuevos servicios residentes.
+
+### C13 · simplificación definitiva (scraping manual)
+
+- Decisión del mantenedor: el MASTER realiza el scraping manual desde
+  EmulationStation cuando incorpora juegos o quiere corregir sus datos.
+  Cloud detecta altas, bajas y cambios de inventario y distribuye el catálogo
+  autenticado; no ejecuta scraping. CLIENT conserva su biblioteca USB offline.
+- Se retiran la cola de Ajustes, el trabajador editorial por pasos, sus
+  reintentos, el selector paralelo de candidatos y el parser duplicado.
+  No se borran datos de usuario ni se modifica Gaming v1/mixed.
+- Se conserva el scraper nativo con su transporte Unix restringido y el
+  exportador C13 v2. El transporte retira únicamente un marcador y su ACK
+  terminal verificado antes de publicar otro lote de la misma biblioteca;
+  un ACK huérfano bloquea para reconciliación, sin sobrescribirlo.
+- Contrato Cloud fijado a 200f6e20e5c886f09b0eb926d2fcad81bd28aca6.
+  La nueva decisión sustituye la cola y worker descritos en los hitos
+  anteriores. No se toca la activación del catálogo ni la ejecución remota.
+- 15 pruebas dirigidas PASS y compilación sintáctica Python PASS.
+  No hay nuevos binarios, ZIP, despliegue o intervención física.
+- Pendiente: enlazar el scraper nativo para entradas GamingCloud del MASTER,
+  guardar edición manual privada y conectar su cierre al exportador
+  incremental C13 v2. El scraping nativo actualmente cubre USB escribible;
+  no afirmar que el flujo editorial Cloud gráfico funciona hasta validarlo.
+  No redistribuir contenido de proveedor sin acreditar derechos.

@@ -212,12 +212,18 @@ def publish(inbox, batch, media):
     raw, descriptors = validate_batch(batch)
     check_media(descriptors, media)
     sha = hashlib.sha256(raw).hexdigest()
-    pending = marker(inbox / "ready-v2.json")
+    ready = inbox / "ready-v2.json"
+    receipt = inbox / "ack-v2.json"
+    pending = marker(ready)
     if pending is not None:
         previous = existing_generation(inbox, pending)
         if pending == sha:
             return sha  # idempotent retry: unchanged marker and no provider repeat
-        validate_ack(read_file(inbox / "ack-v2.json"), pending, previous)
+        validate_ack(read_file(receipt), pending, previous)
+        if previous["library"] != batch["library"]:
+            raise ValueError("C13 ACK belongs to a different library")
+    elif os.path.lexists(receipt):
+        raise ValueError("Orphan C13 ACK requires reconciliation")
     generations = inbox / "generations"
     safe_dir(generations, inbox, create=True)
     target = generations / sha
@@ -236,12 +242,23 @@ def publish(inbox, batch, media):
             # The producer lock serializes writers; never overwrite a generation.
             stage.rename(target)
             fsync_directory(generations)
-    atomic_write(inbox / "ready-v2.json", canonical({"schema": 2, "sha256": sha}))
+    if pending is not None:
+        # Only retire our exact acknowledged delivery. Keep its immutable generation.
+        # Drop ready first: a crash can leave an orphan ACK, never a new ready
+        # paired with an old ACK. An orphan is blocked for operator reconciliation.
+        if marker(ready) != pending:
+            raise ValueError("C13 marker changed before retirement")
+        validate_ack(read_file(receipt), pending, previous)
+        ready.unlink()
+        fsync_directory(inbox)
+        receipt.unlink()
+        fsync_directory(inbox)
+    atomic_write(ready, canonical({"schema": 2, "sha256": sha}))
     return sha
 
 
 def export_authorized(batch, media, *, rights_confirmed=False):
-    """Privileged entrypoint for an authorized editorial worker, not a provider."""
+    """Privileged entrypoint for an authorized manual editorial export, not a provider."""
     from gaming_v1 import installed_command
     from cloud_navigation import Navigation
     from profile_storage import CONTROL, control_lock, idle

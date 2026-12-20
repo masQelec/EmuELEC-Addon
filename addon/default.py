@@ -171,59 +171,6 @@ def main():
             return
         configure_scraper(dialog, text)
         return
-    if sys.argv[1:] == ["refresh-editorial-queue"]:
-        sys.path.insert(0, str(root / "runtime"))
-        if not (root / "runtime/editorial_queue.py").is_file():
-            dialog.ok("EmuELEC", text(31048))
-            return
-        try:
-            from editorial_queue import refresh_master
-            counts = refresh_master()
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-            dialog.ok("EmuELEC", text(31048))
-            return
-        dialog.ok("EmuELEC", text(31049).format(**counts))
-        return
-    if sys.argv[1:] == ["run-editorial-step"]:
-        sys.path.insert(0, str(root / "runtime"))
-        if not (root / "runtime/editorial_worker.py").is_file():
-            dialog.ok("EmuELEC", text(31048))
-            return
-        try:
-            from editorial_worker import run_master
-            result = run_master(root)
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-            dialog.ok("EmuELEC", text(31048))
-            return
-        if result["status"] == "EMPTY":
-            dialog.ok("EmuELEC", text(31051))
-        else:
-            dialog.ok("EmuELEC", text(31052).format(result["title"], result["status"],
-                      "\n".join(result["candidates"])))
-        return
-    if sys.argv[1:] == ["review-editorial-results"]:
-        sys.path.insert(0, str(root / "runtime"))
-        if not (root / "runtime/editorial_worker.py").is_file():
-            dialog.ok("EmuELEC", text(31048))
-            return
-        try:
-            from editorial_worker import master_review
-            rows = master_review()
-            if not rows:
-                dialog.ok("EmuELEC", text(31054))
-                return
-            choice = dialog.select(text(31055), [row["title"] for row in rows])
-            if choice < 0:
-                return
-            row = rows[choice]
-            index = dialog.select(row["title"], row["candidates"])
-            if index < 0:
-                return
-            selected = master_review((row["game"], row["revision"], index))
-            dialog.ok("EmuELEC", text(31056).format(selected))
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-            dialog.ok("EmuELEC", text(31048))
-        return
     handle = None
     if sys.argv[0].startswith(f"plugin://{addon.getAddonInfo('id')}/"):
         request = parse_qs(sys.argv[2].lstrip("?"))

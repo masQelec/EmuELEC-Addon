@@ -73,3 +73,14 @@ como módulos separados del productor antiguo. El marcador es ready-v2.json,
 la revisión opaca consta de 64 hex, y el ACK incluye resultado por juego.
 La capability es obligatoria. No hay un worker automático operativo todavía
 ni autorización para redistribuir ScreenScraper.
+
+## Decisión definitiva: scraping manual (20-12-2026)
+
+La sección de planificación de trabajos anterior queda sustituida: no habrá
+cola editorial, reintentos ni búsquedas automáticas de proveedor. El operador
+usa el scraper nativo de EmulationStation en MASTER. Cloud automatiza solo
+inventario, validación, firma, publicación y activación del catálogo.
+El transporte C13 v2 permanece; la edición manual de entradas GamingCloud
+y el enlace al exportador siguen pendientes. No se redistribuirán resultados
+de ScreenScraper sin derechos acreditados. Contrato operativo:
+[200f6e20](https://github.com/masQelec/service.cloud.masqelec/blob/200f6e20e5c886f09b0eb926d2fcad81bd28aca6/service.cloud.masqelec/docs/gaming-mixed/C13_INCREMENTAL.md).
