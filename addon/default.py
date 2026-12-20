@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.parse import parse_qs
 
@@ -93,7 +94,8 @@ def start(root, interpreter, preferences, text, gate, loading):
         command = [str(interpreter), "-B", str(root / "runtime/supervisor.py"),
                    "launch", "--authorize-device", "--gaming-source", "USB",
                    "--launch-ui", gate.identity, "--source-preferences", payload.decode("ascii")]
-        with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+        with tempfile.TemporaryFile() as diagnostic, subprocess.Popen(
+                command, stdout=diagnostic, stderr=diagnostic) as process:
             monitor = xbmc.Monitor()
             start_time = time.monotonic()
             previous = ""
@@ -122,6 +124,11 @@ def start(root, interpreter, preferences, text, gate, loading):
                 if phase == "RECOVERY_SETUP_FAILED":
                     return 31034
                 if phase == "FAILED" or process.poll() not in (None, 0):
+                    # Launch errors before the supervisor unit exists are otherwise lost.
+                    diagnostic.seek(0, 2)
+                    diagnostic.seek(max(0, diagnostic.tell() - 4096))
+                    message = diagnostic.read().decode("utf-8", errors="replace")
+                    xbmc.log("EmuELEC: inicio fallido: " + message, xbmc.LOGERROR)
                     return 31013
                 elapsed = time.monotonic() - start_time
                 if elapsed > 90 and not loading.committed:

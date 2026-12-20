@@ -87,13 +87,15 @@ class Journal:
 
 
 class Supervisor:
-    def __init__(self, journal, platform, *, gaming=None, source="LOCAL", gate=None, mixed=None):
+    def __init__(self, journal, platform, *, gaming=None, source="LOCAL", gate=None, mixed=None, navigation=None):
         self.journal = journal
         self.platform = platform
         self.gaming = gaming
         self.source = source
         self.gate = gate
         self.mixed = mixed
+        self.navigation = navigation
+        self.navigation_view = None
 
     def media_gate(self):
         if self.gate is not None:
@@ -121,7 +123,7 @@ class Supervisor:
                     mixed = candidate
             except (OSError, ValueError, ProtocolError):
                 print("EmuELEC: capability gaming-mixed no disponible", flush=True)
-        if not has_usb and mixed is None:
+        if not has_usb and mixed is None and self.navigation_view is None:
             self.gate.publish("EMPTY_USB")
             raise LaunchCancelled("No se encontraron juegos USB")
         self.journal.write("CLOUD_PREPARE", cloud_session=client.session, cloud_source=source,
@@ -144,8 +146,8 @@ class Supervisor:
             from r24.session import Session
 
             try:
-                self.platform.mixed_session = Session(mixed, mixed.open(), self.journal)
-            except ProtocolError:
+                self.platform.mixed_session = Session(mixed, mixed.open(), self.journal, navigation=self.navigation_view)
+            except (ProtocolError, OSError, ValueError, subprocess.SubprocessError):
                 print("EmuELEC: vista GamingCloud no disponible para esta sesión", flush=True)
         self.platform.check_pvr()
         if self.platform.kodi_invocation() != before:
@@ -207,6 +209,12 @@ class Supervisor:
                 has_usb = True
                 if self.gate is not None:
                     has_usb = self.platform.prepare_usb_library(self.gate)
+                    if self.navigation is not None:
+                        try:
+                            self.navigation_view = self.navigation()
+                            self.platform.navigation_view = self.navigation_view
+                        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError):
+                            print("EmuELEC: vista de navegación Cloud no disponible", flush=True)
                     if self.gaming is not None:
                         self.gate.publish("CLOUD_PREPARE")
                 self.admit(has_usb=has_usb)
@@ -230,6 +238,7 @@ class Supervisor:
             except Exception as error:
                 failed = True
                 self.journal.write("FAILED", error=str(error))
+                print(f"EmuELEC: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
                 if self.gate is not None:
                     self.gate.publish("FAILED")
             return self.restore(failed, defer_release=defer_release)
@@ -304,6 +313,7 @@ class Systemd:
         self.pilot_bind = None
         self.usb_service = contextlib.ExitStack()
         self.mixed_session = None
+        self.navigation_view = None
         self.pvr_pids = {}
         self.admitted_source = None
         self.diagnostic = diagnostic
@@ -638,8 +648,9 @@ class Systemd:
             credentials["mixed-socket"] = self.usb_service.enter_context(self.mixed_session.socket())
         try:
             with contextlib.ExitStack() as temporary:
-                if self.mixed_session is not None:
-                    catalog = self.usb_service.enter_context(self.mixed_session.projection())
+                provider = self.mixed_session if self.mixed_session is not None else self.navigation_view
+                if provider is not None:
+                    catalog = self.usb_service.enter_context(provider.projection())
                     file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
                     file.write(catalog + "\n")
                     file.flush()
@@ -902,6 +913,7 @@ def main():
         return 0
     gaming = None
     mixed = None
+    navigation = None
     gaming_options = ()
     if args.gaming_cloud_addon:
         from r13.gaming_v1 import Gaming, installed_command
@@ -914,6 +926,11 @@ def main():
             from r24.session import connection
 
             mixed = lambda boot, session: connection(args.gaming_cloud_addon, boot, session)
+        if (gate is not None and (root / "runtime/r24/navigation.py").is_file()
+                and (args.gaming_cloud_addon / "lib/gaming_navigation.py").is_file()):
+            from r24.navigation import Navigation
+
+            navigation = lambda: Navigation.open(args.gaming_cloud_addon)
         gaming_options = ("--gaming-cloud-addon", str(args.gaming_cloud_addon), "--gaming-source", args.gaming_source)
     elif args.diagnostic:
         gaming_options = ("--diagnostic",)
@@ -949,7 +966,7 @@ def main():
                        interactive=gate is not None, offline_usb=args.offline_usb)
     platform.source_preferences = preferences
     journal = Journal(JOURNAL_PATH, LOCK_PATH)
-    supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source, gate=gate, mixed=mixed)
+    supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source, gate=gate, mixed=mixed, navigation=navigation)
     if args.action == "run":
         group = f"/system.slice/{SUPERVISOR}"
         in_supervisor = any(line.rsplit(":", 1)[-1] == group

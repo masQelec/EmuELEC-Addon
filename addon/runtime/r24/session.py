@@ -9,6 +9,7 @@ import secrets
 import socket
 import stat
 import struct
+import subprocess
 import tempfile
 import time
 from threading import Event, Thread
@@ -67,19 +68,28 @@ def clear(journal, reservation):
 
 
 class Session:
-    def __init__(self, client, pinned, journal):
+    def __init__(self, client, pinned, journal, *, navigation=None):
         self.client = client
         self.pinned = pinned
         self.journal = journal
+        self.navigation = navigation
         self.tokens = {token_for(pinned.library, system, game): (system, game)
                        for system, games in frontend_view(pinned)["systems"].items()
                        for game, row in games.items()
                        if system == "gba" and row["strategy"] == "LOCAL_PREPARATION"}
+        if navigation is not None:
+            self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
+                           for game, row in navigation.games.items()
+                           if row["platform"] == "gba" and row["format"] == "gba"}
         self.secret = secrets.token_hex(32)
         self.listener = None
 
     @contextlib.contextmanager
     def projection(self):
+        if self.navigation is not None:
+            with self.navigation.projection(can_resolve=True) as catalog:
+                yield catalog
+            return
         with tempfile.TemporaryDirectory(prefix="masqelec-cloud-view-", dir="/run") as temporary:
             directory = Path(temporary)
             directory.chmod(0o755)
@@ -141,8 +151,12 @@ class Session:
         if system != "gba":
             return False
         try:
+            if self.navigation is not None:
+                game = self.navigation.resolve(self.client, self.pinned, system, game)
+                if game is None:
+                    return False
             selection = self.pinned.selection(system, game, self.client.clock())
-        except ProtocolError:
+        except (ProtocolError, OSError, ValueError, subprocess.SubprocessError):
             return False
         reservation = selection["reservation"]
         self.journal.write("RUNNING", mixed_reservation=reservation)

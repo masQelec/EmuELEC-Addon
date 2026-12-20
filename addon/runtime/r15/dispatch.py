@@ -423,14 +423,14 @@ def main():
         if CREDS.is_file():
             usb_credential = read_profile(CREDS, CREDS.parent)
         available = usb_capabilities(available, usb_credential)
-    if admitted == "USB" and settings.get("common_layout") and not available and action == "preflight":
-        raise ValueError("No matching admitted USB library")
     mixed = None
     if admitted == "USB" and (root / "runtime/r24/catalog.py").is_file():
         from r24.catalog import load_view
 
         mixed = load_view()
     entries = catalog_entries(available, settings, c13_view=mixed)
+    if admitted == "USB" and not entries and action == "preflight":
+        raise ValueError("No matching admitted library")
     engine_plan = json.loads((root / "r15-engines.json").read_bytes())
     if (root / "platform.txt").read_text().strip() != engine_plan["platform"]:
         raise ValueError("Engine registry differs from the runtime platform")

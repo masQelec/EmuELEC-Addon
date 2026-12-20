@@ -1,8 +1,13 @@
+# Changelog
+
+## 1.0.4 · Desarrollo
+
+- Consume el inventario Cloud gaming-navigation/1 (2.3.38), separado de la reserva C12. Conserva el flujo USB y registra errores de arranque.
+
 ## 1.0.3 · Desarrollo
 
 - Distingue la protección RO del frontend de la capacidad real de persistencia USB autorizada por el supervisor.
 
-# Changelog
 ## 1.0.2 · Desarrollo
 
 - Sincroniza el registro de motores con los perfiles canónicos al empaquetar, preservando la verificación del runtime fijado. Conserva la prueba alsathread.
