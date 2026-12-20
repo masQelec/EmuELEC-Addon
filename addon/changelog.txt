@@ -1,3 +1,7 @@
+## 1.0.3 · Desarrollo
+
+- Distingue la protección RO del frontend de la capacidad real de persistencia USB autorizada por el supervisor.
+
 # Changelog
 ## 1.0.2 · Desarrollo
 

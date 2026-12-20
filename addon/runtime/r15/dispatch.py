@@ -1,4 +1,5 @@
 """Resolve an opaque ES selection within the existing R09 handoff."""
+from dataclasses import replace
 import hashlib
 import json
 import os
@@ -110,6 +111,16 @@ def consume_marker(path):
     if not TOKEN.fullmatch(token) or raw != (token + "\n").encode():
         raise ValueError("Malformed R09 launch request")
     return token
+
+
+def usb_capabilities(available, credential):
+    """Use the supervisor's admitted write capability, not sandbox mount flags."""
+    writable = credential.get("writable", {}) if credential else {}
+    if not isinstance(writable, dict):
+        raise ValueError("Invalid USB persistence capabilities")
+    return tuple(replace(source, readonly=not (
+        source.volume is not None and writable.get(source.identity) == str(source.volume)))
+        if source.identity.startswith("usb-") else source for source in available)
 
 
 def local_game(entry, source, home, root, engine_plan, profile, *, run=subprocess.run, native=None,
@@ -405,6 +416,13 @@ def main():
     if admitted == "USB":
         protection = read_profile(USB_PROTECTION, USB_PROTECTION.parent)
     available = sources(settings, admitted, protection=protection)
+    usb_credential = None
+    if admitted == "USB":
+        from r15.usb_persistence import CREDS
+
+        if CREDS.is_file():
+            usb_credential = read_profile(CREDS, CREDS.parent)
+        available = usb_capabilities(available, usb_credential)
     if admitted == "USB" and settings.get("common_layout") and not available and action == "preflight":
         raise ValueError("No matching admitted USB library")
     mixed = None
@@ -442,11 +460,8 @@ def main():
         if admitted == "USB" and any(not source.readonly for source in available):
             from r15.usb_collections import native_directory, persist
             from r15.usb_gamelist import reconcile
-            from r15.usb_persistence import CREDS
-
-            credential = read_profile(CREDS, CREDS.parent)
-            reconcile(entries, available, run_dir, credential, key_for)
-            persist(entries, available, run_dir, native_directory(home), credential, key_for)
+            reconcile(entries, available, run_dir, usb_credential, key_for)
+            persist(entries, available, run_dir, native_directory(home), usb_credential, key_for)
         return 0
     if action != "run" or len(options) != 1:
         raise ValueError("Unknown R09 dispatch action")
@@ -461,12 +476,6 @@ def main():
 
         return launch_selection(token)
     source, = (item for item in available if item.identity == entry.source)
-    usb_credential = None
-    if admitted == "USB":
-        from r15.usb_persistence import CREDS
-
-        if CREDS.is_file() or not source.readonly:
-            usb_credential = read_profile(CREDS, CREDS.parent)
     game_profile = {} if admitted == "USB" else settings.get("games", {}).get(token, {})
     return local_game(entry, source, home, root, engine_plan, game_profile,
                       native=native_launcher(root, home, source, engine_plan), runtime_dir=run_dir,

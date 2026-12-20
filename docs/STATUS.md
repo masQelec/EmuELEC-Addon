@@ -34,3 +34,7 @@ Los procedimientos R09–R24 describen sus snapshots originales. La referencia `
 ## 2026-12-20 — 1.0.2 NG, prueba física USB GBA
 
 Operador Carlos: PASS 7/7 (instalación, EmulationStation, mismo GBA USB, audio audible sin cortes durante 60 segundos, velocidad correcta, regreso a ES y Kodi). Empaquetado: ZIP verificado y 32/32 entradas del registro R15 coincidentes. Candidato de código `07dae027a8e85e8c2a215e1a9f4b075730d2854a`. Se conserva alsathread sin cambios HDMI. Pendiente de captura PCM y confirmación del driver efectivo, recuperación técnica de Cloud/servicios, otros núcleos y NE. No implica homologación general ni ausencia demostrada de XRUN.
+
+## 1.0.3 — persistencia USB
+
+En 1.0.2 Carlos confirmó pérdida de SRAM y savestate. MASTER: ext4 /dev/sda1 (8:1) RW en PID 1 y RO en el frontend con ProtectSystem=strict; superblock RW en ambos. El broker publica las identidades y rutas admitidas para escritura en la credencial de sesión; el dispatcher aplica esa capacidad antes de construir el catálogo y ejecutar/guardar. Sin autorización permanece RO. El broker mantiene sus comprobaciones de montaje y escritura. Regresiones añadidas, ejecución y prueba física pendientes. Audio sin cambios. No reorganizar módulos históricos hasta estabilizar funcionalidades.

@@ -181,7 +181,8 @@ class Broker:
         except BaseException:
             self.listener.close()
             raise
-        return {"socket": str(self.path), "secret": self.secret}
+        return {"socket": str(self.path), "secret": self.secret,
+                "writable": {identity: str(source.volume) for identity, (source, _) in self.volumes.items()}}
 
     def __exit__(self, *exc):
         self.done.set()

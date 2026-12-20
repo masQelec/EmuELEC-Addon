@@ -1,5 +1,6 @@
 """Directed round trip over the existing dispatch path with synthetic USB data."""
 
+from dataclasses import replace
 import hashlib
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree as XML
 
 from r13.storage import Source
-from r15.dispatch import catalog_entries, key_for, local_game, projection
+from r15.dispatch import catalog_entries, key_for, local_game, projection, usb_capabilities
 from r15.usb_gamelist import reconcile
 from r15.usb_persistence import Broker, Personal
 
@@ -20,6 +21,17 @@ class USBPersistence(unittest.TestCase):
         area = TemporaryDirectory()
         self.addCleanup(area.cleanup)
         self.root = Path(area.name)
+
+    def test_sandbox_readonly_uses_only_admitted_write_capability(self):
+        volume = self.root / "usb"
+        volume.mkdir()
+        source = Source("usb-FIXTURE", volume, True, volume, volume)
+        credential = {"writable": {source.identity: str(volume)}}
+        self.assertFalse(usb_capabilities((source,), credential)[0].readonly)
+        self.assertTrue(usb_capabilities((source,), None)[0].readonly)
+        self.assertTrue(usb_capabilities((source,), {"writable": {}})[0].readonly)
+        self.assertTrue(usb_capabilities((source,), {"writable": {source.identity: "/other"}})[0].readonly)
+        self.assertTrue(usb_capabilities((replace(source, readonly=False),), None)[0].readonly)
 
     def test_write_reload_and_hardware_profile_stays_local(self):
         marker = b"portable fixture"
@@ -57,7 +69,9 @@ class USBPersistence(unittest.TestCase):
 
                 with Broker(self.root / "broker.sock", (source,)) as credential, patch(
                         "r15.dispatch.artifacts", side_effect=lambda root, records, name, abi=None: root / name):
-                    self.assertEqual(local_game(entry, source, home, self.root, plan, {},
+                    sandbox, = usb_capabilities((replace(source, readonly=True),), credential)
+                    self.assertFalse(sandbox.readonly)
+                    self.assertEqual(local_game(entry, sandbox, home, self.root, plan, {},
                                                 run=engine, runtime_dir=runtime, usb_credential=credential), 0)
                 self.assertEqual(list(home.iterdir()), [home / "hardware.cfg"])
                 self.assertEqual(list(runtime.iterdir()), [])
