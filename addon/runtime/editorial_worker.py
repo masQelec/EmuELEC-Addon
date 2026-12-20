@@ -82,39 +82,86 @@ def prepare_selected(record, selection, view, *, rights_confirmed=False):
 
 
 def provider_process(root, job, credential):
-    """No provider network from Kodi/root; reuse isolated systemd transport."""
+    """Start under the session lock, then wait outside it.
+
+    A private output file avoids a pipe blocking systemd's start acknowledgement.
+    The fixed unit name is protected by a separate worker lock.
+    """
+    import fcntl
     from path_trust import TrustedTree
+    from supervisor import Systemd
     executable = root / "runtime/scraper_service.py"
     tree = TrustedTree(root, ("runtime/scraper_service.py",))
-    with tree.open() as (_, expected), tempfile.TemporaryDirectory(dir=CONTROL) as temporary:
-        files = []
-        for name, raw in (("catalog.json", canonical(job)), ("provider.json", credential)):
-            path = Path(temporary)/name
-            atomic_write(path,raw)
-            files.append(f"--property=LoadCredential={name}:{path}")
-        command = ["/usr/bin/systemd-run","--wait","--pipe","--quiet","--collect",f"--unit={UNIT}",
-                   "--property=Type=exec","--property=DynamicUser=yes","--property=RuntimeMaxSec=40s",
-                   "--property=TimeoutStopSec=3s","--property=ProtectSystem=strict","--property=ProtectHome=yes",
-                   "--property=PrivateTmp=yes","--property=PrivateDevices=yes","--property=NoNewPrivileges=yes",
-                   "--property=CapabilityBoundingSet=","--property=RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
-                   "--property=InaccessiblePaths=-/storage -/flash -/run/systemd/private -/run/dbus",
-                   f"--property=LoadCredential=scraper.py:{executable}", *files, "/usr/bin/python3","-IB",
-                   f"/run/credentials/{UNIT}/scraper.py","editorial-lookup"]
+    def call(*args, **kwargs):
+        return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, timeout=10, **kwargs)
+    with TrustedTree(CONTROL, ()).open() as (fd, _):
+        lock = os.open("editorial.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW |
+                       os.O_NONBLOCK, 0o600, dir_fd=fd)
         try:
-            result = subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=48,check=True)
-            tree.verify(expected)
-            if len(result.stdout)>RESULT_LIMIT:
-                raise ValueError("Oversized provider result")
-            return checked_result(decode(result.stdout))
+            info = os.fstat(lock)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_nlink != 1 or info.st_mode & 0o077):
+                raise PermissionError("Unsafe editorial lock")
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with tree.open() as (_, expected), tempfile.TemporaryDirectory(dir=CONTROL) as temporary:
+                files = []
+                for name, raw in (("catalog.json", canonical(job)), ("provider.json", credential)):
+                    path = Path(temporary) / name
+                    atomic_write(path, raw)
+                    files.append(f"--property=LoadCredential={name}:{path}")
+                output = Path(temporary) / "result.json"
+                atomic_write(output, b"")
+                command = ["/usr/bin/systemd-run", "--quiet", f"--unit={UNIT}",
+                           "--property=Type=exec", "--property=DynamicUser=yes",
+                           "--property=RuntimeMaxSec=40s", "--property=TimeoutStopSec=3s",
+                           "--property=RemainAfterExit=yes",
+                           "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
+                           "--property=PrivateTmp=yes", "--property=PrivateDevices=yes",
+                           "--property=NoNewPrivileges=yes", "--property=CapabilityBoundingSet=",
+                           "--property=RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+                           "--property=InaccessiblePaths=-/storage -/flash -/run/systemd/private -/run/dbus",
+                           "--property=LimitFSIZE=12582912",
+                           f"--property=StandardOutput=file:{output}", "--property=StandardError=null",
+                           f"--property=LoadCredential=scraper.py:{executable}", *files,
+                           "/usr/bin/python3", "-IB", f"/run/credentials/{UNIT}/scraper.py",
+                           "editorial-lookup"]
+                system = Systemd(root)
+                started = False
+                try:
+                    with control_lock(CONTROL):
+                        idle(call)
+                        from gaming_v1 import installed_command
+                        require_master(installed_command(CLOUD, navigation=True))
+                        if system.unit_status(UNIT)[0] not in ("inactive", "failed"):
+                            raise RuntimeError("Prior editorial job still active")
+                        system.verify_empty_cgroup("/system.slice/" + UNIT)
+                        started = True
+                        subprocess.run(command, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, timeout=10, check=True)
+                    deadline = time.monotonic() + 45
+                    while time.monotonic() < deadline:
+                        status = call("systemctl", "show", UNIT, "-p", "ActiveState",
+                                      "-p", "SubState", "-p", "Result", check=False)
+                        fields = dict(line.split("=", 1) for line in status.stdout.splitlines()
+                                      if "=" in line)
+                        if fields.get("ActiveState") == "active" and fields.get("SubState") == "exited":
+                            if fields.get("Result") != "success":
+                                raise RuntimeError("Editorial provider failed")
+                            tree.verify(expected)
+                            return checked_result(decode(read_file(output, RESULT_LIMIT)))
+                        if fields.get("ActiveState") not in ("active", "activating"):
+                            raise RuntimeError("Editorial provider cancelled or failed")
+                        time.sleep(0.25)
+                    raise TimeoutError("Editorial provider timeout")
+                finally:
+                    if started:
+                        call("systemctl", "stop", UNIT, check=False)
+                        if system.unit_status(UNIT)[0] not in ("inactive", "failed"):
+                            raise RuntimeError("Editorial unit did not stop")
+                        system.verify_empty_cgroup("/system.slice/" + UNIT)
         finally:
-            # On timeout, transport failure or normal completion, no provider
-            # process may survive the lock. The unit is exclusively ours.
-            subprocess.run(["systemctl","stop",UNIT],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                           timeout=10,check=False)
-            check = subprocess.run(["systemctl","show",UNIT,"-p","ActiveState","--value"],
-                                   stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5,text=True)
-            if check.stdout.strip() not in ("inactive","failed"):
-                raise RuntimeError("Editorial unit did not stop")
+            os.close(lock)
 
 
 def step(directory, view, lookup, now=None):
