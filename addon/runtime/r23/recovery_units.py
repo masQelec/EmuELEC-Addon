@@ -109,39 +109,53 @@ def add_missing(destination, content):
     return True
 
 
-def retire_failed_supervisor(call, *, verify_empty):
-    """Clear only an inactive, failed transient supervisor after recovery."""
-    unit = "masqelec-retro-supervisor.service"
+SESSION_UNITS = ("masqelec-retro-frontend.service", "masqelec-retro-supervisor.service")
 
-    def status():
+
+def retire_previous_session(call, *, verify_empty):
+    """Retire the failed frontend before its supervisor, never a live session."""
+
+    def status(unit):
         reply = call("systemctl", "show", unit, "-p", "LoadState", "-p", "ActiveState",
                      "-p", "MainPID", "-p", "ControlPID", "-p", "FragmentPath",
-                     "-p", "Transient", check=False)
+                     "-p", "Transient", "-p", "Job", check=False)
         fields = dict(line.split("=", 1) for line in reply.stdout.splitlines() if "=" in line)
         if fields.get("LoadState") != "not-found" and (reply.returncode or not fields.get("LoadState")):
-            raise RuntimeError("No se pudo consultar el supervisor anterior")
+            raise RuntimeError(f"No se pudo consultar {unit}")
         return fields
 
-    current = status()
-    if current.get("LoadState") == "not-found":
+    def loaded_units():
+        # Listing does not load the units again while systemd garbage-collects them.
+        result = call("systemctl", "list-units", "--all", "--full", "--plain",
+                      "--no-legend", "--no-pager", *SESSION_UNITS)
+        return {row.split()[0] for row in result.stdout.splitlines() if row.strip()} & set(SESSION_UNITS)
+
+    if not loaded_units():
         return
-    if current.get("ActiveState") != "failed":
-        return  # systemd-run still refuses to replace an existing active unit.
     with control_lock(CONTROL):
         idle(call, verify_empty)
-        current = status()
-        if current.get("LoadState") == "not-found":
-            return
-        if (current.get("ActiveState") != "failed" or current.get("Transient") != "yes"
-                or current.get("FragmentPath") != "/run/systemd/transient/" + unit
-                or current.get("MainPID") != "0" or current.get("ControlPID") != "0"):
-            raise RuntimeError("No se puede retirar el supervisor fallido con seguridad")
-        call("systemctl", "reset-failed", unit)
-        for _ in range(20):
-            if status().get("LoadState") == "not-found":
+        failed = []
+        # First validate the entire dependency pair; do not partially reset an unsafe session.
+        for unit in SESSION_UNITS:
+            current = status(unit)
+            if current.get("LoadState") == "not-found":
+                continue
+            if (current.get("ActiveState") not in {"inactive", "failed"}
+                    or current.get("Transient") != "yes"
+                    or current.get("FragmentPath") != "/run/systemd/transient/" + unit
+                    or current.get("MainPID") != "0" or current.get("ControlPID") != "0"
+                    or current.get("Job", "") not in {"", "0"}):
+                raise RuntimeError(f"No se puede retirar {unit} con seguridad")
+            if current["ActiveState"] == "failed":
+                failed.append(unit)
+        for unit in failed:
+            call("systemctl", "reset-failed", unit)
+        for _ in range(50):
+            remaining = loaded_units()
+            if not remaining:
                 return
             time.sleep(0.1)
-        raise RuntimeError("systemd todavía conserva el supervisor anterior")
+        raise RuntimeError("systemd todavía conserva: " + ", ".join(sorted(remaining)))
 
 
 def provision(package, call, *, verify_empty):

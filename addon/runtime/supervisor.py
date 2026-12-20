@@ -950,7 +950,7 @@ def main():
         gaming_options = ("--offline-usb", "--gaming-source", "USB")
     if args.action == "launch":
         if gate is not None:
-            from r23.recovery_units import provision, restore_launch_modes, retire_failed_supervisor
+            from r23.recovery_units import provision, restore_launch_modes, retire_previous_session
 
             if root != Path("/storage/.kodi/addons/script.emuelec.masqelec"):
                 parser.error("El inicio desde Kodi requiere el addon instalado")
@@ -958,7 +958,7 @@ def main():
                 gate.check_cancelled()
                 restore_launch_modes(root)
                 verify_empty = Systemd(root).verify_empty_cgroup
-                retire_failed_supervisor(Systemd.call, verify_empty=verify_empty)
+                retire_previous_session(Systemd.call, verify_empty=verify_empty)
                 provision(root, Systemd.call, verify_empty=verify_empty)
             except LaunchCancelled:
                 gate.publish("CANCELLED")
