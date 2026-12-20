@@ -7,7 +7,7 @@ from pathlib import Path
 from xml.etree import ElementTree as XML
 
 from library import (ART_FIELDS, ART_FORMATS, COUNT_FIELDS, FLAG_FIELDS, GAMELIST_LIMIT,
-                         TEXT_FIELDS, file_under, gamelist_path, scrape_date)
+                         TEXT_FIELDS, art_path, file_under, gamelist_path, scrape_date)
 from usb_persistence import Personal
 
 FIELDS = ("name", *TEXT_FIELDS, *FLAG_FIELDS, *COUNT_FIELDS, "lastplayed", *ART_FIELDS)
@@ -37,18 +37,19 @@ def read_gamelist(path):
     return root, hashlib.sha256(raw).hexdigest()
 
 
-def trusted_art(parent, value):
+def trusted_art(parent, value, boundary=None):
+    boundary = parent if boundary is None else boundary
     path = Path(value)
     try:
-        art = file_under(parent, path) if path.is_absolute() else gamelist_path(parent, value)
+        art = file_under(boundary, path) if path.is_absolute() else art_path(parent, value, boundary)
     except (ValueError, OSError):
         return None
     if art.suffix.lower() not in ART_FORMATS:
         return None
-    return "./" + art.relative_to(parent).as_posix()
+    return "./" + os.path.relpath(art, parent)
 
 
-def changes(row, before, entry, parent, section, personal):
+def changes(row, before, entry, parent, section, personal, boundary=None):
     current = {"name": entry.title, **dict(entry.metadata)}
     result = {}
     date, original_date = scrape_date(row), scrape_date(before)
@@ -65,7 +66,7 @@ def changes(row, before, entry, parent, section, personal):
         if current.get(field, "") != original:
             raise ValueError("Los metadatos USB cambiaron mientras EmulationStation estaba abierto")
         if field in ART_FIELDS and value:
-            existing = trusted_art(parent, value)
+            existing = trusted_art(parent, value, boundary)
             if existing is None:
                 staged = section / value
                 try:
@@ -135,7 +136,9 @@ def reconcile(entries, sources, runtime, credential, key_for):
                 continue
             directory = writable[entry.source].system_directory(system)
             personal = Personal(credential, entry.source, system, key_for(entry))
-            fields = changes(row, before, entry, directory, section, personal)
+            source = writable[entry.source]
+            fields = changes(row, before, entry, directory, section, personal,
+                             source.volume or source.library or source.roms)
             if fields:
                 per_source[entry.source].append((entry, fields))
         for identity, rows in per_source.items():

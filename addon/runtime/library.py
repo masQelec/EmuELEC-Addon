@@ -110,7 +110,31 @@ def gamelist_path(parent, value):
     return file_under(parent, parent / candidate)
 
 
-def usb_metadata(parent):
+def art_path(parent, value, boundary=None):
+    """Allow relative shared artwork only within the admitted USB tree."""
+    boundary = parent if boundary is None else boundary
+    candidate = Path(value)
+    if not value or candidate.is_absolute() or any(ord(c) < 32 or c in "\\:" for c in value):
+        raise ValueError("Invalid artwork path")
+    # Check each traversed component before accepting a parent step.
+    current = parent
+    device = boundary.lstat().st_dev
+    if not current.is_relative_to(boundary):
+        raise ValueError("Artwork base outside USB")
+    for part in candidate.parts:
+        if part == "..":
+            if current == boundary:
+                raise ValueError("Artwork escaped USB")
+            current = current.parent
+        else:
+            current = current / part
+            info = current.lstat()
+            if stat.S_ISLNK(info.st_mode) or info.st_dev != device:
+                raise ValueError("Artwork crossed USB boundary")
+    return file_under(boundary, current)
+
+
+def usb_metadata(parent, boundary=None):
     """Read portable ES metadata. The native gamelist remains on its USB."""
     try:
         path = file_under(parent, parent / "gamelist.xml")
@@ -144,7 +168,7 @@ def usb_metadata(parent):
                 fields[field] = value[:16384 if field == "desc" else 256]
         for field in ART_FIELDS:
             try:
-                art = gamelist_path(parent, row.findtext(field, "").strip())
+                art = art_path(parent, row.findtext(field, "").strip(), boundary)
             except (OSError, ValueError):
                 continue
             if art.suffix.lower() in ART_FORMATS:
@@ -203,7 +227,7 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
             except OSError:
                 continue
             usb = source.identity.startswith("usb-")
-            metadata = usb_metadata(parent) if usb else {}
+            metadata = usb_metadata(parent, source.volume or source.library or source.roms) if usb else {}
             entries, dependencies = [], set()
             for item in names:
                 if item.suffix.lower() not in formats or not visible_filename(item.stem):
