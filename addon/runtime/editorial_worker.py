@@ -167,36 +167,73 @@ def step(directory, view, lookup, now=None):
 
 
 def run_master(root):
+    """Snapshot under the session lock; perform network work outside it.
+
+    A second invocation cannot start a provider while its unit is active.
+    Commit only against the same inventory and exact pending job.
+    """
     from cloud_navigation import Navigation
     from gaming_v1 import installed_command
     from path_trust import TrustedTree
-    from scraper_credentials import load
+    from scraper_credentials import load, prepare_directory
     from editorial_queue import update_file
     from supervisor import Systemd
-    def call(*args,**kwargs):
-        return subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=10,**kwargs)
-    with control_lock(CONTROL):
+
+    def call(*args, **kwargs):
+        return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, timeout=10, **kwargs)
+
+    def snapshot():
         idle(call)
-        system=Systemd(root)
-        if system.unit_status(UNIT)[0] not in ("inactive","failed"):
-            raise RuntimeError("Prior editorial job still active")
-        system.verify_empty_cgroup("/system.slice/"+UNIT)
-        command=installed_command(CLOUD,navigation=True)
+        command = installed_command(CLOUD, navigation=True)
         require_master(command)
-        view=Navigation(command,decode(command("view")))
-        with TrustedTree(QUEUE,()).open():
-            receipt=None
+        return Navigation(command, decode(command("view")))
+
+    with control_lock(CONTROL):
+        view = snapshot()
+        system = Systemd(root)
+        if system.unit_status(UNIT)[0] not in ("inactive", "failed"):
+            return {"status": "BUSY"}
+        system.verify_empty_cgroup("/system.slice/" + UNIT)
+        credential = load()
+        prepare_directory()
+        QUEUE.mkdir(mode=0o700, exist_ok=True)
+        with TrustedTree(QUEUE, ()).open():
+            receipt = None
             if os.path.lexists(INBOX):
-                with TrustedTree(INBOX,()).open():
-                    receipt=current_ack(INBOX,view.library)
-            update_file(QUEUE,view,receipt)
-            credential=load()
-            require_master(command)
-            def lookup(job):
-                result=provider_process(root,job,credential)
-                require_master(command)
+                with TrustedTree(INBOX, ()).open():
+                    receipt = current_ack(INBOX, view.library)
+            update_file(QUEUE, view, receipt)
+            state = validate_state(decode(read_file(QUEUE / (view.library + ".json"), LIMIT)))
+            now = int(time.time())
+            pending = next(((key, job) for key, job in sorted(state["jobs"].items())
+                            if job["status"] == "PENDING" and job.get("retry_after", 0) <= now), None)
+            if pending is None:
+                return {"status": "EMPTY"}
+            key, job = pending
+            query = {"system": view.games[key]["platform"], "title": view.games[key]["title"]}
+    # The automatic scheduler must serialize invocations and the supervisor
+    # must cancel the provider before gaming. Until then this is not enabled.
+    try:
+        result = provider_process(root, query, credential)
+        failure = None
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        result, failure = None, error
+    with control_lock(CONTROL):
+        fresh = snapshot()
+        if (fresh.library, fresh.generation) != (view.library, view.generation):
+            return {"status": "STALE"}
+        with TrustedTree(QUEUE, ()).open():
+            current = validate_state(decode(read_file(QUEUE / (view.library + ".json"), LIMIT)))
+            if current != state:
+                return {"status": "STALE"}
+            def lookup(request):
+                if request != query:
+                    raise RuntimeError("Editorial job changed")
+                if failure is not None:
+                    raise failure
                 return result
-            return step(QUEUE,view,lookup)
+            return step(QUEUE, fresh, lookup, now=now)
 
 
 def review_rows(directory, view):
