@@ -534,6 +534,14 @@ class Systemd:
             raise RuntimeError("Kodi debe estar activo y verificable al solicitar el ciclo completo")
         if self.unit_status(FRONTEND)[0] not in {"inactive", "failed"}:
             raise RuntimeError("El frontend ya está activo")
+        # The supervisor already holds the session lock. Stop only our
+        # editorial transport before any Kodi handoff.
+        editorial_unit = "masqelec-retro-editorial-lookup.service"
+        if self.unit_status(editorial_unit)[0] not in {"inactive", "failed"}:
+            self.call("systemctl", "stop", editorial_unit)
+        if self.unit_status(editorial_unit)[0] not in {"inactive", "failed"}:
+            raise RuntimeError("Editorial transport did not stop")
+        self.verify_empty_cgroup("/system.slice/" + editorial_unit)
         self.check_isolation()
         dependencies = set()
         for key in ("RequiredBy", "BoundBy", "ConsistsOf", "PropagatesStopTo"):

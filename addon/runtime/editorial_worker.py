@@ -189,6 +189,7 @@ def run_master(root):
         require_master(command)
         return Navigation(command, decode(command("view")))
 
+    CONTROL.mkdir(mode=0o700, exist_ok=True)
     with control_lock(CONTROL):
         view = snapshot()
         system = Systemd(root)
@@ -198,7 +199,9 @@ def run_master(root):
         credential = load()
         prepare_directory()
         QUEUE.mkdir(mode=0o700, exist_ok=True)
-        with TrustedTree(QUEUE, ()).open():
+        with TrustedTree(QUEUE, ()).open() as (fd, _):
+            if stat.S_IMODE(os.fstat(fd).st_mode) != 0o700:
+                raise PermissionError("Editorial queue is not private")
             receipt = None
             if os.path.lexists(INBOX):
                 with TrustedTree(INBOX, ()).open():
