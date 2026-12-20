@@ -215,6 +215,75 @@ class Scraper:
         return "application/xml", XML.tostring(root, encoding="utf-8")
 
 
+# Headless editorial lookup reuses the same scoped transport and XML field
+# names as the pinned native ScreenScraper parser. It does not award identity.
+def editorial_lookup(credential, job, *, fetcher=fetch):
+    import base64
+    from datetime import date
+    if (set(job) != {"system", "title"} or job["system"] not in PLATFORMS
+            or not isinstance(job["title"], str) or not job["title"].strip()):
+        raise ValueError("Invalid editorial search")
+    token = "0" * 64
+    scraper = Scraper(credential, {token: {"system": job["system"], "filename": job["title"]}}, fetcher)
+    _, raw = scraper.request("/game/" + token + "?" + urlencode({"q": job["title"]}))
+    root = XML.fromstring(raw)
+    nodes = root.findall("./jeux/jeu") or root.findall("./jeu")
+
+    def field(parent, path, limit, attribute=None, priorities=()):
+        elements = parent.findall(path)
+        if attribute:
+            elements = sorted(elements, key=lambda x: priorities.index(x.get(attribute))
+                              if x.get(attribute) in priorities else len(priorities))
+        for node in elements:
+            value = (node.text or "").strip()
+            if value and len(value) <= limit and all(ord(c) >= 32 or c in "\r\n\t" for c in value):
+                return value
+        return None
+
+    answers = []
+    for node in nodes[:5]:
+        identity = node.get("id", "")
+        title = field(node, "noms/nom", 256, "region", ("eu","wor","us","ss","jp"))
+        if not re.fullmatch(r"[0-9]{1,16}", identity) or not title:
+            raise ValueError("Unidentified provider row")
+        metadata = {"title": title}
+        for key, path, limit, attr, order in (
+            ("description", "synopsis/synopsis", 4096, "langue", ("es","en","wor")),
+            ("genre", "genres/genre", 256, "langue", ("es","en")),
+            ("developer", "developpeur", 256, None, ()),
+            ("publisher", "editeur", 256, None, ()),
+            ("release_date", "dates/date", 10, "region", ("eu","wor","us","jp"))):
+            value = field(node, path, limit, attr, order)
+            if value and key == "release_date":
+                try:
+                    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+                        continue
+                    date.fromisoformat(value)
+                except ValueError:
+                    continue
+            if value:
+                metadata[key] = value
+        players = node.findtext("joueurs", "")
+        if re.fullmatch(r"[1-9][0-9]{0,2}", players):
+            metadata["players"] = int(players)
+        note = node.findtext("note", "")
+        if re.fullmatch(r"[0-9]{1,2}", note) and int(note) <= 20:
+            metadata["rating"] = int(note) / 20
+        answers.append({"provider_id": identity, "metadata": metadata, "cover": None})
+    # Download a cover only for a single exact title; other candidates are
+    # metadata-only until reviewed. No provider data is ever published here.
+    if len(nodes) == len(answers) == 1 and answers[0]["metadata"]["title"].casefold() == job["title"].casefold():
+        media = [n for n in nodes[0].findall("medias/media")
+                 if n.get("type") in ("box-2D", "box-3D")]
+        media.sort(key=lambda n: (n.get("type") != "box-2D", n.get("region") not in ("eu","wor")))
+        if media:
+            target = media[0].text or ""
+            if re.fullmatch(r"http://localhost/image/[a-f0-9]{64}", target):
+                mime, data = scraper.request(urlsplit(target).path)
+                answers[0]["cover"] = {"type": mime, "data": base64.b64encode(data).decode("ascii")}
+    return {"candidates": answers, "truncated": len(nodes) > 5}
+
+
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         self.request.settimeout(4)
@@ -265,6 +334,13 @@ def main():
     if len(session) > MAX_CATALOG:
         raise ValueError("Scraper catalogue exceeds the session limit")
     credential = provider_config((directory / "provider.json").read_bytes())
+    import sys
+    if sys.argv[1:] == ["editorial-lookup"]:
+        result = editorial_lookup(credential, json.loads(session))
+        print(json.dumps(result, ensure_ascii=False))
+        return
+    if sys.argv[1:]:
+        raise ValueError("Invalid scraper mode")
     serve(SOCKET, json.loads(session), credential)
 
 

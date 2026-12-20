@@ -29,7 +29,9 @@ def validate_state(state):
         raise ValueError("Invalid editorial work list")
     for key, job in state["jobs"].items():
         if (not game_id(key) or not isinstance(job, dict)
-                or set(job) != {"resource_revision", "status"}
+                or not {"resource_revision", "status"} <= set(job) <= {"resource_revision", "status", "attempts", "retry_after"}
+                or type(job.get("attempts", 0)) is not int or not 0 <= job.get("attempts", 0) <= 5
+                or type(job.get("retry_after", 0)) is not int or job.get("retry_after", 0) < 0
                 or not hex_digest(job["resource_revision"])
                 or job["status"] not in ("PENDING", "NO_MATCH", "REVIEW", "COMPLETE")):
             raise ValueError("Invalid editorial work item")
@@ -63,7 +65,8 @@ def refresh(view, prior=None):
             status = "PENDING"
         else:
             status = "COMPLETE"
-        jobs[key] = {"resource_revision": revision, "status": status}
+        jobs[key] = {**(previous if previous and previous["resource_revision"] == revision else {}),
+                     "resource_revision": revision, "status": status}
         counts[status.lower()] += 1
     state = {"schema": 1, "library": view.library, "revision": view.revision,
              "generation": view.generation, "jobs": jobs}

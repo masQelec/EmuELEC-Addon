@@ -193,3 +193,27 @@ msgstr "Pending: {pending}. Complete: {complete}. Review: {review}. No match: {n
 msgctxt "#31050"
 msgid "Refresh GamingCloud editorial queue (MASTER only)"
 msgstr "Refresh GamingCloud editorial queue (MASTER only)"
+
+msgctxt "#31051"
+msgid "No due editorial jobs."
+msgstr "No due editorial jobs."
+
+msgctxt "#31052"
+msgid "Game: {0}\nStatus: {1}\nCandidates: {2}\nResults remain private; not published."
+msgstr "Game: {0}\nStatus: {1}\nCandidates: {2}\nResults remain private; not published."
+
+msgctxt "#31053"
+msgid "Process one editorial job (MASTER only)"
+msgstr "Process one editorial job (MASTER only)"
+
+msgctxt "#31054"
+msgid "No editorial candidates to review."
+msgstr "No editorial candidates to review."
+
+msgctxt "#31055"
+msgid "Review editorial candidates (MASTER only)"
+msgstr "Review editorial candidates (MASTER only)"
+
+msgctxt "#31056"
+msgid "Selected locally: {0}. Not published."
+msgstr "Selected locally: {0}. Not published."

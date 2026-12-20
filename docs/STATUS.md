@@ -159,3 +159,30 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
   está visible, pero CLIENT/NE o Cloud sin capability no pueden crear la
   cola. USB legacy conserva su comportamiento.
 
+
+### C13 · trabajador ScreenScraper y revisión privada
+
+- Trabajador de un trabajo por invocación desde Ajustes, utilizando el
+  transporte ScreenScraper existente y los campos XML comprobados en
+  EmulationStation 3097bf6b (ScreenScraper.cpp). No consulta ROMs ni rutas
+  Cloud. Busca por título/plataforma y conserva hasta cinco candidatos;
+  una coincidencia por nombre no equivale a identidad comprobada.
+- Proceso temporal DynamicUser con credenciales systemd, red restringida y
+  almacenamiento de medios oculto. Hasta una carátula si la coincidencia
+  es única y textual exacta; otros candidatos conservan metadatos para
+  revisión. Preferencia es/en y EU/global, no configurable todavía.
+- Resultado privado persistido antes de cambiar la cola; selección desde
+  Ajustes vinculada al recurso exacto. Los reintentos se espacian 1h,
+  2h, 4h y 8h; tras el quinto fallo pasa a revisión; presupuestos locales 12 MiB por resultado
+  y 256 MiB en revisión, sin borrado automático. Sin autorización por
+  selección local: preparar delta requiere confirmación explícita de
+  derechos; conserva título y valores editoriales ya presentes.
+- El supervisor verifica la ausencia del proceso editorial antes de
+  admitir Gaming. El trabajo manual usa el mismo lock de sesión; un
+  lanzamiento concurrente puede ser rechazado hasta que termine.
+- 19 pruebas dirigidas PASS (cuatro nuevas). Proveedor simulado, sin
+  probar unidad systemd real, Internet ni UI Kodi. Capability Cloud
+  pendiente. No se conecta automáticamente el delta local al inbox,
+  ni se programa por temporizador hasta verificar la cancelación segura
+  ante un lanzamiento y acreditar derechos del proveedor. No hay
+  publicación ni nuevos servicios residentes.

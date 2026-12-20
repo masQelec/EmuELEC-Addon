@@ -193,3 +193,27 @@ msgstr "Pendientes: {pending}. Completos: {complete}. Para revisar: {review}. Si
 msgctxt "#31050"
 msgid "Refresh GamingCloud editorial queue (MASTER only)"
 msgstr "Actualizar cola editorial GamingCloud (solo MASTER)"
+
+msgctxt "#31051"
+msgid "No due editorial jobs."
+msgstr "No hay trabajos editoriales pendientes de ejecución."
+
+msgctxt "#31052"
+msgid "Game: {0}\nStatus: {1}\nCandidates: {2}\nResults remain private; not published."
+msgstr "Juego: {0}\nEstado: {1}\nCandidatos: {2}\nLos resultados son privados; no se han publicado."
+
+msgctxt "#31053"
+msgid "Process one editorial job (MASTER only)"
+msgstr "Procesar un trabajo editorial (solo MASTER)"
+
+msgctxt "#31054"
+msgid "No editorial candidates to review."
+msgstr "No hay candidatos editoriales para revisar."
+
+msgctxt "#31055"
+msgid "Review editorial candidates (MASTER only)"
+msgstr "Revisar candidatos editoriales (solo MASTER)"
+
+msgctxt "#31056"
+msgid "Selected locally: {0}. Not published."
+msgstr "Selección local: {0}. No se ha publicado."

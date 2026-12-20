@@ -534,6 +534,11 @@ class Systemd:
             raise RuntimeError("Kodi debe estar activo y verificable al solicitar el ciclo completo")
         if self.unit_status(FRONTEND)[0] not in {"inactive", "failed"}:
             raise RuntimeError("El frontend ya está activo")
+        # A previous bounded editorial task must be gone before Cloud admission.
+        editorial_unit = "masqelec-retro-editorial-lookup.service"
+        if self.unit_status(editorial_unit)[0] not in {"inactive", "failed"}:
+            raise RuntimeError("El trabajo editorial aún está activo")
+        self.verify_empty_cgroup("/system.slice/" + editorial_unit)
         self.check_isolation()
         dependencies = set()
         for key in ("RequiredBy", "BoundBy", "ConsistsOf", "PropagatesStopTo"):
