@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6 · Desarrollo
+
+- Prepara los directorios privados de EmulationStation antes de montar las colecciones temporales de systemd. Corrige el inicio con perfil nuevo sin relajar permisos.
+
 ## 1.0.5 · Desarrollo
 
 - Reduce las consultas de admisión USB y distingue el plazo agotado de errores del controlador y bloqueos. Conserva todas las puertas Gaming v1.

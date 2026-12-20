@@ -1,4 +1,5 @@
 """Role-specific environment for the existing R09 ES process."""
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -59,6 +60,54 @@ def state_directory(path):
     return home
 
 
+def prepare_collection_mountpoints(data):
+    """Prepare the private ES parent before systemd mounts the collection tmpfs.
+
+    On a fresh profile systemd otherwise creates root:root 0755 ancestors.
+    Repair only the known empty mountpoint layout, never an arbitrary profile.
+    """
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as opened:
+        def open_dir(name, parent=None):
+            fd = os.open(name, flags, dir_fd=parent)
+            opened.callback(os.close, fd)
+            return fd
+
+        root = open_dir(data)
+        root_info = os.fstat(root)
+        if stat.S_IMODE(root_info.st_mode) != 0o700:
+            raise PermissionError("Invalid private EmuELEC profile root")
+        owner = (root_info.st_uid, root_info.st_gid)
+        mount = descriptor_mount(root)
+        repairs = []
+        parent = root
+        for name, allowed in ((".emulationstation", {"collections"}), ("collections", set())):
+            created = False
+            try:
+                os.mkdir(name, 0o700, dir_fd=parent)
+                created = True
+            except FileExistsError:
+                pass
+            fd = open_dir(name, parent)
+            info = os.fstat(fd)
+            if descriptor_mount(fd) != mount:
+                raise PermissionError("Profile mountpoint crosses a mount")
+            if (info.st_uid, info.st_gid) != owner or stat.S_IMODE(info.st_mode) != 0o700:
+                if not created and (
+                        (info.st_uid, info.st_gid) != (0, 0)
+                        or stat.S_IMODE(info.st_mode) not in {0o700, 0o755}
+                        or not set(os.listdir(fd)) <= allowed):
+                    raise PermissionError(f"Unverified profile mountpoint: {name}")
+                repairs.append((fd, info))
+            parent = fd
+        for fd, info in repairs:
+            if (info.st_uid, info.st_gid) != owner:
+                os.fchown(fd, *owner)
+            os.fchmod(fd, 0o700)
+            os.fsync(fd)
+        os.fsync(root)
+
+
 def state_path(path, home):
     path = Path(path)
     if home == PRIVATE_STATE and path.is_relative_to(STATE_ALIAS):
@@ -73,7 +122,7 @@ def directory(path, home):
         raise ValueError("Profile path escapes the private R09 state")
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise ValueError("Insecure profile directory")
+        raise ValueError(f"Insecure profile directory: {path} (uid={info.st_uid}, mode={stat.S_IMODE(info.st_mode):04o})")
     if path != home:
         expected = mount_at(home)
         current = home

@@ -519,6 +519,10 @@ class Systemd:
 
         gate.check_cancelled()
         gate.publish("DISCOVERING_USB")
+        if (self.root / "runtime/r15/usb_persistence.py").is_file():
+            from r14.profiles import prepare_collection_mountpoints
+
+            prepare_collection_mountpoints(PRIVATE_DATA)
         mounts = observed_mounts()
         if self.offline_usb and not cloud_absent(mounts):
             raise RuntimeError("GamingCloud apareció durante la preparación USB")
@@ -638,7 +642,10 @@ class Systemd:
             if (self.root / "runtime/r15/usb_persistence.py").is_file():
                 from r15.dispatch import catalog_entries, sources
                 from r15.usb_persistence import Broker, CREDENTIAL
+                if not self.interactive:
+                    from r14.profiles import prepare_collection_mountpoints
 
+                    prepare_collection_mountpoints(PRIVATE_DATA)
                 available = sources(self.source_preferences or {}, "USB", mounts=mounts,
                                     protection=credentials[USB_PROTECTION.name])
                 endpoint = Path("/run") / ("masqelec-retro-usb-" + secrets.token_hex(8))
