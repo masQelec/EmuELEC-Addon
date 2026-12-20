@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.5 · Desarrollo
+
+- Reduce las consultas de admisión USB y distingue el plazo agotado de errores del controlador y bloqueos. Conserva todas las puertas Gaming v1.
+
 ## 1.0.4 · Desarrollo
 
 - Consume el inventario Cloud gaming-navigation/1 (2.3.38), separado de la reserva C12. Conserva el flujo USB y registra errores de arranque.

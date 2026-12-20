@@ -38,6 +38,22 @@ class Startup(unittest.TestCase):
             cloud.confirm.assert_not_called()
             platform.stop_kodi.assert_not_called()
 
+    def test_cloud_timeout_is_diagnostic_and_cancelled_without_stopping_kodi(self):
+        from r13.gaming_v1 import GamingTimeout
+
+        with TemporaryDirectory() as work:
+            gate, journal, platform = self.fixtures(Path(work))
+            cloud = Mock(session="fixture-session")
+            cloud.prepare.side_effect = GamingTimeout("deadline", code="ADMISSION_TIMEOUT")
+            cloud.call.return_value = {"mode": "DRAINING", "result": "DRAINING"}
+            self.assertFalse(Supervisor(journal, platform, gaming=lambda *_: cloud,
+                                        source="USB", gate=gate).run())
+            self.assertEqual(gate.stage(), {"phase": "FAILED", "cloud_reason": "ADMISSION_TIMEOUT"})
+            cloud.cancel.assert_called_once()
+            cloud.confirm.assert_not_called()
+            platform.stop_kodi.assert_not_called()
+            self.assertIsNone(journal.state["cloud_session"])
+
     def test_local_usb_cancel_does_not_stop_kodi(self):
         with TemporaryDirectory() as work:
             gate, journal, platform = self.fixtures(Path(work))

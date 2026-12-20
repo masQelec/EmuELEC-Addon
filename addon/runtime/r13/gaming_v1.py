@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 from uuid import UUID, uuid4
@@ -10,9 +11,22 @@ from xml.etree import ElementTree
 from r13.path_trust import TrustedTree
 
 SOURCE = {"LOCAL", "USB"}
+POLL_INTERVAL = 0.75
+REASON = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 
 
 class ProtocolError(RuntimeError):
+    def __init__(self, message, *, code=None):
+        super().__init__(message)
+        self.code = code
+
+
+def reason_code(response, fallback):
+    code = response.get("reason") if isinstance(response, dict) else None
+    return code if isinstance(code, str) and REASON.fullmatch(code) else fallback
+
+
+class GamingTimeout(ProtocolError):
     pass
 
 
@@ -92,21 +106,35 @@ class Gaming:
             request["session_id"] = self.session
         timeout = self.timeout if remaining is None else min(remaining, self.timeout)
         if timeout <= 0:
-            raise ProtocolError("Gaming admission expired")
+            raise GamingTimeout("Gaming admission expired", code="ADMISSION_TIMEOUT")
         try:
             raw = self.exchange(json.dumps(request).encode(), timeout)
             if not isinstance(raw, bytes) or not 0 < len(raw) <= 16384:
                 raise ValueError("Unexpected Gaming frame size")
             response = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
-        except (OSError, ValueError, subprocess.SubprocessError) as err:
-            raise ProtocolError("Unverified Gaming response") from err
+        except subprocess.TimeoutExpired as err:
+            raise GamingTimeout(f"Gaming {operation}: controller timeout", code="CONTROLLER_TIMEOUT") from err
+        except subprocess.CalledProcessError as err:
+            code = "CONTROLLER_ERROR"
+            # Nonzero exit is never accepted as admission. A bounded diagnostic
+            # reason helps distinguish a Cloud failure from missing/invalid JSON.
+            if isinstance(err.stdout, bytes) and 0 < len(err.stdout) <= 16384:
+                try:
+                    code = reason_code(json.loads(err.stdout, object_pairs_hook=unique_object), code)
+                except (ValueError, RecursionError):
+                    pass
+            raise ProtocolError(f"Gaming {operation}: exit {err.returncode} ({code})", code=code) from err
+        except OSError as err:
+            raise ProtocolError(f"Gaming {operation}: controller unavailable", code="CONTROLLER_UNAVAILABLE") from err
+        except (ValueError, RecursionError, subprocess.SubprocessError) as err:
+            raise ProtocolError(f"Gaming {operation}: invalid response", code="INVALID_RESPONSE") from err
         if (not isinstance(response, dict) or type(response.get("version")) is not int
                 or response["version"] != 1 or response.get("boot_id") != self.boot
                 or response.get("session_id") != request.get("session_id")
-                or response.get("mode") not in {"NORMAL", "DRAINING", "GAMING"}
-                or response.get("result") not in {"OK", "DRAINING", "READY", "BLOCKED", "CONFIRMED",
-                                                 "CANCELLED", "RELEASED", "ERROR"}):
-            raise ProtocolError("Gaming v1 identity or response mismatch")
+                or response.get("mode") not in ("NORMAL", "DRAINING", "GAMING")
+                or response.get("result") not in ("OK", "DRAINING", "READY", "BLOCKED", "CONFIRMED",
+                                                 "CANCELLED", "RELEASED", "ERROR")):
+            raise ProtocolError(f"Gaming {operation}: identity or response mismatch", code="IDENTITY_MISMATCH")
         return response
 
     def prepare(self, source, *, resources=(), max_wait=20):
@@ -126,19 +154,37 @@ class Gaming:
                 or type(deadline) is not int or deadline <= 0):
             if source == "CLOUD":
                 raise ProtocolError("CLOUD_RESOURCE_UNVERIFIED")
-            raise ProtocolError("Unsupported Gaming v1 capabilities")
+            code = reason_code(caps, "UNSUPPORTED_CAPABILITIES")
+            raise ProtocolError(f"Gaming capabilities: {code}", code=code)
         end = time.monotonic() + min(deadline, max_wait)
         response = self.call("prepare_gaming", source=source, resources=list(resources), remaining=end - time.monotonic())
+        last_reason = reason_code(response, "DRAINING")
         while response["mode"] == "DRAINING" and response["result"] == "DRAINING":
             remaining = end - time.monotonic()
             if remaining <= 0:
-                raise ProtocolError("Gaming admission expired")
-            time.sleep(min(0.1, remaining))
-            response = self.call("status", remaining=end - time.monotonic())
+                raise GamingTimeout(f"Gaming admission expired ({last_reason})", code="ADMISSION_TIMEOUT")
+            # A status call launches a verified controller process. Do not
+            # continuously respawn it while Cloud is draining existing work.
+            # Reserve the final part of the window for the last observation.
+            time.sleep(min(POLL_INTERVAL, remaining / 4))
+            remaining = end - time.monotonic()
+            try:
+                response = self.call("status", remaining=remaining)
+            except GamingTimeout as error:
+                if remaining <= self.timeout or time.monotonic() >= end:
+                    raise GamingTimeout(f"Gaming admission expired ({last_reason})",
+                                        code="ADMISSION_TIMEOUT") from error
+                # Status is observational. A transient timeout can be observed
+                # again inside the original deadline; never replay PREPARE.
+                continue
+            last_reason = reason_code(response, last_reason)
+        if time.monotonic() > end:
+            raise GamingTimeout(f"Gaming admission expired ({last_reason})", code="ADMISSION_TIMEOUT")
         if response["mode"] != "DRAINING" or response["result"] != "READY" or response.get("blockers") != []:
             if source == "CLOUD":
-                raise ProtocolError("CLOUD_RESOURCE_UNVERIFIED")
-            raise ProtocolError("Gaming admission denied")
+                raise ProtocolError("CLOUD_RESOURCE_UNVERIFIED", code="CLOUD_RESOURCE_UNVERIFIED")
+            code = reason_code(response, "ADMISSION_DENIED")
+            raise ProtocolError(f"Gaming admission denied ({code})", code=code)
 
     def pilot_operation(self, operation):
         if self.pilot is None:

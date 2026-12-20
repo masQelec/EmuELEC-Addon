@@ -3,6 +3,7 @@
 import base64
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -129,6 +130,13 @@ def start(root, interpreter, preferences, text, gate, loading):
                     diagnostic.seek(max(0, diagnostic.tell() - 4096))
                     message = diagnostic.read().decode("utf-8", errors="replace")
                     xbmc.log("EmuELEC: inicio fallido: " + message, xbmc.LOGERROR)
+                    reason = stage.get("cloud_reason")
+                    if isinstance(reason, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", reason):
+                        message_id = {
+                            "ADMISSION_TIMEOUT": 31036, "CONTROLLER_TIMEOUT": 31037,
+                            "CRITICAL_WORK": 31038, "ACTIVE_LEASE": 31038,
+                        }.get(reason, 31035)
+                        return text(message_id).format(reason)
                     return 31013
                 elapsed = time.monotonic() - start_time
                 if elapsed > 90 and not loading.committed:
@@ -174,7 +182,7 @@ def main():
         if not loading.kodi_exiting:
             loading.close()
     if result:
-        dialog.ok("EmuELEC", text(result))
+        dialog.ok("EmuELEC", text(result) if isinstance(result, int) else result)
 
 
 def prepare(root, interpreter, addon, loading):

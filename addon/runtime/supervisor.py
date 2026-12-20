@@ -240,7 +240,11 @@ class Supervisor:
                 self.journal.write("FAILED", error=str(error))
                 print(f"EmuELEC: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
                 if self.gate is not None:
-                    self.gate.publish("FAILED")
+                    from r13.gaming_v1 import ProtocolError
+                    if isinstance(error, ProtocolError) and error.code:
+                        self.gate.publish("FAILED", cloud_reason=error.code)
+                    else:
+                        self.gate.publish("FAILED")
             return self.restore(failed, defer_release=defer_release)
 
     def recover(self):

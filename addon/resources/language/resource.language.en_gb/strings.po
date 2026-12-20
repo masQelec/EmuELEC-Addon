@@ -47,8 +47,8 @@ msgid "Start Gaming from {0}? Kodi will stop. Continue only during an authorized
 msgstr "Start Gaming from {0}? Kodi will stop. Continue only during an authorized window with PVR and Cloud idle."
 
 msgctxt "#31013"
-msgid "Could not start the Gaming session."
-msgstr "Could not start the Gaming session."
+msgid "Could not start EmuELEC."
+msgstr "Could not start EmuELEC."
 
 msgctxt "#31014"
 msgid "Stop playback before starting EmuELEC."
@@ -99,8 +99,8 @@ msgid "Checking game libraries…"
 msgstr "Checking game libraries…"
 
 msgctxt "#31027"
-msgid "Preparing GamingCloud…"
-msgstr "Preparing GamingCloud…"
+msgid "Coordinating services…"
+msgstr "Coordinating services…"
 
 msgctxt "#31028"
 msgid "Releasing system resources…"
@@ -129,3 +129,19 @@ msgstr "EmuELEC stopped during startup or gameplay. Kodi has recovered."
 msgctxt "#31034"
 msgid "Could not verify or install the EmuELEC recovery services."
 msgstr "Could not verify or install the EmuELEC recovery services."
+
+msgctxt "#31035"
+msgid "Cloud could not authorize gaming ({0})."
+msgstr "Cloud could not authorize gaming ({0})."
+
+msgctxt "#31036"
+msgid "Cloud did not finish preparing within its time limit ({0})."
+msgstr "Cloud did not finish preparing within its time limit ({0})."
+
+msgctxt "#31037"
+msgid "Cloud did not respond in time ({0})."
+msgstr "Cloud did not respond in time ({0})."
+
+msgctxt "#31038"
+msgid "Cloud is completing an operation that cannot be interrupted ({0})."
+msgstr "Cloud is completing an operation that cannot be interrupted ({0})."
