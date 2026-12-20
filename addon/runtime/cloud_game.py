@@ -66,7 +66,7 @@ def launch(root):
     binary = artifacts(root, records, "bin/retroarch", abi)
     engine = GATED[system]
     core = artifacts(root, records, "cores/" + LIBRETRO[engine][0] + "_libretro.so", abi)
-    conf = artifacts(root, records, "config/nes.cfg")
+    conf = artifacts(root, records, "config/pcsx.cfg" if engine == "pcsx" else "config/nes.cfg")
     home = state_directory(os.environ["MASQELEC_DATA"])
     key = hashlib.sha256(f'{ticket["library"]}:{system}:{ticket["game"]}'.encode()).hexdigest()
     workspace = private_workspace(home, key)
@@ -79,7 +79,7 @@ def launch(root):
     environment = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
                    "XDG_CONFIG_HOME": str(workspace), "LD_LIBRARY_PATH": str(root / "lib")}
     return retroarch([str(binary), "--config", str(conf), "-L", str(core)], content,
-                     workspace, home, environment, engine, {}, subprocess.run)
+                     workspace, home, environment, engine, {}, subprocess.run, library=home)
 
 
 if __name__ == "__main__":

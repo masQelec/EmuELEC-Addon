@@ -70,7 +70,8 @@ class Navigation:
         row = self.games.get(game)
         if not row or row["platform"] != system or row["format"] not in FORMATS.get(system, ()):
             return None
-        remote = self.generation == pinned.generation and self.library == pinned.library
+        remote = ("REMOTE_READ" in client.preparation and self.generation == pinned.generation
+                  and self.library == pinned.library)
         if not remote and (system != "gba" or row["format"] != "gba"):
             return None
         response = json.loads(self.command("resolve", client.session, client.boot, system, game,
