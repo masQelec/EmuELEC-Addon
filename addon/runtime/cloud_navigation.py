@@ -42,6 +42,7 @@ class Navigation:
                 or not isinstance(index["games"], dict) or len(index["games"]) > 85000):
             raise ValueError("Vista de navegación Cloud inválida")
         self.library, self.generation = index["library"], manifest["generation"]
+        self.revision = manifest["revision"]
         self.games = index["games"]
         for game, row in self.games.items():
             if (not matches(GAME, game) or not isinstance(row, dict)

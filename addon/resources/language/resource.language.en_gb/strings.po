@@ -181,3 +181,15 @@ msgstr "Credentials could not be saved."
 msgctxt "#31047"
 msgid "Credentials saved. API access not yet verified."
 msgstr "Credentials saved. API access not yet verified."
+
+msgctxt "#31048"
+msgid "Editorial queue unavailable. Requires an idle MASTER with Cloud C13 v2 support."
+msgstr "Editorial queue unavailable. Requires an idle MASTER with Cloud C13 v2 support."
+
+msgctxt "#31049"
+msgid "Pending: {pending}. Complete: {complete}. Review: {review}. No match: {no_match}. Without revision: {without_revision}. Unsupported: {unsupported}. No provider requests made."
+msgstr "Pending: {pending}. Complete: {complete}. Review: {review}. No match: {no_match}. Without revision: {without_revision}. Unsupported: {unsupported}. No provider requests made."
+
+msgctxt "#31050"
+msgid "Refresh GamingCloud editorial queue (MASTER only)"
+msgstr "Refresh GamingCloud editorial queue (MASTER only)"

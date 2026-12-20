@@ -18,7 +18,8 @@ RUNTIME_MANIFEST = {
     "ne": "e56368034f22c4ea7c17a3238a70cade641cb36cf6b77541b895a802937ed63f",
 }
 NG_ONLY = {"runtime/cloud_pilot.py", "runtime/cloud_game.py", "runtime/cloud_navigation.py",
-           "runtime/gaming_catalog.py", "runtime/gaming_session.py", "runtime/gaming_mixed.py"}
+           "runtime/gaming_catalog.py", "runtime/gaming_session.py", "runtime/gaming_mixed.py",
+           "runtime/c13_incremental.py", "runtime/editorial_queue.py"}
 # Historical directories in the accredited base are replaced by the canonical flat runtime.
 LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))

@@ -181,3 +181,15 @@ msgstr "No se pudieron guardar las credenciales."
 msgctxt "#31047"
 msgid "Credenciales guardadas. Acceso API aún no verificado."
 msgstr "Credenciales guardadas. Acceso API aún no verificado."
+
+msgctxt "#31048"
+msgid "Editorial queue unavailable. Requires an idle MASTER with Cloud C13 v2 support."
+msgstr "Cola editorial no disponible. Requiere MASTER en reposo y Cloud compatible con C13 v2."
+
+msgctxt "#31049"
+msgid "Pending: {pending}. Complete: {complete}. Review: {review}. No match: {no_match}. Without revision: {without_revision}. Unsupported: {unsupported}. No provider requests made."
+msgstr "Pendientes: {pending}. Completos: {complete}. Para revisar: {review}. Sin coincidencia: {no_match}. Sin revisión: {without_revision}. No compatibles: {unsupported}. No se ha consultado al proveedor."
+
+msgctxt "#31050"
+msgid "Refresh GamingCloud editorial queue (MASTER only)"
+msgstr "Actualizar cola editorial GamingCloud (solo MASTER)"

@@ -128,3 +128,34 @@ El catálogo temporal usa nombres de sistema gba, nes, psx, etc., marcadores .ga
   hasta el acuerdo. Pendientes cola real y scraping GamingCloud MASTER,
   comprobación de proveedor y UI, compilación NG/NE y piloto físico.
 - Ningún ZIP nuevo, despliegue ni intervención Cloud/MASTER en este cierre.
+
+### C13 v2 · transporte y cola MASTER
+
+Contrato Cloud fijado a 18b7dd732e664c851a9761eae27308b5bf613b0c,
+[ACK Cloud](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7895344879)
+y [ACK EmuELEC](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7895363329).
+Se acepta el marcador separado, ACK terminal, negociación y revisión opaca
+de 64 hex. Gaming v1 y el exportador legacy no cambian.
+
+- `c13_incremental.py`: validación de lote/medios, generación cerrada por
+  SHA, marcador atómico, un lote global pendiente, ACK exacto y reintento
+  idempotente. Presupuesto local conservador de 64 MiB de imágenes por lote.
+  El entrypoint privilegiado exige capability MASTER, reposo y confirmación
+  explícita de derechos; no hay autorización por un ajuste local.
+- `editorial_queue.py`: actualización explícita desde Ajustes, para NG,
+  sin consultas al proveedor. Persiste por biblioteca/gc-id/revisión,
+  conserva estado de revisiones coincidentes, descarta trabajos obsoletos
+  de la vista, omite entradas sin revisión y plataformas no soportadas
+  por el proveedor. Enriquecimiento mínimo: descripción y carátula;
+  campos opcionales ausentes no fuerzan scraping repetitivo. Aplica el
+  ACK exacto solo a las revisiones coincidentes. Ruta:
+  `userdata/addon_data/script.emuelec.masqelec/scraper/queue/<library>.json`.
+- 15 pruebas dirigidas PASS (6 nuevas; otras 9 de fronteras afectadas).
+  No se realizó consulta real a ScreenScraper, envío real al inbox, build
+  NG/NE ni intervención física. Capability Cloud aún no activa según ACK.
+- Pendiente: trabajador real de scraping GamingCloud, identificación y
+  revisión manual, política de reintentos, derechos de redistribución, enlace
+  del trabajador al exportador, y validación conjunta. El acceso a Ajustes
+  está visible, pero CLIENT/NE o Cloud sin capability no pueden crear la
+  cola. USB legacy conserva su comportamiento.
+

@@ -2,6 +2,7 @@
 
 ## 1.0.13 · Candidato de desarrollo (no homologado)
 
+- Transporte C13 v2 negociado y cola editorial persistente de MASTER desde Ajustes, sin activar scraping automático ni publicar resultados de proveedor sin derechos.
 - Consolida consumidor GamingCloud REMOTE_READ, metadatos editoriales, perfiles y persistencia personal separados por origen. USB conserva partidas y capturas en su archivo portátil. Pendientes compilaciones y validación conjunta; no distribuir a clientes.
 
 ## 1.0.12 · Desarrollo

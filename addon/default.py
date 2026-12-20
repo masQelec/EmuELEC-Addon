@@ -171,6 +171,19 @@ def main():
             return
         configure_scraper(dialog, text)
         return
+    if sys.argv[1:] == ["refresh-editorial-queue"]:
+        sys.path.insert(0, str(root / "runtime"))
+        if not (root / "runtime/editorial_queue.py").is_file():
+            dialog.ok("EmuELEC", text(31048))
+            return
+        try:
+            from editorial_queue import refresh_master
+            counts = refresh_master()
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            dialog.ok("EmuELEC", text(31048))
+            return
+        dialog.ok("EmuELEC", text(31049).format(**counts))
+        return
     handle = None
     if sys.argv[0].startswith(f"plugin://{addon.getAddonInfo('id')}/"):
         request = parse_qs(sys.argv[2].lstrip("?"))

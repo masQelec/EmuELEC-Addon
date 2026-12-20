@@ -60,3 +60,16 @@ incremental image layout, partial field merge/manual override, Cloud ACK
 and role authorization interface. Current code uses existing standalone
 role check; request a supported public role query rather than depending
 on further private modules. Confirm ScreenScraper redistribution rights.
+
+## Contrato aceptado (actualización)
+
+La contrapropuesta Cloud fijada en
+[18b7dd7 / C13_INCREMENTAL.md](https://github.com/masQelec/service.cloud.masqelec/blob/18b7dd732e664c851a9761eae27308b5bf613b0c/service.cloud.masqelec/docs/gaming-mixed/C13_INCREMENTAL.md)
+sustituye los detalles abiertos de esta propuesta. ACK del consumidor:
+[#8](https://github.com/masQelec/service.cloud.masqelec/issues/8#issuecomment-7895363329).
+
+El transporte v2 y el mantenimiento explícito de la cola se han implementado
+como módulos separados del productor antiguo. El marcador es ready-v2.json,
+la revisión opaca consta de 64 hex, y el ACK incluye resultado por juego.
+La capability es obligatoria. No hay un worker automático operativo todavía
+ni autorización para redistribuir ScreenScraper.
