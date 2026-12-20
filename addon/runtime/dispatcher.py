@@ -407,25 +407,13 @@ def catalog_entries(available, settings, *, c13_view=None):
 def projection(entries, run_dir, home):
     root = run_dir / "catalog"
     root.mkdir(mode=0o700, exist_ok=True)
-    config = home / ".emulationstation/es_systems_custom.cfg"
-    if not config.exists():
-        config = home / ".emulationstation/es_systems.cfg"
+    # Production systems are exclusively the admitted USB and Cloud projection.
+    # Preserve native user configuration on disk, but never execute its commands.
     systems = XML.Element("systemList")
-    if config.exists():
-        # Keep the C13 systems supplied by the existing profile.
-        systems = XML.parse(config).getroot()
-        if systems.tag != "systemList":
-            raise ValueError("Invalid ES profile configuration")
     grouped = {}
     for entry in entries:
         grouped.setdefault(entry.system, []).append(entry)
     platforms = set(grouped)
-    for node in list(systems):
-        diagnostic = (node.findtext("name") == "nes" and node.findtext("path") == "~/roms/nes"
-                      and node.findtext("command") == "retro-kodi-launch %ROM%")
-        if (node.findtext("name", "").startswith("r15-") or diagnostic
-                or node.findtext("name") in platforms):
-            systems.remove(node)
     for system in sorted(platforms):
         section = root / system
         section.mkdir(mode=0o700, exist_ok=True)

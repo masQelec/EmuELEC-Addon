@@ -69,13 +69,13 @@ index 7317a14..0cc437d 100644
 @@ -17,0 +18 @@
 +#include <cstdlib>
 @@ -251,0 +253,17 @@ void ScreenScraperScraper::generateRequests(const ScraperSearchParams& params,
-+	if (std::getenv("MASQELEC_R15_CATALOG"))
++	if (std::getenv("MASQELEC_CATALOG"))
 +	{
 +		if (!std::getenv("MASQELEC_SCRAPER_TOKEN"))
 +			return;
 +
 +		auto marker = Utils::FileSystem::getStem(params.game->getPath());
-+		if (Utils::FileSystem::getExtension(params.game->getPath()) != ".r15"
++		if (Utils::FileSystem::getExtension(params.game->getPath()) != ".game"
 +		    || marker.size() != 64 || marker.find_first_not_of("0123456789abcdef") != std::string::npos)
 +			return;
 +
@@ -87,7 +87,7 @@ index 7317a14..0cc437d 100644
 +		return;
 +	}
 @@ -952,0 +971,2 @@ int ScreenScraperScraper::getThreadCount(std::string &result)
-+	if (std::getenv("MASQELEC_R15_CATALOG"))
++	if (std::getenv("MASQELEC_CATALOG"))
 +		return 1;
 diff --git a/es-core/src/HttpReq.cpp b/es-core/src/HttpReq.cpp
 index 763393c..bd9bb82 100644
@@ -99,7 +99,7 @@ index 763393c..bd9bb82 100644
 +	const bool scraper = url.compare(0, 22, "http://localhost/game/") == 0
 +	                  || url.compare(0, 23, "http://localhost/image/") == 0;
 +	const char* scraperToken = std::getenv("MASQELEC_SCRAPER_TOKEN");
-+	if (scraper && (!scraperToken || !std::getenv("MASQELEC_R15_CATALOG")
++	if (scraper && (!scraperToken || !std::getenv("MASQELEC_CATALOG")
 +	                || (options && (!options->dataToPost.empty() || !options->customHeaders.empty()))))
 +	{
 +		mStatus = REQ_IO_ERROR;

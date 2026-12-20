@@ -39,7 +39,23 @@ export LD_LIBRARY_PATH="$root/lib"
 export VLC_PLUGIN_PATH="$root/lib/vlc/plugins"
 export PATH="$root/runtime:/usr/bin:/bin"
 mkdir -p "$state/.emulationstation" "$state/saves" "$state/states" \
-    "$state/themes" "$state/screenshots" "$state/logs"
+    "$state/themes" "$state/screenshots" "$state/logs" "$state/music"
+# Initialize the native profile for production as well as diagnostics.
+# Existing preferences are never overwritten here.
+if [ ! -e "$state/.emulationstation/emulationstation.ini" ] &&
+   [ ! -L "$state/.emulationstation/emulationstation.ini" ]; then
+    (set -C; cat > "$state/.emulationstation/emulationstation.ini" <<'INI'
+root=..
+config=../prototype.conf
+log=../logs
+saves=../states
+screenshots=../screenshots
+themes=../themes
+music=../music
+system.music=../music
+INI
+    )
+fi
 unset MASQELEC_PILOT_PROGRESS
 if [ "$mode" = --diagnostic ]; then
     mkdir -p "$state/roms/nes"
