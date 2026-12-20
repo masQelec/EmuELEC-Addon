@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.13 · Candidato de desarrollo (no homologado)
+
+- Consolida consumidor GamingCloud REMOTE_READ, metadatos editoriales, perfiles y persistencia personal separados por origen. USB conserva partidas y capturas en su archivo portátil. Pendientes compilaciones y validación conjunta; no distribuir a clientes.
+
 ## 1.0.12 · Desarrollo
 
 - Unifica el código del runtime en un solo directorio con módulos funcionales. El catálogo usa nombres nativos de plataformas, marcadores .game y rutas temporales sin numeración histórica. El empaquetado exige el frontend reconstruido con el protocolo nuevo; conserva datos personales, gates y ABI de los motores.

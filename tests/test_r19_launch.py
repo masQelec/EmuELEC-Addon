@@ -62,7 +62,7 @@ class RuntimeCompatibility(unittest.TestCase):
             self.assertEqual(run("LOCAL").returncode, 2)
 
 
-    def test_normal_projection_hides_only_the_old_diagnostic_system(self):
+    def test_normal_projection_excludes_unadmitted_legacy_systems(self):
         from xml.etree import ElementTree as ET
         from dispatcher import projection
 
@@ -79,7 +79,7 @@ class RuntimeCompatibility(unittest.TestCase):
             configuration.write_text(legacy)
             projection([], root, root)
             result = ET.parse(root / "catalog-systems.cfg")
-            self.assertEqual([node.text for node in result.findall("./system/name")], ["cloud-c13"])
+            self.assertEqual([node.text for node in result.findall("./system/name")], [])
             self.assertEqual(configuration.read_text(), legacy)
 
 

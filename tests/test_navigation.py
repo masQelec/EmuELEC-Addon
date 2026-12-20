@@ -40,7 +40,7 @@ class NavigationTests(unittest.TestCase):
 
     def test_resolve_requires_pinned_c12_generation(self):
         import json
-        client = SimpleNamespace(session="session", boot="boot")
+        client = SimpleNamespace(session="session", boot="boot", preparation=("LOCAL_PREPARATION",))
         pinned = SimpleNamespace(library=LIBRARY, generation="a"*64)
         cmd = Mock(return_value=json.dumps({"version": "gaming-navigation/1", "result": "OK",
                     "library": LIBRARY, "generation": "b"*64, "system": "gba", "game": "c12-game"}))

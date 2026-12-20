@@ -101,12 +101,16 @@ def project(entries, sources, runtime, native, key_for, *, home=None):
             resolved = [str(visible[key][1]) for key in members
                         if key in visible and visible[key][0] == source.identity]
             merged.setdefault(name, []).extend(resolved)
-    if home is not None:
-        collections = load_cloud(home)
-        baseline["cloud"] = {"collections": collections, "digest": None}
-        for name, members in collections.items():
-            merged.setdefault(name, []).extend(str(visible[key][1]) for key in members
-                if key in visible and visible[key][0] == "cloud")
+    if home is not None and any(identity == "cloud" for identity, _ in visible.values()):
+        try:
+            collections = load_cloud(home)
+        except (OSError, ValueError):
+            print("EmuELEC: colecciones Cloud no disponibles; conservadas sin modificar", flush=True)
+        else:
+            baseline["cloud"] = {"collections": collections, "digest": None}
+            for name, members in collections.items():
+                merged.setdefault(name, []).extend(str(visible[key][1]) for key in members
+                    if key in visible and visible[key][0] == "cloud")
     for file in native.glob("custom-*.cfg"):
         file.unlink()
     for name, members in merged.items():
@@ -145,19 +149,22 @@ def persist(entries, sources, runtime, native, credential, key_for, *, home=None
     current = native_members(native, paths)
     present = set(paths.values())
     if home is not None and "cloud" in baseline["volumes"]:
-        old = baseline["volumes"]["cloud"]["collections"]
-        if load_cloud(home) != old:
-            raise ValueError("Cloud collections changed during session")
-        result = {}
-        for name in sorted(set(old) | set(current)):
-            missing = [key for key in old.get(name, []) if key not in present]
-            selected = [key for key in current.get(name, {}) if baseline["visible"].get(key) == "cloud"]
-            if missing or selected:
-                result[name] = missing + selected
-        if result != old:
-            raw = json.dumps({"schema": 1, "collections": result}, ensure_ascii=False).encode()
-            collection_data(raw)
-            durable_replace(cloud_store(home), raw)
+        try:
+            old = baseline["volumes"]["cloud"]["collections"]
+            if load_cloud(home) != old:
+                raise ValueError("Cloud collections changed during session")
+            result = {}
+            for name in sorted(set(old) | set(current)):
+                missing = [key for key in old.get(name, []) if key not in present]
+                selected = [key for key in current.get(name, {}) if baseline["visible"].get(key) == "cloud"]
+                if missing or selected:
+                    result[name] = missing + selected
+            if result != old:
+                raw = json.dumps({"schema": 1, "collections": result}, ensure_ascii=False).encode()
+                collection_data(raw)
+                durable_replace(cloud_store(home), raw)
+        except (OSError, ValueError):
+            print("EmuELEC: no se actualizaron las colecciones Cloud", flush=True)
     for source in sources:
         identity = source.identity
         if source.readonly or identity not in baseline["volumes"]:

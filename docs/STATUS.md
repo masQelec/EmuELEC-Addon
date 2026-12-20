@@ -1,4 +1,4 @@
-# Estado de EmuELEC 1.0.0
+# Estado de EmuELEC
 
 Desarrollo en `master`. Los paquetes de desarrollo requieren homologación física antes de distribuirse a clientes.
 
@@ -104,3 +104,27 @@ Se reemplazan los directorios históricos r13/r14/r15/r16/r20/r22/r23/r24/native
 El catálogo temporal usa nombres de sistema gba, nes, psx, etc., marcadores .game y catalog-systems.cfg. Conserva XML de usuario sin modificarlo, elimina duplicados de plataformas representadas y oculta los sistemas r15 antiguos en la proyección. La selección nativa valida ruta exacta bajo catalog, sistema y token hexadecimal; el retorno restaura el cursor por ruta completa. El parche catalog-platforms.patch se aplica sobre ES 3097bf6 y afecta FileData.cpp, SystemData.cpp y ViewController.cpp. Se conserva el parche de scraper existente y la opción --objects-from para reutilizar sus cinco objetos. La nueva versión no puede empaquetarse con un frontend anterior: package.py requiere --frontend-build apuntando al directorio NG/NE y coteja recibo de build, hashes de ambos parches, ABI y protocolo. No se ha compilado aquí: herramientas y artefactos ARM están en Ubuntu. No se publica ZIP sin construir y verificar allí.
 
 3 pruebas dirigidas de limpieza/proyección/empaquetado y 30 regresiones dirigidas PASS host; parche aplicado a los tres archivos exactos del ES fijado. El intento de suite general encontró restricciones del entorno (sockets Unix, topología overlay/no root, fuentes completas de laboratorio ausentes); las pruebas con estas dependencias se dejan para Ubuntu, no se califican como PASS. No se modifica Cloud; el último diagnóstico físico de GamingCloud indicaba presence=ABSENT y mount_health=NOT_MOUNTED, que no autoriza montar desde EmuELEC. Pendientes: compilar y enlazar ES NG/NE, empaquetar y validar visualmente el catálogo y el retorno por mando; homologar recuperación 1.0.11. Conservar 1.0.11 como rollback.
+
+## 1.0.13 · consolidación de desarrollo (20/12/2026)
+
+- Base master 000eb936a019201c67dbd063d4c0c6b6932c179a; 22 commits
+  acumulados hasta 10c02914be7c819df8ca09a4cbb82a369450c460. Se incorporan
+  por avance rápido, sin reescritura. No es una release homologada.
+- Cloud ACK editorial 64cae197; MASTER-only scraper ACK 7b61f2c1.
+  USB y GamingCloud únicos orígenes, LOCAL interno. Se conserva Gaming v1.
+  Datos USB portátiles; Cloud internos en userdata del addon.
+- REMOTE_READ y metadatos ampliados: código candidato, no PASS físico.
+  Registro de motores existente, sin nuevos ports. Mapeo compartido de los
+  ocho campos opcionales, generación pública verificada e índice privado
+  bajo autoridad Cloud; no lectura completa de ROM previa para REMOTE_READ.
+- 27 pruebas dirigidas PASS en el snapshot de código disponible, incluidas
+  tres nuevas de metadatos, persistencia Cloud/USB y capturas portátiles.
+  Suite parcial de 110: 89 PASS, 6 omitidas, 14 errores y 1 fallo derivados
+  de socket Unix prohibido, montajes del entorno no fiables y fuente ES
+  ausente (el fallo restante comprueba un archivo que no pudo escribir el
+  broker). No sustituye una regresión completa en Ubuntu.
+- C13 incremental pendiente de contrato exacto: ver
+  [propuesta](C13_INCREMENTAL_PROPOSAL.md). No se escribe el nuevo formato
+  hasta el acuerdo. Pendientes cola real y scraping GamingCloud MASTER,
+  comprobación de proveedor y UI, compilación NG/NE y piloto físico.
+- Ningún ZIP nuevo, despliegue ni intervención Cloud/MASTER en este cierre.

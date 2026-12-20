@@ -3,6 +3,7 @@
 import json
 from base64 import b64decode
 import hashlib
+from datetime import date
 import os
 from pathlib import Path
 import re
@@ -16,8 +17,29 @@ from library import SYSTEM
 
 VIEW = Path("/run/credentials/masqelec-retro-frontend.service/mixed-catalog")
 SOCKET_CREDENTIAL = VIEW.with_name("mixed-socket")
-TEXT = {"description": "desc", "genre": "genre", "developer": "developer", "publisher": "publisher",
-        "players": "players", "region": "region", "language": "lang"}
+EDITORIAL = {"genre": "genre", "developer": "developer", "publisher": "publisher",
+             "players": "players", "region": "region", "language": "lang"}
+
+
+def editorial(row):
+    fields = {target: row[key] for key, target in EDITORIAL.items()
+              if xml_text(row.get(key), 4096)}
+    players = row.get("players")
+    if type(players) is int and players > 0:
+        fields["players"] = str(players)
+    rating = row.get("rating")
+    if type(rating) in (int, float) and 0 <= rating <= 1:
+        fields["rating"] = str(rating)
+    value = row.get("release_date")
+    if isinstance(value, str):
+        try:
+            if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+                fields["releasedate"] = date.fromisoformat(value).strftime("%Y%m%dT000000")
+        except ValueError:
+            pass
+    return fields
+
+
 ART = {"cover": "image", "boxart": "image", "image": "image", "logo": "marquee", "marquee": "marquee",
        "screenshot": "thumbnail", "thumbnail": "thumbnail", "fanart": "fanart", "titleshot": "titleshot"}
 EXTENSION = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
@@ -40,8 +62,9 @@ def frontend_view(pinned, images=None):
             title = fields["title"]
             if not IDENTITY.fullmatch(game) or not xml_text(title, 256):
                 continue
-            metadata = {target: fields[name] for name, target in TEXT.items()
-                        if xml_text(fields.get(name), 4096)}
+            metadata = editorial(fields)
+            if xml_text(fields.get("description"), 4096):
+                metadata["desc"] = fields["description"]
             if images:
                 metadata.update(images.get((system, game), {}))
             playable = system == "gba" and row["strategy"] == "LOCAL_PREPARATION"

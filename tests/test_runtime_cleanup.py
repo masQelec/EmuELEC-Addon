@@ -44,7 +44,7 @@ class RuntimeCleanup(unittest.TestCase):
             run.mkdir()
             projection(catalog_entries((Source("usb-a", home / "roms", True),), {}), run, home)
             names = [item.findtext("name") for item in XML.parse(run / "catalog-systems.cfg").getroot()]
-            self.assertEqual(names, ["custom", "gba"])
+            self.assertEqual(names, ["gba"])
             self.assertEqual(config.read_bytes(), original)
 
     def test_packaging_refuses_old_frontend_protocol(self):

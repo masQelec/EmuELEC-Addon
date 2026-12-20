@@ -315,9 +315,9 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
     remaps.mkdir(mode=0o700, exist_ok=True)
     directory(remaps, workspace_root)
     profile_home = home if home is not None else workspace_root
-    captures = profile_home / "screenshots"
+    captures = (workspace if portable else profile_home) / "screenshots"
     captures.mkdir(mode=0o700, exist_ok=True)
-    directory(captures, profile_home)
+    directory(captures, workspace_root if portable else profile_home)
     if any(char in str(workspace) + str(captures) for char in '\r\n"\\'):
         raise ValueError("Workspace cannot be expressed as a RetroArch setting")
     with tempfile.NamedTemporaryFile(mode="w", dir=workspace, suffix=".cfg") as extra:
@@ -330,7 +330,7 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
                     # In this pinned RetroArch, 4 opens the menu and 2 quits (L3 + R3).
                     'input_menu_toggle_gamepad_combo = "4"\ninput_quit_gamepad_combo = "2"\n'
                     'quit_press_twice = "false"\n')
-        # Captures are device preferences, not part of the portable save contract.
+        # USB captures travel with the save archive; Cloud captures remain private locally.
         extra.write(f'screenshot_directory = "{captures}"\n')
         from retro_preferences import load, directives
         try:
@@ -417,7 +417,12 @@ def projection(entries, run_dir, home):
     # Preserve native user configuration on disk, but never execute its commands.
     systems = XML.Element("systemList")
     from cloud_personal import load, FIELDS
-    personal = load(home)
+    personal = {}
+    if any(entry.source == "cloud" for entry in entries):
+        try:
+            personal = load(home)
+        except (OSError, ValueError):
+            print("EmuELEC: datos personales Cloud no disponibles; conservados sin modificar", flush=True)
     grouped = {}
     for entry in entries:
         grouped.setdefault(entry.system, []).append(entry)
@@ -522,7 +527,10 @@ def main():
             from usb_collections import native_directory, persist
             from usb_gamelist import reconcile
             from cloud_personal import persist as persist_cloud
-            persist_cloud(home, entries, run_dir, key_for)
+            try:
+                persist_cloud(home, entries, run_dir, key_for)
+            except (OSError, ValueError):
+                print("EmuELEC: no se actualizaron los datos personales Cloud", flush=True)
             if any(not source.readonly for source in available):
                 reconcile(entries, available, run_dir, usb_credential, key_for)
             persist(entries, available, run_dir, native_directory(home), usb_credential, key_for, home=home)

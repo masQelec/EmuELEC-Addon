@@ -8,40 +8,17 @@ import re
 import subprocess
 import tempfile
 from threading import Event, Thread
-from datetime import date
 
 from gaming_mixed import MAX_IMAGE, SHA256, canonical, matches
 from gaming_v1 import ProtocolError, installed_command, unique_object, uuid_text
 from library import SYSTEM
 from remote_content import FORMATS
-from gaming_catalog import ART, EXTENSION, xml_text
+from gaming_catalog import ART, EXTENSION, EDITORIAL, editorial, xml_text
 
 VERSION = "gaming-navigation/1"
 LIMIT = 8 * 1024**2
 GAME = re.compile(r"gc-[a-f0-9]{32}")
-EDITORIAL = {"genre": "genre", "developer": "developer", "publisher": "publisher",
-             "players": "players", "region": "region", "language": "lang"}
 OPTIONAL = set(EDITORIAL) | {"resource_revision", "release_date", "rating"}
-
-
-def editorial(row):
-    fields = {target: row[key] for key, target in EDITORIAL.items()
-              if xml_text(row.get(key), 4096)}
-    players = row.get("players")
-    if type(players) is int and players > 0:
-        fields["players"] = str(players)
-    rating = row.get("rating")
-    if type(rating) in (int, float) and 0 <= rating <= 1:
-        fields["rating"] = str(rating)
-    value = row.get("release_date")
-    if isinstance(value, str):
-        try:
-            if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
-                fields["releasedate"] = date.fromisoformat(value).strftime("%Y%m%dT000000")
-        except ValueError:
-            pass
-    return fields
-
 
 class Navigation:
     def __init__(self, command, response):

@@ -21,8 +21,10 @@ def normalize(values):
 
 def load(home):
     parent = home / "retroarch"
-    parent.mkdir(mode=0o700, exist_ok=True)
-    directory(parent, home)
+    try:
+        directory(parent, home)
+    except FileNotFoundError:
+        return {}
     path = parent / "preferences.json"
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)

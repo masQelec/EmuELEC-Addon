@@ -54,12 +54,14 @@ def load(home):
 
 def persist(home, entries, runtime, key_for):
     from usb_gamelist import read_gamelist, projected_marker
-    rows = load(home)
-    original = json.dumps(rows, sort_keys=True)
     groups = {}
     for entry in entries:
         if entry.source == "cloud":
             groups.setdefault(entry.system, set()).add(key_for(entry))
+    if not groups:
+        return
+    rows = load(home)
+    original = json.dumps(rows, sort_keys=True)
     for system, keys in groups.items():
         section = runtime / "catalog" / system
         before, _ = read_gamelist(runtime / ("catalog-baseline-" + system + ".xml"))
