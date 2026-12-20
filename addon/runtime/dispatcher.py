@@ -307,14 +307,18 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
             if hashlib.sha256((bios / name).read_bytes()).digest() != hashlib.sha256(data).digest():
                 raise ValueError("Falló la copia de la BIOS")
         return run_retroarch(command, content, workspace, environment, run, bios,
-                             workspace_root or home, portable)
+                             workspace_root or home, portable, home=home)
 
 
-def run_retroarch(command, content, workspace, environment, run, bios, workspace_root, portable):
+def run_retroarch(command, content, workspace, environment, run, bios, workspace_root, portable, *, home=None):
     remaps = workspace / "remaps"
     remaps.mkdir(mode=0o700, exist_ok=True)
     directory(remaps, workspace_root)
-    if any(char in str(workspace) for char in '\r\n"\\'):
+    profile_home = home if home is not None else workspace_root
+    captures = profile_home / "screenshots"
+    captures.mkdir(mode=0o700, exist_ok=True)
+    directory(captures, profile_home)
+    if any(char in str(workspace) + str(captures) for char in '\r\n"\\'):
         raise ValueError("Workspace cannot be expressed as a RetroArch setting")
     with tempfile.NamedTemporaryFile(mode="w", dir=workspace, suffix=".cfg") as extra:
         extra.write(f'system_directory = "{bios}"\n'
@@ -326,11 +330,8 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
                     # In this pinned RetroArch, 4 opens the menu and 2 quits (L3 + R3).
                     'input_menu_toggle_gamepad_combo = "4"\ninput_quit_gamepad_combo = "2"\n'
                     'quit_press_twice = "false"\n')
-        if portable:
-            captures = workspace / "screenshots"
-            captures.mkdir(mode=0o700, exist_ok=True)
-            directory(captures, workspace_root)
-            extra.write(f'screenshot_directory = "{captures}"\n')
+        # Captures are device preferences, not part of the portable save contract.
+        extra.write(f'screenshot_directory = "{captures}"\n')
         extra.flush()
         command += ["--appendconfig", extra.name, "--save", str(workspace / "game.srm"),
                     "--savestate", str(workspace / "game.state")]

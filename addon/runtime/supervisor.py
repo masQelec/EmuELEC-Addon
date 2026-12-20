@@ -857,7 +857,8 @@ def verify_trusted_install(root, *, pilot=False):
                           "runtime/usb_collections.py",
                           "runtime/engines.py"))
         if (root / "runtime/scraper_service.py").is_file():
-            paths.append("runtime/scraper_service.py")
+            paths.extend(("runtime/scraper_service.py", "runtime/scraper_credentials.py"))
+        paths.append("runtime/theme_setup.py")
         if (root / "runtime/gaming_session.py").is_file():
             paths.extend(("runtime/gaming_mixed.py",
                           "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
