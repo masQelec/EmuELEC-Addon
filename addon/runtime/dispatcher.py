@@ -332,6 +332,11 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
                     'quit_press_twice = "false"\n')
         # Captures are device preferences, not part of the portable save contract.
         extra.write(f'screenshot_directory = "{captures}"\n')
+        from retro_preferences import load, directives
+        try:
+            extra.write(directives(load(profile_home)))
+        except (OSError, ValueError):
+            print("EmuELEC: preferencias RetroArch no válidas; usando configuración base", flush=True)
         extra.flush()
         command += ["--appendconfig", extra.name, "--save", str(workspace / "game.srm"),
                     "--savestate", str(workspace / "game.state")]
