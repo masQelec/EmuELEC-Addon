@@ -1,14 +1,14 @@
 [Unit]
 Description=Bind persistent EmuELEC data into systemd private state
 DefaultDependencies=no
-RequiresMountsFor=/storage/.masqelec-retro
+RequiresMountsFor=/storage/.kodi/userdata/addon_data/script.emuelec.masqelec/runtime
 Requires=masqelec-retro-storage.service
 After=masqelec-retro-storage.service
 Before=umount.target
 Conflicts=umount.target
 
 [Mount]
-What=/storage/.masqelec-retro/data
+What=/storage/.kodi/userdata/addon_data/script.emuelec.masqelec/runtime/data
 Where=/var/lib/private/masqelec_retro
 Type=none
 Options=bind,nosuid,nodev,noexec

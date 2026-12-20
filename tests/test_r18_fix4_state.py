@@ -27,7 +27,7 @@ class StateDirectoryTests(unittest.TestCase):
         self.mounts = [
             Mount(1, 0, "7:0", "/", Path("/"), "squashfs", True, True),
             Mount(2, 1, "8:3", "/", self.storage, "ext4", True, False),
-            Mount(3, 1, "8:3", "/.masqelec-retro/data", self.home, "ext4", False, False),
+            Mount(3, 1, "8:3", "/.kodi/userdata/addon_data/script.emuelec.masqelec/runtime/data", self.home, "ext4", False, False),
         ]
 
     def check_alias(self):

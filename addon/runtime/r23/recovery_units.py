@@ -8,6 +8,7 @@ import stat
 from tempfile import NamedTemporaryFile
 
 from r13.path_trust import TrustedTree, descriptor_mount
+from profile_storage import MOUNT_UNIT, migrate_mount
 
 UNIT_DIRECTORY = Path("/storage/.config/system.d")
 UNITS = (
@@ -107,7 +108,7 @@ def add_missing(destination, content):
     return True
 
 
-def provision(package, call):
+def provision(package, call, *, verify_empty):
     destination = UNIT_DIRECTORY
     # KodiELEC's existing root:root 0775 directory needs group writes removed
     # before the standard trust check. Other owners, links and modes fail closed.
@@ -134,6 +135,7 @@ def provision(package, call):
             if not 0 < len(content[name]) <= 16384:
                 raise ValueError("Unidad EmuELEC inválida")
         source.verify(expected)
+        migrate_mount(destination, content[MOUNT_UNIT], call, verify_empty=verify_empty)
         changed = add_missing(destination, content)
     if changed:
         call("systemctl", "daemon-reload")

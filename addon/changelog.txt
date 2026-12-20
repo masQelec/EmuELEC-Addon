@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.7 · Desarrollo
+
+- Ubica el perfil persistente de EmulationStation y GamingCloud en el userdata del addon. Migra una sola vez el perfil anterior con copia de recuperación, conservando el bind privado y los datos USB.
+
 ## 1.0.6 · Desarrollo
 
 - Prepara los directorios privados de EmulationStation antes de montar las colecciones temporales de systemd. Corrige el inicio con perfil nuevo sin relajar permisos.

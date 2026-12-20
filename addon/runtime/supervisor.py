@@ -18,6 +18,7 @@ import sys
 import time
 
 from r13.path_trust import TrustedTree
+from profile_storage import PROFILE_DATA
 from r23.launch_gate import LaunchCancelled, LaunchGate
 
 ISOLATION = "masqelec-retro-isolation.service"
@@ -29,7 +30,7 @@ JOURNAL_PATH = "/storage/.config/masqelec-retro-prototype-supervisor"
 LOCK_PATH = "/run/masqelec-retro-control"
 DATA_PATH = "/var/lib/masqelec_retro"
 PRIVATE_DATA = Path("/var/lib/private/masqelec_retro")
-PERSISTENT_DATA = Path("/storage/.masqelec-retro/data")
+PERSISTENT_DATA = PROFILE_DATA
 DATA_MOUNT = "var-lib-private-masqelec_retro.mount"
 RUNTIME_USER = "masqelec-retro"
 CGROUP_ROOTS = (Path("/sys/fs/cgroup"), Path("/sys/fs/cgroup/systemd"),
@@ -801,7 +802,7 @@ class Systemd:
 
 def verify_trusted_install(root, *, pilot=False):
     paths = ["runtime/supervisor.py", "runtime/seccomp-launch", "runtime/frontend.sh",
-             "runtime/retro-kodi-launch", "runtime/storage-setup.py", "lib/libseccomp.so.2",
+             "runtime/retro-kodi-launch", "runtime/storage-setup.py", "runtime/profile_storage.py", "lib/libseccomp.so.2",
              "bin/emulationstation", "bin/retroarch", "runtime/r13/path_trust.py"]
     if (root / "r15-engines.json").exists() or (root / "r15-engines.json").is_symlink():
         paths.extend(("r15-engines.json", "runtime/r15/dispatch.py", "runtime/r14/library.py",
@@ -956,11 +957,12 @@ def main():
             try:
                 gate.check_cancelled()
                 restore_launch_modes(root)
-                provision(root, Systemd.call)
+                provision(root, Systemd.call, verify_empty=Systemd(root).verify_empty_cgroup)
             except LaunchCancelled:
                 gate.publish("CANCELLED")
                 return 0
-            except (OSError, ValueError, subprocess.SubprocessError):
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                print(f"EmuELEC: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
                 gate.publish("RECOVERY_SETUP_FAILED")
                 return 2
         command = launch_command(sys.executable, Path(__file__).resolve(), gaming_options,

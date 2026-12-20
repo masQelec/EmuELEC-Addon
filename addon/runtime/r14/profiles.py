@@ -8,6 +8,7 @@ import stat
 import sys
 
 from r13.path_trust import LOCAL_FILESYSTEMS, check_node, descriptor_mount, read_mounts
+from profile_storage import PROFILE_DATA
 
 SHA = re.compile(r"[a-f0-9]{64}")
 STATE_ALIAS = Path("/var/lib/masqelec_retro")
@@ -47,7 +48,7 @@ def state_directory(path):
     if len(home_rows) != 1:
         raise ValueError("Missing or stacked DynamicUser state mount")
     target, = home_rows
-    expected_root = Path(storage.root) / ".masqelec-retro/data"
+    expected_root = Path(storage.root) / PROFILE_DATA.relative_to("/storage")
     current_link = STATE_ALIAS.lstat()
     if (storage.target != STORAGE or target.mount_id != mount_at(home)
             or target.device != storage.device or target.fs != storage.fs

@@ -3,6 +3,8 @@
 from pathlib import Path
 import stat
 
+from profile_storage import PROFILE_PARENT, private_parent as prepare_userdata
+
 
 def private_parent(path):
     path.mkdir(mode=0o700, exist_ok=True)
@@ -12,7 +14,8 @@ def private_parent(path):
 
 
 def main():
-    persistent = Path("/storage/.masqelec-retro")
+    prepare_userdata()
+    persistent = PROFILE_PARENT
     private = Path("/var/lib/private")
     for parent in (persistent.parent, private.parent):
         s = parent.lstat()

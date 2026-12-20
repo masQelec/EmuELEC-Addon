@@ -96,7 +96,7 @@ class EntrypointTrustTests(unittest.TestCase):
         self.game.write_text("import sys\nprint(sys.stdin.read())\n")
         self.emuelec = self.root / "emuelec"
         for name in ("runtime/supervisor.py", "runtime/seccomp-launch", "runtime/frontend.sh",
-                     "runtime/retro-kodi-launch", "runtime/storage-setup.py", "lib/libseccomp.so.2",
+                     "runtime/retro-kodi-launch", "runtime/storage-setup.py", "runtime/profile_storage.py", "lib/libseccomp.so.2",
                      "bin/emulationstation", "bin/retroarch", "runtime/r13/path_trust.py"):
             target = self.emuelec / name
             target.parent.mkdir(parents=True, exist_ok=True)
