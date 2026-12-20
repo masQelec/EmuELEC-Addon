@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 from threading import Event, Thread
+from datetime import date
 
 from gaming_mixed import MAX_IMAGE, SHA256, canonical, matches
 from gaming_v1 import ProtocolError, installed_command, unique_object, uuid_text
@@ -18,6 +19,28 @@ from gaming_catalog import ART, EXTENSION, xml_text
 VERSION = "gaming-navigation/1"
 LIMIT = 8 * 1024**2
 GAME = re.compile(r"gc-[a-f0-9]{32}")
+EDITORIAL = {"genre": "genre", "developer": "developer", "publisher": "publisher",
+             "players": "players", "region": "region", "language": "lang"}
+OPTIONAL = set(EDITORIAL) | {"resource_revision", "release_date", "rating"}
+
+
+def editorial(row):
+    fields = {target: row[key] for key, target in EDITORIAL.items()
+              if xml_text(row.get(key), 4096)}
+    players = row.get("players")
+    if type(players) is int and players > 0:
+        fields["players"] = str(players)
+    rating = row.get("rating")
+    if type(rating) in (int, float) and 0 <= rating <= 1:
+        fields["rating"] = str(rating)
+    value = row.get("release_date")
+    if isinstance(value, str):
+        try:
+            if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+                fields["releasedate"] = date.fromisoformat(value).strftime("%Y%m%dT000000")
+        except ValueError:
+            pass
+    return fields
 
 
 class Navigation:
@@ -45,7 +68,7 @@ class Navigation:
         self.games = index["games"]
         for game, row in self.games.items():
             if (not matches(GAME, game) or not isinstance(row, dict)
-                    or set(row) - {"resource_revision"} != {
+                    or set(row) - OPTIONAL != {
                         "platform", "format", "title", "description", "images", "availability"}
                     or not matches(SYSTEM, row["platform"]) or not matches(SYSTEM, row["format"])
                     or not xml_text(row["title"], 256)
@@ -91,7 +114,9 @@ class Navigation:
                  "UNVERIFIED": "GamingCloud"}[self.storage]
         for game, row in self.games.items():
             system = row["platform"]
-            metadata = {"desc": row["description"]} if row["description"] else {}
+            metadata = editorial(row)
+            if row["description"]:
+                metadata["desc"] = row["description"]
             for name, image in row["images"].items():
                 path = directory / (image["sha256"] + EXTENSION[image["type"]])
                 metadata[ART[name]] = str(path)
