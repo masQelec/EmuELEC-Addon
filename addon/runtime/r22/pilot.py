@@ -38,7 +38,7 @@ PLATFORM = "Amlogic-ng.arm"
 ENGINE_FILES = {
     "bin/retroarch": "52b2ffa869e0ac15421b1a4d2155e63f2dcc5a225d135ae8054ab410e0ced694",
     "cores/mgba_libretro.so": "faf2ce85dc306401c3ba7b535bfd09b672d8e23f13ad4d41fdd0f3902f498210",
-    "config/nes.cfg": "c089224a258f487f7fba36b8d6b111d55efd93c1bbdbdefaacf8785a1ab6c2ae",
+    "config/nes.cfg": "b5f1c67571eea92a8772451ece3d3741a14cb515daeed38528cc4de867eb75e9",
 }
 BLOCKED = "CLOUD_RESOURCE_UNVERIFIED"
 CONTENT = Path("/run/masqelec-r22/advance-wars-2.gba")

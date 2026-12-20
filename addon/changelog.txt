@@ -1,4 +1,8 @@
 # Changelog
+## 1.0.2 · Desarrollo
+
+- Sincroniza el registro de motores con los perfiles canónicos al empaquetar, preservando la verificación del runtime fijado. Conserva la prueba alsathread.
+
 ## 1.0.1 · Desarrollo
 
 - Prueba física de audio: controlador alsathread en el perfil Libretro común; pendiente de homologación. Sin cambios de HDMI, vídeo o latencia.

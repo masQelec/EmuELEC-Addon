@@ -1,6 +1,7 @@
 """Build a Kodi ZIP from the canonical addon and the pinned NG or NE runtime."""
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import stat
@@ -107,6 +108,20 @@ def main():
             continue
         install_data(out, records, name, source.read_bytes())
         (out / name).chmod(stat.S_IMODE(source.stat().st_mode) & ~0o022)
+    # The pinned runtime registry is authenticated before overlaying source.
+    # Only canonical configuration files may change its engine hashes.
+    registry_name = "r15-engines.json"
+    registry = json.loads((base / registry_name).read_bytes())
+    original = read_manifest(base)
+    for name, digest in registry["sha256"].items():
+        if original.get(name) != digest:
+            raise ValueError(f"Invalid pinned engine registry: {name}")
+        if records.get(name) != digest:
+            if name not in {"config/nes.cfg", "config/pcsx.cfg"} or not (ADDON / name).is_file():
+                raise ValueError(f"Unexpected engine overlay: {name}")
+            registry["sha256"][name] = records[name]
+    install_data(out, records, registry_name,
+                 (json.dumps(registry, indent=2, sort_keys=True) + "\n").encode())
     with Image.open(out / "resources/fanart.jpg") as fanart, Image.open(out / "resources/icon.png") as icon:
         for width, height in ((1280, 720), (1920, 1080)):
             scaled = fanart.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)

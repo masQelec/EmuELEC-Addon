@@ -12,4 +12,4 @@ python3 -B tools/package.py ng "$RUNTIME_NG" dist/ng/script.emuelec.masqelec
 python3 -B tools/package.py ne "$RUNTIME_NE" dist/ne/script.emuelec.masqelec
 ```
 
-Cada salida contiene `script.emuelec.masqelec-1.0.1.zip`, su comprobante SHA-256 y el manifiesto interno. Instalar el ZIP de la ABI del decodificador desde Kodi en una ventana autorizada. Mantener el candidato anterior disponible para retroceder.
+Cada salida contiene `script.emuelec.masqelec-1.0.2.zip`, su comprobante SHA-256 y el manifiesto interno. Instalar el ZIP de la ABI del decodificador desde Kodi en una ventana autorizada. Mantener el candidato anterior disponible para retroceder.

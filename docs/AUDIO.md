@@ -11,3 +11,7 @@ El perfil empaquetado usa `alsa`, `fbdev_mali`, vsync y vídeo sin hilo separado
 ## 1.0.1 — prueba A
 
 El operador comprobó ALSA, Threads y la cadena `alsathread` en el binario NG instalado. Esto no acredita todavía la inicialización del controlador. Se cambia únicamente el driver del perfil común `nes.cfg`; PCSX, HDMI, vídeo y latencia se conservan. El perfil común también afecta a otros núcleos y a NE, pendientes de homologación. Validar audio audible, estado PCM y journal durante al menos 60 segundos de GBA estable, velocidad y retorno a Kodi. No declarar resuelto hasta la prueba física.
+
+## 1.0.2 — reparación del empaquetado
+
+MASTER NG 1.0.1: tres intentos USB_GBA_READ_OK seguidos de Engine integrity mismatch y status=2. No se llegó a acreditar el arranque de RetroArch con alsathread. El empaquetador conserva la verificación del runtime original y sincroniza únicamente los hashes de perfiles canónicos autorizados; el piloto R22 conserva su comprobación explícita con el nuevo hash. Pendiente de empaquetado y prueba física.
