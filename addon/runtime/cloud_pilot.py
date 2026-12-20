@@ -9,11 +9,11 @@ import sys
 from uuid import UUID
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+    sys.path.insert(0, str(Path(__file__).absolute().parent))
 
-from r13.path_trust import descriptor_mount, read_mounts, TrustedTree
-from r14.profiles import state_directory
-from r15.dispatch import ABI, artifacts, private_workspace, retroarch
+from path_trust import descriptor_mount, read_mounts, TrustedTree
+from profiles import state_directory
+from dispatcher import ABI, artifacts, private_workspace, retroarch
 
 
 REVISION = "622f59141d519f850b69750dc85ec700c6542d68"
@@ -113,7 +113,7 @@ def verify_content():
 
 
 def engine_files(runtime):
-    registry = json.loads((runtime / "r15-engines.json").read_bytes())
+    registry = json.loads((runtime / "engines.json").read_bytes())
     if registry["platform"] != PLATFORM or (runtime / "platform.txt").read_text().strip() != PLATFORM:
         raise ValueError("The pilot requires the NG runtime")
     if any(registry["sha256"].get(name) != checksum for name, checksum in ENGINE_FILES.items()):
@@ -142,4 +142,4 @@ def launch(runtime, home, *, run=subprocess.run):
 
 
 if __name__ == "__main__":
-    sys.exit(launch(Path(__file__).absolute().parents[2], os.environ["MASQELEC_DATA"]))
+    sys.exit(launch(Path(__file__).absolute().parents[1], os.environ["MASQELEC_DATA"]))

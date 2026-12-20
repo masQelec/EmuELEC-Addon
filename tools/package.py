@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import stat
+import struct
 from xml.etree import ElementTree as XML
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -15,8 +16,14 @@ RUNTIME_MANIFEST = {
     "ng": "5360c7b2b92ccff4794d1639f806432939deb279ac69aad51fab01317d3c3baf",
     "ne": "e56368034f22c4ea7c17a3238a70cade641cb36cf6b77541b895a802937ed63f",
 }
-NG_ONLY = ("runtime/r22/", "runtime/r24/", "runtime/r13/gaming_mixed.py")
-REMOVED = {"runtime/gaming_v1.py"}
+NG_ONLY = {"runtime/cloud_pilot.py", "runtime/cloud_game.py", "runtime/cloud_navigation.py",
+           "runtime/gaming_catalog.py", "runtime/gaming_session.py", "runtime/gaming_mixed.py"}
+# Historical directories in the accredited base are replaced by the canonical flat runtime.
+LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
+                        ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
+REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
+FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
+FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch")
 
 def sha(path):
     with path.open("rb") as stream:
@@ -79,11 +86,31 @@ def pack(out, records):
     print(f"ZIP_SHA256={digest}")
 
 
+def frontend_bytes(directory, arch):
+    binary = directory / "emulationstation"
+    receipt = json.loads((directory / "frontend-build.json").read_bytes())
+    patches = {name: sha(Path(__file__).resolve().parent / "src" / name) for name in FRONTEND_PATCHES}
+    data = binary.read_bytes()
+    if receipt != {"arch": arch, "source": FRONTEND_SOURCE,
+                   "sha256": hashlib.sha256(data).hexdigest(), "patches": patches}:
+        raise ValueError("Frontend build receipt does not match the catalog patch")
+    expected = (1, 40) if arch == "ng" else (2, 183)
+    if (len(data) < 64 or data[:4] != b"\x7fELF" or data[5:7] != b"\x01\x01"
+            or (data[4], struct.unpack_from("<H", data, 18)[0]) != expected):
+        raise ValueError("Frontend has the wrong ABI")
+    if arch == "ng" and struct.unpack_from("<I", data, 36)[0] & 0x600 != 0x400:
+        raise ValueError("Frontend has the wrong ARM floating point ABI")
+    if not all(token in data for token in (b"MASQELEC_CATALOG", b"catalog-systems.cfg", b".game")):
+        raise ValueError("Frontend does not contain the new catalog protocol")
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arch", choices=tuple(RUNTIME_MANIFEST))
     parser.add_argument("runtime", type=Path, help="directory with the pinned runtime and SHA256SUMS")
     parser.add_argument("output", type=Path, help="new directory named script.emuelec.masqelec")
+    parser.add_argument("--frontend-build", required=True, type=Path, help="catalog frontend build directory for this ABI")
     args = parser.parse_args()
     base, out = args.runtime.resolve(strict=True), args.output.resolve()
     identity = XML.parse(ADDON / "addon.xml").getroot()
@@ -93,8 +120,10 @@ def main():
         parser.error("runtime manifest does not match the selected architecture")
     records = read_manifest(base)
     verify_tree(base, records)
-    for name in REMOVED:
-        records.pop(name, None)
+    frontend = frontend_bytes(args.frontend_build.resolve(strict=True), args.arch)
+    records = {name: digest for name, digest in records.items()
+               if name not in REMOVED and not name.startswith(LEGACY_PREFIXES)
+               and not (args.arch == "ne" and name in NG_ONLY)}
     out.mkdir(parents=True, mode=0o755)
     for name in records:
         target = out / name
@@ -104,20 +133,22 @@ def main():
         name = source.relative_to(ADDON).as_posix()
         if not source.is_file() or "__pycache__" in source.parts or source.suffix == ".pyc":
             continue
-        if args.arch == "ne" and name.startswith(NG_ONLY):
+        if args.arch == "ne" and name in NG_ONLY:
             continue
         install_data(out, records, name, source.read_bytes())
         (out / name).chmod(stat.S_IMODE(source.stat().st_mode) & ~0o022)
+    install_data(out, records, "bin/emulationstation", frontend)
+    (out / "bin/emulationstation").chmod(0o755)
     # The pinned runtime registry is authenticated before overlaying source.
     # Only canonical configuration files may change its engine hashes.
-    registry_name = "r15-engines.json"
-    registry = json.loads((base / registry_name).read_bytes())
+    registry_name = "engines.json"
+    registry = json.loads((base / "r15-engines.json").read_bytes())
     original = read_manifest(base)
     for name, digest in registry["sha256"].items():
         if original.get(name) != digest:
             raise ValueError(f"Invalid pinned engine registry: {name}")
         if records.get(name) != digest:
-            if name not in {"config/nes.cfg", "config/pcsx.cfg"} or not (ADDON / name).is_file():
+            if name != "bin/emulationstation" and (name not in {"config/nes.cfg", "config/pcsx.cfg"} or not (ADDON / name).is_file()):
                 raise ValueError(f"Unexpected engine overlay: {name}")
             registry["sha256"][name] = records[name]
     install_data(out, records, registry_name,

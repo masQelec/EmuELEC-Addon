@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from r14.profiles import prepare_collection_mountpoints
+from profiles import prepare_collection_mountpoints
 
 
 class Mountpoints(unittest.TestCase):
@@ -42,7 +42,7 @@ class Mountpoints(unittest.TestCase):
                     return info
                 return SimpleNamespace(st_mode=info.st_mode, st_uid=0, st_gid=0)
 
-            with patch("r14.profiles.os.fstat", fstat), patch("r14.profiles.os.fchown") as chown:
+            with patch("profiles.os.fstat", fstat), patch("profiles.os.fchown") as chown:
                 prepare_collection_mountpoints(root)
             if owner != (0, 0):
                 self.assertEqual(chown.call_count, 2)
@@ -73,6 +73,6 @@ class Mountpoints(unittest.TestCase):
             self.assertEqual(config.read_text(), "existing")
 
     def test_rejects_nested_mount(self):
-        with TemporaryDirectory() as work, patch("r14.profiles.descriptor_mount", side_effect=[1, 2]):
+        with TemporaryDirectory() as work, patch("profiles.descriptor_mount", side_effect=[1, 2]):
             with self.assertRaises(PermissionError):
                 prepare_collection_mountpoints(Path(work))

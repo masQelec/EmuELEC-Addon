@@ -8,9 +8,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from r13.storage import Mount
-from r23.launch_gate import LaunchGate
-from r23.recovery_units import LAUNCH_FILES, UNITS, add_missing, secure_unit_directory, verify_launch_modes
+from storage import Mount
+from launch_gate import LaunchGate
+from recovery_units import LAUNCH_FILES, UNITS, add_missing, secure_unit_directory, verify_launch_modes
 from supervisor import Journal, Supervisor, cloud_absent, launch_command
 
 
@@ -39,7 +39,7 @@ class Startup(unittest.TestCase):
             platform.stop_kodi.assert_not_called()
 
     def test_cloud_timeout_is_diagnostic_and_cancelled_without_stopping_kodi(self):
-        from r13.gaming_v1 import GamingTimeout
+        from gaming_v1 import GamingTimeout
 
         with TemporaryDirectory() as work:
             gate, journal, platform = self.fixtures(Path(work))

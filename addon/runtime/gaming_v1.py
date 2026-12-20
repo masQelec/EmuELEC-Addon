@@ -8,7 +8,7 @@ import time
 from uuid import UUID, uuid4
 from xml.etree import ElementTree
 
-from r13.path_trust import TrustedTree
+from path_trust import TrustedTree
 
 SOURCE = {"LOCAL", "USB"}
 POLL_INTERVAL = 0.75
@@ -171,7 +171,7 @@ class Gaming:
 
     def prepare(self, source, *, resources=(), max_wait=20):
         if source == "CLOUD":
-            from r22.pilot import RESOURCE
+            from cloud_pilot import RESOURCE
 
             if self.pilot is None or tuple(resources) != (RESOURCE,):
                 raise ProtocolError("CLOUD_RESOURCE_UNVERIFIED")

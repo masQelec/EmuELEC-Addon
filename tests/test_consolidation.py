@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree as XML
 
-from r13.storage import Source
-from r14.presentation import defaults
-from r15.dispatch import catalog_entries, key_for, local_game, projection
+from storage import Source
+from presentation import defaults
+from dispatcher import catalog_entries, key_for, local_game, projection
 
 
 class USBMetadata(unittest.TestCase):
@@ -45,9 +45,13 @@ class USBMetadata(unittest.TestCase):
         run = self.root / "run"
         run.mkdir()
         projection(first, run, self.root)
-        rows = XML.parse(run / "r15-catalog/gba/gamelist.xml").getroot()
+        systems = XML.parse(run / "catalog-systems.cfg").getroot()
+        self.assertEqual([node.findtext("name") for node in systems], ["gba"])
+        self.assertEqual(systems[0].findtext("theme"), "gba")
+        self.assertEqual(systems[0].findtext("extension"), ".game")
+        rows = XML.parse(run / "catalog/gba/gamelist.xml").getroot()
         game = rows[0]
-        self.assertEqual(game.findtext("path"), f"./{key_for(first[0])}.r15")
+        self.assertEqual(game.findtext("path"), f"./{key_for(first[0])}.game")
         self.assertIn("USB de solo lectura, sin guardado", game.findtext("name"))
         self.assertEqual(game.findtext("image"), str(alpha.roms / "gba/images/cover.png"))
         self.assertEqual(game.findtext("desc"), "Descripción")
@@ -86,7 +90,7 @@ class USBMetadata(unittest.TestCase):
             calls.append(save)
             return SimpleNamespace(returncode=0)
 
-        with patch("r15.dispatch.artifacts", side_effect=lambda root, records, name, abi=None: root / name):
+        with patch("dispatcher.artifacts", side_effect=lambda root, records, name, abi=None: root / name):
             self.assertEqual(local_game(entry, source, home, self.root,
                                         {"platform": "Amlogic-ng.arm", "sha256": {}}, {},
                                         run=launch, runtime_dir=runtime), 0)

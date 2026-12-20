@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-from r13.gaming_v1 import Gaming, ProtocolError
+from gaming_v1 import Gaming, ProtocolError
 from supervisor import Journal, Supervisor
 
 BOOT = "efcf2d0d-b2b5-4aac-857b-81b9a0eecf31"

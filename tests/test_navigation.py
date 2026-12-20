@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from r13.gaming_mixed import canonical
-from r24.navigation import Navigation
-from r24.session import Session, token_for
+from gaming_mixed import canonical
+from cloud_navigation import Navigation
+from gaming_session import Session, token_for
 
 LIBRARY = "11111111-2222-4333-8444-555555555555"
 GAME = "gc-" + "0" * 32

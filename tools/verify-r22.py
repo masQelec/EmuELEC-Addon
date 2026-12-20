@@ -14,8 +14,8 @@ from lib.gaming_catalog_runtime import schema_validator
 from lib.gaming_github import CONTENT_PATH
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from r15.dispatch import catalog_entries, key_for, projection, select
-from r22.pilot import (BLOCKED, ENGINE_FILES, GAME, GENERATION, KEY_ID, LIBRARY, PLATFORM, PUBLIC_KEY,
+from dispatcher import catalog_entries, key_for, projection, select
+from cloud_pilot import (BLOCKED, ENGINE_FILES, GAME, GENERATION, KEY_ID, LIBRARY, PLATFORM, PUBLIC_KEY,
                        RESOURCE, REVISION, ROM, SYSTEM, engine_files)
 
 

@@ -37,16 +37,16 @@ class HandoffTests(unittest.TestCase):
             "local_root": str(self.area / "local"), "usb_uuids": [UUID], "usb_rom_root": "usb"}))
         (self.data / ".r15/sources.json").chmod(0o600)
         (self.area / "platform.txt").write_text("Amlogic-ng.arm")
-        (self.area / "r15-engines.json").write_text('{"platform":"Amlogic-ng.arm"}')
-        for part in ("r13", "r14", "r15", "r16"):
-            shutil.copytree(ADDON / "runtime" / part, self.runtime / part,
-                            ignore=shutil.ignore_patterns("__pycache__"))
+        (self.area / "engines.json").write_text('{"platform":"Amlogic-ng.arm"}')
+        for module in (ADDON / "runtime").glob("*.py"):
+            if module.name not in {"gaming_catalog.py", "gaming_session.py", "cloud_game.py", "cloud_navigation.py", "cloud_pilot.py"}:
+                shutil.copyfile(module, self.runtime / module.name)
         shutil.copyfile(REPO / "addon/runtime/frontend.sh", self.runtime / "frontend.sh")
-        fixed_dispatch = self.runtime / "r15/dispatch.py"
+        fixed_dispatch = self.runtime / "dispatcher.py"
         body = fixed_dispatch.read_text()
         # Substitute only kernel observations for the two synthetic source folders.
         fixture = f'''
-from r13.storage import Mount
+from storage import Mount
 USB_PROTECTION = Path({str(self.credential)!r})
 observed_mounts = lambda: [
     Mount("/dev/sdb1", Path({str(self.area)!r}), "ext4", False),
@@ -66,10 +66,10 @@ def observed_block_devices(*, protection, **kwargs):
         es.write_text('''#!/bin/sh
 set -eu
 [ -z "${R18_PARENT_SECRET+x}" ]
-if [ -n "${MASQELEC_R15_CATALOG:-}" ]; then
+if [ -n "${MASQELEC_CATALOG:-}" ]; then
     [ -z "${MASQELEC_PILOT_PROGRESS+x}" ]
     printf 'CATALOG_SOURCE=%s\\n' "$MASQELEC_R15_SOURCE"
-    for entry in "$MASQELEC_R15_CATALOG"/nes/gamelist.xml; do cat "$entry"; done
+    for entry in "$MASQELEC_CATALOG"/nes/gamelist.xml; do cat "$entry"; done
 else
     [ -e "$MASQELEC_PILOT_PROGRESS" ]
     if [ ! -e "$XDG_RUNTIME_DIR/launched" ]; then
@@ -141,7 +141,7 @@ fi
 
         with patch.object(platform, "call", side_effect=capture), \
                 patch("supervisor.LOCK_PATH", self.area), \
-                patch("r13.storage.usb_protection_snapshot", return_value={"fixture": True}):
+                patch("storage.usb_protection_snapshot", return_value={"fixture": True}):
             platform.start_frontend()
         command, = commands
         self.assertFalse(any("RuntimeMaxSec" in item for item in command))

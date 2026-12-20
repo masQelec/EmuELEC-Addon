@@ -13,7 +13,7 @@ from supervisor import DATA_MOUNT, Journal, Supervisor, Systemd, launch_command
 
 class RuntimeCompatibility(unittest.TestCase):
     def test_dispatch_preserves_existing_identity_proofs_with_kodi_settings(self):
-        from r15 import dispatch
+        import dispatcher as dispatch
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -64,7 +64,7 @@ class RuntimeCompatibility(unittest.TestCase):
 
     def test_normal_projection_hides_only_the_old_diagnostic_system(self):
         from xml.etree import ElementTree as ET
-        from r15.dispatch import projection
+        from dispatcher import projection
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -78,7 +78,7 @@ class RuntimeCompatibility(unittest.TestCase):
             )
             configuration.write_text(legacy)
             projection([], root, root)
-            result = ET.parse(root / "r15-es_systems.cfg")
+            result = ET.parse(root / "catalog-systems.cfg")
             self.assertEqual([node.text for node in result.findall("./system/name")], ["cloud-c13"])
             self.assertEqual(configuration.read_text(), legacy)
 
@@ -120,7 +120,7 @@ class Recovery(unittest.TestCase):
     def test_profile_is_passed_read_only_to_the_existing_runtime_unit(self):
         with tempfile.TemporaryDirectory() as tmp:
             platform = Systemd(Path(tmp))
-            (Path(tmp) / "r15-engines.json").touch()
+            (Path(tmp) / "engines.json").touch()
             platform.admitted_source = "USB"
             platform.source_preferences = {
                 "local_root": "/storage/roms", "usb_uuids": ["test-uuid"], "usb_rom_root": "roms",
@@ -135,7 +135,7 @@ class Recovery(unittest.TestCase):
                         captured[name] = json.loads(Path(path).read_text())
 
             with patch.object(platform, "call", side_effect=unit), patch("supervisor.LOCK_PATH", tmp), \
-                    patch("r13.storage.usb_protection_snapshot", return_value={"fixture": True}):
+                    patch("storage.usb_protection_snapshot", return_value={"fixture": True}):
                 platform.start_frontend()
             self.assertEqual(captured, {"usb-system-disks": {"fixture": True},
                                         "source-preferences": platform.source_preferences})

@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from r13.path_trust import Mount
-from r14 import profiles
+from path_trust import Mount
+import profiles
 
 
 class StateDirectoryTests(unittest.TestCase):

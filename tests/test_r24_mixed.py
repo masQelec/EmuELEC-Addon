@@ -14,12 +14,12 @@ import unittest
 from unittest.mock import Mock, patch
 from uuid import UUID
 
-from r13.gaming_mixed import MAX_ROM, Mixed, parse_view
-from r13.gaming_v1 import ProtocolError
-from r13.storage import local_source, Mount
-from r14.library import combine
-from r24.catalog import frontend_view, image_index, load_view, publish_images
-from r24.session import Session, UNIT, recover, token_for
+from gaming_mixed import MAX_ROM, Mixed, parse_view
+from gaming_v1 import ProtocolError
+from storage import local_source, Mount
+from library import combine
+from gaming_catalog import frontend_view, image_index, load_view, publish_images
+from gaming_session import Session, UNIT, recover, token_for
 from supervisor import Supervisor
 
 
@@ -166,10 +166,10 @@ class Consumer(unittest.TestCase):
                 result = lstat(path)
                 return SimpleNamespace(st_uid=0, st_mode=result.st_mode) if path == lane else result
 
-            with patch("r13.gaming_mixed.uuid4", return_value=UUID(rid)), \
-                    patch("r24.session.HANDOFF", lane), patch("r24.session.CACHE_OBJECT", source), \
+            with patch("gaming_mixed.uuid4", return_value=UUID(rid)), \
+                    patch("gaming_session.HANDOFF", lane), patch("gaming_session.CACHE_OBJECT", source), \
                     patch.object(Path, "lstat", fixture_lstat), \
-                    patch("r24.session.TrustedTree") as trust:
+                    patch("gaming_session.TrustedTree") as trust:
                 trust.return_value.verify.return_value = proof
                 self.assertTrue(session.play(platform, "gba", "advance-wars-2-e"))
             worker[0].join(4)
@@ -190,8 +190,8 @@ class Consumer(unittest.TestCase):
         pinned = parse_view(self.fixture["view_offline"], 100)
         journal, platform = Mock(), Mock()
         journal.state = {"phase": "RUNNING"}
-        with tempfile.TemporaryDirectory() as work, patch("r24.session.HANDOFF", Path(work)), \
-                patch("r13.gaming_mixed.uuid4", return_value=UUID(rid)):
+        with tempfile.TemporaryDirectory() as work, patch("gaming_session.HANDOFF", Path(work)), \
+                patch("gaming_mixed.uuid4", return_value=UUID(rid)):
             self.assertFalse(Session(mixed, pinned, journal).play(platform, "gba", "advance-wars-2-e"))
         platform.call.assert_not_called()
         journal.write.assert_called_with("RUNNING", mixed_reservation=None)

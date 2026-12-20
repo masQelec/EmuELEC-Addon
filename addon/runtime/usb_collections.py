@@ -7,10 +7,10 @@ from pathlib import Path
 import re
 import stat
 
-from r13.master import durable_replace
-from r13.path_trust import read_mounts
-from r14.library import file_under
-from r14.profiles import mount_at
+from editorial import durable_replace
+from path_trust import read_mounts
+from library import file_under
+from profiles import mount_at
 
 COLLECTION_LIMIT = 1024 * 1024
 STABLE_KEY = re.compile(r"[a-f0-9]{64}")
@@ -64,7 +64,7 @@ def native_directory(home):
 
 
 def catalog_paths(entries, runtime, key_for):
-    return {key_for(entry): (entry.source, runtime / "r15-catalog" / entry.system / (key_for(entry) + ".r15"))
+    return {key_for(entry): (entry.source, runtime / "catalog" / entry.system / (key_for(entry) + ".game"))
             for entry in entries if entry.source.startswith("usb-")}
 
 
@@ -83,7 +83,7 @@ def project(entries, sources, runtime, native, key_for):
         file.unlink()
     for name, members in merged.items():
         durable_replace(native / ("custom-" + name + ".cfg"), "".join(row + "\n" for row in members).encode())
-    durable_replace(runtime / "r15-collections.json", json.dumps({
+    durable_replace(runtime / "usb-collections.json", json.dumps({
         "volumes": baseline, "visible": {key: identity for key, (identity, _) in visible.items()},
     }).encode())
 
@@ -109,9 +109,9 @@ def native_members(native, paths):
 
 
 def persist(entries, sources, runtime, native, credential, key_for):
-    from r15.usb_persistence import Personal
+    from usb_persistence import Personal
 
-    baseline = json.loads((runtime / "r15-collections.json").read_bytes())
+    baseline = json.loads((runtime / "usb-collections.json").read_bytes())
     paths = {str(path): key for key, (identity, path) in catalog_paths(entries, runtime, key_for).items()
              if baseline["visible"].get(key) == identity}
     current = native_members(native, paths)

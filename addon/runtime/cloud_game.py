@@ -10,13 +10,13 @@ import subprocess
 import sys
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+    sys.path.insert(0, str(Path(__file__).absolute().parent))
 
-from r13.gaming_mixed import IDENTIFIER, MAX_ROM, SHA256, matches
-from r13.gaming_v1 import uuid_text
-from r13.path_trust import descriptor_mount, read_mounts
-from r14.profiles import state_directory
-from r15.dispatch import ABI, artifacts, private_workspace, retroarch
+from gaming_mixed import IDENTIFIER, MAX_ROM, SHA256, matches
+from gaming_v1 import uuid_text
+from path_trust import descriptor_mount, read_mounts
+from profiles import state_directory
+from dispatcher import ABI, artifacts, private_workspace, retroarch
 
 UNIT = "masqelec-retro-game.service"
 HANDOFF = Path("/run/masqelec-mixed-game")
@@ -47,7 +47,7 @@ def launch(root):
     lane = HANDOFF / ticket["reservation"]
     content = lane / "content.gba"
     verify_content(content, ticket["bytes"], ticket["sha256"])
-    plan = json.loads((root / "r15-engines.json").read_bytes())
+    plan = json.loads((root / "engines.json").read_bytes())
     if plan["platform"] != "Amlogic-ng.arm":
         raise ValueError("GamingCloud de laboratorio requiere NG")
     abi, records = ABI[plan["platform"]], plan["sha256"]
@@ -71,7 +71,7 @@ def launch(root):
 
 if __name__ == "__main__":
     try:
-        sys.exit(launch(Path(__file__).absolute().parents[2]))
+        sys.exit(launch(Path(__file__).absolute().parents[1]))
     except (OSError, ValueError, KeyError) as error:
         print(f"EmuELEC GamingCloud: {error}", flush=True)
         sys.exit(2)

@@ -186,9 +186,9 @@ def main():
 
 
 def prepare(root, interpreter, addon, loading):
-    from r13.storage import validate_source_preferences
-    from r20.migration import migrate_userdata
-    from r23.launch_gate import LaunchGate
+    from storage import validate_source_preferences
+    from userdata_migration import migrate_userdata
+    from launch_gate import LaunchGate
 
     try:
         if migrate_userdata(Path(xbmcvfs.translatePath("special://profile/addon_data"))):

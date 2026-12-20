@@ -9,10 +9,10 @@ import subprocess
 import tempfile
 from threading import Event, Thread
 
-from r13.gaming_mixed import MAX_IMAGE, SHA256, canonical, matches
-from r13.gaming_v1 import ProtocolError, installed_command, unique_object, uuid_text
-from r14.library import SYSTEM
-from r24.catalog import ART, EXTENSION, xml_text
+from gaming_mixed import MAX_IMAGE, SHA256, canonical, matches
+from gaming_v1 import ProtocolError, installed_command, unique_object, uuid_text
+from library import SYSTEM
+from gaming_catalog import ART, EXTENSION, xml_text
 
 VERSION = "gaming-navigation/1"
 LIMIT = 8 * 1024**2

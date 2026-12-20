@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from r13.gaming_v1 import Gaming, GamingTimeout, ProtocolError
+from gaming_v1 import Gaming, GamingTimeout, ProtocolError
 
 
 class Admission(unittest.TestCase):
@@ -45,14 +45,14 @@ class Admission(unittest.TestCase):
     def test_ready_waits_between_observations(self):
         client = self.scenario([{"result": "DRAINING", "reason": "ACTIVE_LEASE"},
                                 {"result": "READY", "blockers": []}])
-        with patch("r13.gaming_v1.time.monotonic", lambda: self.now), patch("r13.gaming_v1.time.sleep", self.advance):
+        with patch("gaming_v1.time.monotonic", lambda: self.now), patch("gaming_v1.time.sleep", self.advance):
             client.prepare("USB")
         self.assertEqual([x[0] for x in self.calls], ["capabilities", "prepare_gaming", "status", "status"])
         self.assertGreaterEqual(self.calls[3][1] - self.calls[2][1], 1.75)
 
     def test_busy_deadline_is_reported_without_replaying_prepare(self):
         client = self.scenario([{"result": "DRAINING", "reason": "ACTIVE_LEASE"}] * 30, deadline=5)
-        with patch("r13.gaming_v1.time.monotonic", lambda: self.now), patch("r13.gaming_v1.time.sleep", self.advance):
+        with patch("gaming_v1.time.monotonic", lambda: self.now), patch("gaming_v1.time.sleep", self.advance):
             with self.assertRaises(GamingTimeout) as error:
                 client.prepare("USB")
         self.assertEqual(error.exception.code, "ADMISSION_TIMEOUT")
@@ -62,7 +62,7 @@ class Admission(unittest.TestCase):
 
     def test_verified_blocker_is_not_ignored(self):
         client = self.scenario([{"result": "BLOCKED", "reason": "CRITICAL_WORK"}])
-        with patch("r13.gaming_v1.time.monotonic", lambda: self.now), patch("r13.gaming_v1.time.sleep", self.advance):
+        with patch("gaming_v1.time.monotonic", lambda: self.now), patch("gaming_v1.time.sleep", self.advance):
             with self.assertRaises(ProtocolError) as error:
                 client.prepare("USB")
         self.assertEqual(error.exception.code, "CRITICAL_WORK")
@@ -81,7 +81,7 @@ class Admission(unittest.TestCase):
             return original(payload, timeout)
 
         client.exchange = exchange
-        with patch("r13.gaming_v1.time.monotonic", lambda: self.now), patch("r13.gaming_v1.time.sleep", self.advance):
+        with patch("gaming_v1.time.monotonic", lambda: self.now), patch("gaming_v1.time.sleep", self.advance):
             client.prepare("USB")
         self.assertTrue(failed)
         self.assertEqual(sum(op == "prepare_gaming" for op, _, _ in self.calls), 1)

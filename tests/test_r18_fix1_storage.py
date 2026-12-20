@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from r13 import storage
-from r15 import dispatch
+import storage
+import dispatcher as dispatch
 
 
 class SettingsStorageTests(unittest.TestCase):

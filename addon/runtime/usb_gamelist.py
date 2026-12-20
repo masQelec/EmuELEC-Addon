@@ -6,9 +6,9 @@ import os
 from pathlib import Path
 from xml.etree import ElementTree as XML
 
-from r14.library import (ART_FIELDS, ART_FORMATS, COUNT_FIELDS, FLAG_FIELDS, GAMELIST_LIMIT,
+from library import (ART_FIELDS, ART_FORMATS, COUNT_FIELDS, FLAG_FIELDS, GAMELIST_LIMIT,
                          TEXT_FIELDS, file_under, gamelist_path, scrape_date)
-from r15.usb_persistence import Personal
+from usb_persistence import Personal
 
 FIELDS = ("name", *TEXT_FIELDS, *FLAG_FIELDS, *COUNT_FIELDS, "lastplayed", *ART_FIELDS)
 
@@ -120,16 +120,16 @@ def update(rows, directory):
 def reconcile(entries, sources, runtime, credential, key_for):
     writable = {source.identity: source for source in sources if not source.readonly}
     for system in sorted({entry.system for entry in entries if entry.source in writable}):
-        section = runtime / "r15-catalog" / system
+        section = runtime / "catalog" / system
         document, _ = read_gamelist(section / "gamelist.xml")
-        previous, _ = read_gamelist(runtime / ("r15-baseline-" + system + ".xml"))
+        previous, _ = read_gamelist(runtime / ("catalog-baseline-" + system + ".xml"))
         baseline = {projected_marker(row, section): row for row in previous.findall("game")}
         projected = {projected_marker(row, section): row for row in document.findall("game")}
         per_source = defaultdict(list)
         for entry in entries:
             if entry.system != system or entry.source not in writable:
                 continue
-            marker = key_for(entry) + ".r15"
+            marker = key_for(entry) + ".game"
             row, before = projected.get(marker), baseline.get(marker)
             if row is None or before is None:
                 continue

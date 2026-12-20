@@ -8,7 +8,7 @@ import shutil
 import stat
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from r13.path_trust import TrustedTree, descriptor_mount, read_mounts
+from path_trust import TrustedTree, descriptor_mount, read_mounts
 
 USERDATA = Path("/storage/.kodi/userdata/addon_data/script.emuelec.masqelec")
 PROFILE_PARENT = USERDATA / "runtime"

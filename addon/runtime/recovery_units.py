@@ -8,7 +8,7 @@ import stat
 import time
 from tempfile import NamedTemporaryFile
 
-from r13.path_trust import TrustedTree, descriptor_mount
+from path_trust import TrustedTree, descriptor_mount
 from profile_storage import CONTROL, MOUNT_UNIT, control_lock, idle, migrate_mount
 
 UNIT_DIRECTORY = Path("/storage/.config/system.d")

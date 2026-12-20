@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import Mock, call
 from uuid import uuid4
 
-from r13.gaming_v1 import Gaming, ProtocolError
-from r22 import pilot
+from gaming_v1 import Gaming, ProtocolError
+import cloud_pilot as pilot
 from supervisor import Journal, Supervisor
 
 

@@ -11,10 +11,10 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree as XML
 
-from r13.storage import Source
-from r15.dispatch import catalog_entries, key_for, projection
-from r15.usb_gamelist import reconcile
-from r15.usb_persistence import Broker
+from storage import Source
+from dispatcher import catalog_entries, key_for, projection
+from usb_gamelist import reconcile
+from usb_persistence import Broker
 import scraper_service as r23
 
 
@@ -113,7 +113,7 @@ class ScraperTest(unittest.TestCase):
             runtime = root / "runtime"
             runtime.mkdir()
             projection(entries, runtime, root)
-            gamelist = runtime / "r15-catalog/gba/gamelist.xml"
+            gamelist = runtime / "catalog/gba/gamelist.xml"
             edited = XML.parse(gamelist)
             date = "20261218T220000"
             XML.SubElement(edited.getroot()[0], "scrap", name="ScreenScraper", date=date)

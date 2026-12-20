@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from r15.dispatch import BIOS_RULES, retroarch, select_bios
+from dispatcher import BIOS_RULES, retroarch, select_bios
 
 
 class BiosSelectionTests(unittest.TestCase):

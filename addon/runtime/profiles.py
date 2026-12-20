@@ -7,7 +7,10 @@ import re
 import stat
 import sys
 
-from r13.path_trust import LOCAL_FILESYSTEMS, check_node, descriptor_mount, read_mounts
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).absolute().parent))
+
+from path_trust import LOCAL_FILESYSTEMS, check_node, descriptor_mount, read_mounts
 from profile_storage import PROFILE_DATA
 
 SHA = re.compile(r"[a-f0-9]{64}")
@@ -167,7 +170,7 @@ def launch(role_file, state, binary, arguments, inherited):
     role = profile.get("role")
     env = {key: value for key, value in inherited.items()
            if not key.startswith("MASQELEC_C13_")}
-    resources = Path(__file__).absolute().parents[1]
+    resources = Path(__file__).absolute().parent
     command = [str(binary), *arguments]
     if role == "MASTER":
         if set(profile) != {"role", "editorial_config", "delta"}:
@@ -178,7 +181,7 @@ def launch(role_file, state, binary, arguments, inherited):
             private_file(delta, home)
         env.update(MASQELEC_C13_ROLE="MASTER", MASQELEC_C13_EDITORIAL_DELTA=str(delta),
                    MASQELEC_C13_EDITORIAL_CONFIG=str(private_file(state_path(profile["editorial_config"], home), home)))
-        command.insert(0, str(resources / "r13/launch-master.sh"))
+        command.insert(0, str(resources / "launch-master.sh"))
     elif role == "CLIENT":
         if set(profile) != {"role", "views", "personal"}:
             raise ValueError("Invalid CLIENT profile fields")

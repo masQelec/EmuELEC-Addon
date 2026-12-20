@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from r13 import gaming_v1, path_trust as trust
+import gaming_v1, path_trust as trust
 from supervisor import verify_trusted_install
 
 PHYSICAL = Path(__file__).resolve().parent / "fixtures"
@@ -97,7 +97,7 @@ class EntrypointTrustTests(unittest.TestCase):
         self.emuelec = self.root / "emuelec"
         for name in ("runtime/supervisor.py", "runtime/seccomp-launch", "runtime/frontend.sh",
                      "runtime/retro-kodi-launch", "runtime/storage-setup.py", "runtime/profile_storage.py", "lib/libseccomp.so.2",
-                     "bin/emulationstation", "bin/retroarch", "runtime/r13/path_trust.py"):
+                     "bin/emulationstation", "bin/retroarch", "runtime/path_trust.py"):
             target = self.emuelec / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.touch()

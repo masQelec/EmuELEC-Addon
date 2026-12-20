@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from r23 import recovery_units as recovery
+import recovery_units as recovery
 
 
 FRONTEND, SUPERVISOR = recovery.SESSION_UNITS

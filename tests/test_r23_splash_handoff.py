@@ -8,7 +8,7 @@ from tempfile import TemporaryFile
 import unittest
 from unittest.mock import Mock, patch
 
-from r23.splash_handoff import BGRA, Fixed, GET_FIXED, GET_VARIABLE, UNBLANK, show, viewport, write_frame
+from splash_handoff import BGRA, Fixed, GET_FIXED, GET_VARIABLE, UNBLANK, show, viewport, write_frame
 
 
 class SplashHandoff(unittest.TestCase):
@@ -47,12 +47,12 @@ class SplashHandoff(unittest.TestCase):
                 operations.append((operation, field))
 
         image = b"example"
-        with patch("r23.splash_handoff.os.open", return_value=42), \
-                patch("r23.splash_handoff.os.fstat", return_value=Mock(
+        with patch("splash_handoff.os.open", return_value=42), \
+                patch("splash_handoff.os.fstat", return_value=Mock(
                     st_mode=stat.S_IFCHR, st_rdev=os.makedev(29, 0))), \
-                patch("r23.splash_handoff.os.close") as close, \
-                patch("r23.splash_handoff.fcntl.ioctl", side_effect=ioctl), \
-                patch("r23.splash_handoff.write_frame", side_effect=lambda *args: operations.append(args)), \
+                patch("splash_handoff.os.close") as close, \
+                patch("splash_handoff.fcntl.ioctl", side_effect=ioctl), \
+                patch("splash_handoff.write_frame", side_effect=lambda *args: operations.append(args)), \
                 patch.object(Path, "open") as opener:
             opener.return_value.__enter__.return_value.read.return_value = image
             self.assertTrue(show(Path("/assets"), returning=True))

@@ -10,7 +10,7 @@ import re
 import stat
 import subprocess
 
-from .master import durable_replace
+from editorial import durable_replace
 
 LOCAL_DEFAULT = Path("/storage/roms")
 COMMON_ROMS = Path("emulators/roms")

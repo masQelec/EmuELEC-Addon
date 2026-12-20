@@ -13,15 +13,15 @@ import tempfile
 from xml.etree import ElementTree as XML
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+    sys.path.insert(0, str(Path(__file__).absolute().parent))
 
-from r13.master import durable_replace
-from r13.path_trust import descriptor_mount
-from r13.storage import (SOURCE_PREFERENCES, USB_PROTECTION, local_source, observed_block_devices,
+from editorial import durable_replace
+from path_trust import descriptor_mount
+from storage import (SOURCE_PREFERENCES, USB_PROTECTION, local_source, observed_block_devices,
                          observed_mounts, resolve_usb, validate_source_preferences)
-from r14.library import combine, file_under, references
-from r14.profiles import directory, read_profile, state_directory
-from r16.engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES
+from library import combine, file_under, references
+from profiles import directory, read_profile, state_directory
+from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES
 
 TOKEN = re.compile(r"[a-f0-9]{64}")
 ABI = {"Amlogic-ng.arm": (1, 40), "Amlogic-ne.aarch64": (2, 183)}
@@ -143,7 +143,7 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
                 try:
                     os.close(os.open(content, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK))
                 except PermissionError:
-                    from r15.usb_persistence import Personal
+                    from usb_persistence import Personal
 
                     if usb_credential is None:
                         raise ValueError("La ROM USB GBA requiere el broker de lectura")
@@ -151,7 +151,7 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
                     Personal(usb_credential, source.identity, entry.system, key_for(entry)).load_gba(content)
                     print("R15 USB_GBA_READ_OK", flush=True)
             if not source.readonly:
-                from r15.usb_persistence import Personal
+                from usb_persistence import Personal
 
                 if usb_credential is None:
                     raise ValueError("El almacenamiento personal del USB no está disponible")
@@ -342,8 +342,8 @@ def native_launcher(root, home, source, plan, *, run=subprocess.run):
     """Offer the existing R12 recipe only when its reviewed adapter is installed."""
     if not (plan.get("ports") or plan.get("native_abis")):
         return None
-    from native_ports import registry
-    from native_ports.prepared import resolve
+    import native_registry as registry
+    from native_prepared import resolve
 
     def launch(entry, profile, workspace):
         if profile.get("refresh", "auto") != "auto":
@@ -404,28 +404,32 @@ def catalog_entries(available, settings, *, c13_view=None):
 
 
 def projection(entries, run_dir, home):
-    root = run_dir / "r15-catalog"
+    root = run_dir / "catalog"
     root.mkdir(mode=0o700, exist_ok=True)
-    config = home / ".emulationstation/es_systems.cfg"
+    config = home / ".emulationstation/es_systems_custom.cfg"
+    if not config.exists():
+        config = home / ".emulationstation/es_systems.cfg"
     systems = XML.Element("systemList")
     if config.exists():
         # Keep the C13 systems supplied by the existing profile.
         systems = XML.parse(config).getroot()
         if systems.tag != "systemList":
             raise ValueError("Invalid ES profile configuration")
+    platforms = {entry.system for entry in entries}
     for node in list(systems):
         diagnostic = (node.findtext("name") == "nes" and node.findtext("path") == "~/roms/nes"
                       and node.findtext("command") == "retro-kodi-launch %ROM%")
-        if node.findtext("name", "").startswith("r15-") or diagnostic:
+        if (node.findtext("name", "").startswith("r15-") or diagnostic
+                or node.findtext("name") in platforms):
             systems.remove(node)
-    for system in sorted({entry.system for entry in entries}):
+    for system in sorted(platforms):
         section = root / system
         section.mkdir(mode=0o700, exist_ok=True)
         games = XML.Element("gameList")
         for entry in entries:
             if entry.system != system:
                 continue
-            marker = key_for(entry) + ".r15"
+            marker = key_for(entry) + ".game"
             os.close(os.open(section / marker, os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600))
             game = XML.SubElement(games, "game")
             XML.SubElement(game, "path").text = "./" + marker
@@ -440,14 +444,14 @@ def projection(entries, run_dir, home):
         durable_replace(section / "gamelist.xml", gamelist)
         if any(entry.system == system and entry.source.startswith("usb-") and not entry.readonly
                for entry in entries):
-            durable_replace(run_dir / ("r15-baseline-" + system + ".xml"), gamelist)
+            durable_replace(run_dir / ("catalog-baseline-" + system + ".xml"), gamelist)
         item = XML.SubElement(systems, "system")
-        for key, value in {"name": "r15-" + system, "fullname": system.upper(), "path": str(section),
-                           "extension": ".r15", "command": "/bin/false",
+        for key, value in {"name": system, "fullname": system.upper(), "path": str(section),
+                           "extension": ".game", "command": "/bin/false",
                            "platform": "ignore" if system == "ports" else system,
                            "theme": system}.items():
             XML.SubElement(item, key).text = value
-    durable_replace(run_dir / "r15-es_systems.cfg", XML.tostring(systems, encoding="utf-8"))
+    durable_replace(run_dir / "catalog-systems.cfg", XML.tostring(systems, encoding="utf-8"))
 
 
 def main():
@@ -455,7 +459,7 @@ def main():
     home = state_directory(os.environ["MASQELEC_DATA"])
     run_dir = Path(os.environ["XDG_RUNTIME_DIR"])
     directory(run_dir, run_dir)
-    root = Path(__file__).absolute().parents[2]
+    root = Path(__file__).absolute().parents[1]
     profile = home / ".r15/sources.json"
     try:
         settings = read_profile(profile, home)
@@ -473,20 +477,20 @@ def main():
     available = sources(settings, admitted, protection=protection)
     usb_credential = None
     if admitted == "USB":
-        from r15.usb_persistence import CREDS
+        from usb_persistence import CREDS
 
         if CREDS.is_file():
             usb_credential = read_profile(CREDS, CREDS.parent)
         available = usb_capabilities(available, usb_credential)
     mixed = None
-    if admitted == "USB" and (root / "runtime/r24/catalog.py").is_file():
-        from r24.catalog import load_view
+    if admitted == "USB" and (root / "runtime/gaming_catalog.py").is_file():
+        from gaming_catalog import load_view
 
         mixed = load_view()
     entries = catalog_entries(available, settings, c13_view=mixed)
     if admitted == "USB" and not entries and action == "preflight":
         raise ValueError("No matching admitted library")
-    engine_plan = json.loads((root / "r15-engines.json").read_bytes())
+    engine_plan = json.loads((root / "engines.json").read_bytes())
     if (root / "platform.txt").read_text().strip() != engine_plan["platform"]:
         raise ValueError("Engine registry differs from the runtime platform")
     if action == "preflight":
@@ -502,19 +506,19 @@ def main():
                           "engines": sorted(engine_plan["sha256"].keys())}))
         return 0
     if action == "prepare":
-        from r14.presentation import defaults
+        from presentation import defaults
 
         defaults(home, root)
         projection(entries, run_dir, home)
         if admitted == "USB":
-            from r15.usb_collections import native_directory, project
+            from usb_collections import native_directory, project
 
             project(entries, available, run_dir, native_directory(home), key_for)
         return 0
     if action == "commit":
         if admitted == "USB" and any(not source.readonly for source in available):
-            from r15.usb_collections import native_directory, persist
-            from r15.usb_gamelist import reconcile
+            from usb_collections import native_directory, persist
+            from usb_gamelist import reconcile
             reconcile(entries, available, run_dir, usb_credential, key_for)
             persist(entries, available, run_dir, native_directory(home), usb_credential, key_for)
         return 0
@@ -527,7 +531,7 @@ def main():
     if entry.source == "cloud":
         if entry.system != "gba" or entry.strategy != "LOCAL_PREPARATION":
             raise ValueError("Este juego Cloud aún no está disponible para ejecución")
-        from r24.catalog import launch_selection
+        from gaming_catalog import launch_selection
 
         return launch_selection(token)
     source, = (item for item in available if item.identity == entry.source)

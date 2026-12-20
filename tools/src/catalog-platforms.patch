@@ -1,0 +1,103 @@
+diff --git a/es-app/src/FileData.cpp b/es-app/src/FileData.cpp
+--- a/es-app/src/FileData.cpp
++++ b/es-app/src/FileData.cpp
+@@ -754,13 +754,12 @@
+-		if (const char* catalog = std::getenv("MASQELEC_R15_CATALOG"))
+-		{
+-			const auto name = system->getName();
+-			if (name.compare(0, 4, "r15-") == 0)
+-			{
+-				const auto token = Utils::FileSystem::getStem(selected);
+-				const auto expected = std::string(catalog) + "/" + name.substr(4) + "/" + token + ".r15";
+-				if (token.size() != 64 || token.find_first_not_of("0123456789abcdef") != std::string::npos
+-					|| selected != expected)
+-					return false;
+-				request = token + "\n";
+-			}
+-		}
++		if (const char* catalog = std::getenv("MASQELEC_CATALOG"))
++		{
++			const auto name = system->getName();
++			const auto token = Utils::FileSystem::getStem(selected);
++			const auto expected = std::string(catalog) + "/" + name + "/" + token + ".game";
++			if (name.empty() || name.size() > 32 ||
++				name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos ||
++				token.size() != 64 || token.find_first_not_of("0123456789abcdef") != std::string::npos ||
++				selected != expected)
++				return false;
++			request = token + "\n";
++		}
+diff --git a/es-app/src/views/ViewController.cpp b/es-app/src/views/ViewController.cpp
+--- a/es-app/src/views/ViewController.cpp
++++ b/es-app/src/views/ViewController.cpp
+@@ -107,18 +107,20 @@
+-	if (std::getenv("MASQELEC_KODIELEC_MODE") && std::getenv("MASQELEC_R15_CATALOG"))
+-	{
+-		if (const auto* selection = std::getenv("MASQELEC_R15_RESUME"))
+-		{
+-			for (auto* system : SystemData::sSystemVector)
+-			{
+-				if (system->getName().compare(0, 4, "r15-") != 0)
+-					continue;
+-				for (auto* game : system->getRootFolder()->getFilesRecursive(GAME))
+-					if (Utils::FileSystem::getFileName(game->getPath()) == std::string(selection) + ".r15")
+-					{
+-						goToGameList(system, true);
+-						getGameListView(system)->setCursor(game);
+-						return;
+-					}
+-			}
+-		}
+-	}
++	const auto* catalog = std::getenv("MASQELEC_CATALOG");
++	if (std::getenv("MASQELEC_KODIELEC_MODE") && catalog)
++	{
++		if (const auto* selection = std::getenv("MASQELEC_CATALOG_RESUME"))
++		{
++			const std::string token(selection);
++			if (token.size() == 64 && token.find_first_not_of("0123456789abcdef") == std::string::npos)
++				for (auto* system : SystemData::sSystemVector)
++				{
++					const auto expected = std::string(catalog) + "/" + system->getName() + "/" + token + ".game";
++					for (auto* game : system->getRootFolder()->getFilesRecursive(GAME))
++						if (game->getPath() == expected)
++						{
++							goToGameList(system, true);
++							getGameListView(system)->setCursor(game);
++							return;
++						}
++				}
++		}
++	}
+diff --git a/es-app/src/SystemData.cpp b/es-app/src/SystemData.cpp
+--- a/es-app/src/SystemData.cpp
++++ b/es-app/src/SystemData.cpp
+@@ -1232,16 +1232,12 @@
+-	std::string customPath = Paths::getUserEmulationStationPath() + "/es_systems_custom.cfg";
+-	if (Utils::FileSystem::exists(customPath))
+-		return customPath;
+-
+-#if defined(_ENABLEEMUELEC) && !defined(_WIN32)
+-	if (std::getenv("MASQELEC_KODIELEC_MODE") && std::getenv("MASQELEC_R15_CATALOG"))
+-	{
+-		const auto* run = std::getenv("XDG_RUNTIME_DIR");
+-		if (run && run[0] == '/')
+-		{
+-			const auto temporary = std::string(run) + "/r15-es_systems.cfg";
+-			if (Utils::FileSystem::exists(temporary))
+-				return temporary;
+-		}
+-	}
+-#endif
++#if defined(_ENABLEEMUELEC) && !defined(_WIN32)
++	if (std::getenv("MASQELEC_KODIELEC_MODE") && std::getenv("MASQELEC_CATALOG"))
++	{
++		const auto* run = std::getenv("XDG_RUNTIME_DIR");
++		if (run && run[0] == '/')
++			return std::string(run) + "/catalog-systems.cfg";
++	}
++#endif
++
++	std::string customPath = Paths::getUserEmulationStationPath() + "/es_systems_custom.cfg";
++	if (Utils::FileSystem::exists(customPath))
++		return customPath;

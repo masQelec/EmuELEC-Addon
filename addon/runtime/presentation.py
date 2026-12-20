@@ -4,8 +4,8 @@ from pathlib import Path
 import re
 from xml.etree import ElementTree as XML
 
-from r13.master import durable_replace
-from r14.profiles import directory, private_file, state_path
+from editorial import durable_replace
+from profiles import directory, private_file, state_path
 
 
 THEME = "emuelec-ligero"

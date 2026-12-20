@@ -5,8 +5,8 @@ import json
 import os
 from pathlib import Path
 
-from .registry import entry_id
-from r14.library import file_under
+from native_registry import entry_id
+from library import file_under
 
 
 @dataclass(frozen=True)

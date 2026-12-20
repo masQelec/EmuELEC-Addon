@@ -6,8 +6,8 @@ import re
 import stat
 from xml.etree import ElementTree as XML
 
-from r13.storage import IDENTITY
-from r16.engines import SYSTEM_FORMATS as SUPPORTED
+from storage import IDENTITY
+from engines import SYSTEM_FORMATS as SUPPORTED
 
 SYSTEM = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 GAMELIST_LIMIT = 16 * 1024 * 1024

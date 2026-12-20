@@ -9,10 +9,10 @@ import re
 import socket
 from types import SimpleNamespace
 
-from r13.gaming_mixed import IDENTIFIER, MAX_IMAGE, MAX_VIEW, SHA256, matches
-from r13.gaming_v1 import uuid_text
-from r13.storage import IDENTITY
-from r14.library import SYSTEM
+from gaming_mixed import IDENTIFIER, MAX_IMAGE, MAX_VIEW, SHA256, matches
+from gaming_v1 import uuid_text
+from storage import IDENTITY
+from library import SYSTEM
 
 VIEW = Path("/run/credentials/masqelec-retro-frontend.service/mixed-catalog")
 SOCKET_CREDENTIAL = VIEW.with_name("mixed-socket")
@@ -136,7 +136,7 @@ def publish_images(client, assets, done):
 
 
 def launch_selection(token):
-    from r15.usb_persistence import frame
+    from usb_persistence import frame
 
     with SOCKET_CREDENTIAL.open("rb") as stream:
         credential = json.loads(stream.read(4097))

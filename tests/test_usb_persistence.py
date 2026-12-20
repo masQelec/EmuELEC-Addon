@@ -10,10 +10,10 @@ import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree as XML
 
-from r13.storage import Source
-from r15.dispatch import catalog_entries, key_for, local_game, projection, usb_capabilities
-from r15.usb_gamelist import reconcile
-from r15.usb_persistence import Broker, Personal
+from storage import Source
+from dispatcher import catalog_entries, key_for, local_game, projection, usb_capabilities
+from usb_gamelist import reconcile
+from usb_persistence import Broker, Personal
 
 
 class USBPersistence(unittest.TestCase):
@@ -68,7 +68,7 @@ class USBPersistence(unittest.TestCase):
                     return SimpleNamespace(returncode=0)
 
                 with Broker(self.root / "broker.sock", (source,)) as credential, patch(
-                        "r15.dispatch.artifacts", side_effect=lambda root, records, name, abi=None: root / name):
+                        "dispatcher.artifacts", side_effect=lambda root, records, name, abi=None: root / name):
                     sandbox, = usb_capabilities((replace(source, readonly=True),), credential)
                     self.assertFalse(sandbox.readonly)
                     self.assertEqual(local_game(entry, sandbox, home, self.root, plan, {},
@@ -124,7 +124,7 @@ class USBPersistence(unittest.TestCase):
         runtime = self.root / "runtime"
         runtime.mkdir()
         projection(entries, runtime, self.root)
-        stage = runtime / "r15-catalog/gba"
+        stage = runtime / "catalog/gba"
         (stage / "images").mkdir()
         asset = stage / "images/scraper-output.png"
         asset.write_bytes(b"\x89PNG\r\n\x1a\n" + b"synthetic artwork")

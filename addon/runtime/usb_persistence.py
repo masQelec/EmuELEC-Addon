@@ -16,10 +16,10 @@ from threading import Event, Thread
 from xml.etree import ElementTree as XML
 from zipfile import ZipFile
 
-from r13.path_trust import descriptor_mount
-from r13.storage import IDENTITY
-from r14.library import ART_FORMATS, GAMELIST_LIMIT, SUPPORTED, SYSTEM
-from r15.usb_collections import COLLECTION_LIMIT, collection_data
+from path_trust import descriptor_mount
+from storage import IDENTITY
+from library import ART_FORMATS, GAMELIST_LIMIT, SUPPORTED, SYSTEM
+from usb_collections import COLLECTION_LIMIT, collection_data
 
 CREDENTIAL = "usb-persistence"
 CREDS = Path("/run/credentials/masqelec-retro-frontend.service") / CREDENTIAL

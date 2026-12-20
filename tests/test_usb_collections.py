@@ -6,11 +6,11 @@ from tempfile import TemporaryDirectory
 import unittest
 from xml.etree import ElementTree as XML
 
-from r13.storage import Source
-from r15.dispatch import catalog_entries, key_for, projection
-from r15.usb_collections import load, persist, project
-from r15.usb_gamelist import reconcile
-from r15.usb_persistence import Broker
+from storage import Source
+from dispatcher import catalog_entries, key_for, projection
+from usb_collections import load, persist, project
+from usb_gamelist import reconcile
+from usb_persistence import Broker
 
 
 class NativeUSBData(unittest.TestCase):
@@ -35,15 +35,15 @@ class NativeUSBData(unittest.TestCase):
         first, second = map(key_for, entries)
         project(entries, (left, right), run, native, key_for)
         config = native / "custom-Sin conexión.cfg"
-        paths = lambda token: str(run / f"r15-catalog/gba/{token}.r15")
-        config.write_text("\n".join((paths(first), paths(second), "/outside/file.r15")) + "\n")
+        paths = lambda token: str(run / f"catalog/gba/{token}.game")
+        config.write_text("\n".join((paths(first), paths(second), "/outside/file.game")) + "\n")
         with Broker(self.root / "broker.sock", (left, right)) as credential:
             persist(entries, (left, right), run, native, credential, key_for)
         for source, token in ((left, first), (right, second)):
             names, _ = load(source)
             self.assertEqual(names, {"Sin conexión": [token]})
             persisted, = source.volume.rglob("collections.json")
-            self.assertNotIn(b".r15", persisted.read_bytes())
+            self.assertNotIn(b".game", persisted.read_bytes())
         moved = self.root / "new-usb-location"
         left.volume.rename(moved)
         left = replace(left, readonly=True, volume=moved, library=moved / "emulators",
@@ -54,7 +54,7 @@ class NativeUSBData(unittest.TestCase):
         entries = catalog_entries((left,), {})
         project(entries, (left,), relocated_run, detached, key_for)
         displayed = detached / config.name
-        self.assertEqual(displayed.read_text(), str(relocated_run / f"r15-catalog/gba/{first}.r15") + "\n")
+        self.assertEqual(displayed.read_text(), str(relocated_run / f"catalog/gba/{first}.game") + "\n")
         displayed.unlink()
         persist(entries, (left,), relocated_run, detached, {}, key_for)
         self.assertEqual(load(left)[0], {"Sin conexión": [first]})
@@ -71,10 +71,10 @@ class NativeUSBData(unittest.TestCase):
         run.mkdir()
         entries = catalog_entries((source,), {})
         projection(entries, run, self.root)
-        staged = run / "r15-catalog/gba/gamelist.xml"
+        staged = run / "catalog/gba/gamelist.xml"
         root = XML.Element("gameList")
         edit = XML.SubElement(root, "game")
-        XML.SubElement(edit, "path").text = str(staged.parent / (key_for(entries[0]) + ".r15"))
+        XML.SubElement(edit, "path").text = str(staged.parent / (key_for(entries[0]) + ".game"))
         XML.SubElement(edit, "name").text = "Después"
         staged.write_bytes(XML.tostring(root, encoding="utf-8"))
         with Broker(self.root / "broker.sock", (source,)) as credential:

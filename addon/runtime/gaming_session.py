@@ -14,13 +14,13 @@ import tempfile
 import time
 from threading import Event, Thread
 
-from r13.gaming_mixed import Mixed
-from r13.gaming_v1 import ProtocolError, installed_command, uuid_text
-from r13.path_trust import TrustedTree
-from r15.usb_persistence import frame
-from r22.pilot import CACHE_OBJECT
-from r24.catalog import frontend_view, image_index, publish_images
-from r24.game import HANDOFF, UNIT
+from gaming_mixed import Mixed
+from gaming_v1 import ProtocolError, installed_command, uuid_text
+from path_trust import TrustedTree
+from usb_persistence import frame
+from cloud_pilot import CACHE_OBJECT
+from gaming_catalog import frontend_view, image_index, publish_images
+from cloud_game import HANDOFF, UNIT
 
 FRONTEND_GROUP = "/system.slice/masqelec-retro-frontend.service"
 GAME_GROUP = "/system.slice/" + UNIT

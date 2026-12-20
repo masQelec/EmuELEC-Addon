@@ -1,6 +1,8 @@
-"""Relink the pinned EmulationStation with only the R23 scraper sources rebuilt."""
+"""Relink the pinned EmulationStation with the catalog protocol and existing scraper."""
 
 import argparse
+import hashlib
+import json
 from io import BytesIO
 from pathlib import Path
 import shlex
@@ -10,8 +12,10 @@ import tarfile
 
 PIN = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
 PATCH = Path(__file__).resolve().parent / "src/emulationstation.patch"
-UNITS = ("HttpReq.cpp", "ScreenScraper.cpp", "Scraper.cpp", "ScraperSearchComponent.cpp",
-         "GuiScraperStart.cpp")
+PLATFORM_PATCH = PATCH.with_name("catalog-platforms.patch")
+SCRAPER_UNITS = ("HttpReq.cpp", "ScreenScraper.cpp", "Scraper.cpp", "ScraperSearchComponent.cpp",
+                 "GuiScraperStart.cpp")
+UNITS = SCRAPER_UNITS + ("FileData.cpp", "SystemData.cpp", "ViewController.cpp")
 
 
 def main():
@@ -32,8 +36,9 @@ def main():
     archive = subprocess.check_output(["git", "-C", str(pinned), "archive", PIN, "es-app/src", "es-core/src"])
     with tarfile.open(fileobj=BytesIO(archive)) as inputs:
         inputs.extractall(source, filter="data")
-    subprocess.run(["git", "apply", "--unidiff-zero", "--ignore-space-change", str(PATCH)],
-                   cwd=source, check=True)
+    for patch in (PATCH, PLATFORM_PATCH):
+        subprocess.run(["git", "apply", "--unidiff-zero", "--ignore-space-change", str(patch)],
+                       cwd=source, check=True)
 
     compile_commands = {}
     link = None
@@ -50,7 +55,7 @@ def main():
 
     replacements = {}
     for unit in UNITS:
-        if reuse is not None:
+        if reuse is not None and unit in SCRAPER_UNITS:
             output = (reuse / (unit + ".o")).resolve(strict=True)
             replacements[output.name] = output
             continue
@@ -88,6 +93,13 @@ def main():
     link = [str(replacements.get(Path(value).name, value)) for value in link]
     link[link.index("-o") + 1] = str(dest / "emulationstation")
     run(link, build, dest / "link.log")
+    with (dest / "emulationstation").open("rb") as binary:
+        digest = hashlib.file_digest(binary, "sha256").hexdigest()
+    receipt = {"arch": args.arch, "source": PIN, "sha256": digest,
+               "patches": {patch.name: hashlib.sha256(patch.read_bytes()).hexdigest()
+                           for patch in (PATCH, PLATFORM_PATCH)}}
+    (dest / "frontend-build.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
+    print("FRONTEND_SHA256=" + digest)
 
 
 def run(argv, cwd, evidence):

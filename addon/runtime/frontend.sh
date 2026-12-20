@@ -27,12 +27,12 @@ export MASQELEC_KODIELEC_MODE=1 MASQELEC_FRONTEND_PID=$$
 export SDL_KODIELEC_UDEV_SCAN_ONLY=1 SDL_JOYSTICK_DISABLE_UDEV=1
 export SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1 SDL_JOYSTICK_HIDAPI=0
 if [ "$mode" = --diagnostic ] && [ -f /run/credentials/masqelec-retro-game.service/mixed-game ]; then
-    exec /usr/bin/python3 -IB "$root/runtime/r24/game.py"
+    exec /usr/bin/python3 -IB "$root/runtime/cloud_game.py"
 fi
 if [ "$mode" = --diagnostic ] &&
    { [ -f /run/credentials/masqelec-retro-frontend.service/r22-selection ] ||
      [ -s /run/masqelec-r22/advance-wars-2.gba ]; }; then
-    exec /usr/bin/python3 -IB "$root/runtime/r22/pilot.py"
+    exec /usr/bin/python3 -IB "$root/runtime/cloud_pilot.py"
 fi
 export MASQELEC_LAUNCHER="$root/runtime/retro-kodi-launch"
 export LD_LIBRARY_PATH="$root/lib"
@@ -98,7 +98,7 @@ run_es() {
         export MASQELEC_SCRAPER_TOKEN
     fi
     if [ -n "${MASQELEC_R14_PROFILE:-}" ]; then
-        exec /usr/bin/python3 -IB "$root/runtime/r14/profiles.py" "$root/bin/emulationstation" "$@"
+        exec /usr/bin/python3 -IB "$root/runtime/profiles.py" "$root/bin/emulationstation" "$@"
     else
         exec "$root/bin/emulationstation" "$@"
     fi
@@ -107,10 +107,10 @@ marker=$runtime/r09-a6-pilot-handoff
 [ ! -e "$marker" ] && [ ! -L "$marker" ] || exit 2
 export MASQELEC_PILOT_HANDOFF=$marker
 unset MASQELEC_FRONTEND_PID MASQELEC_PILOT_RESUME
-unset MASQELEC_R15_CATALOG MASQELEC_R15_RESUME
+unset MASQELEC_CATALOG MASQELEC_CATALOG_RESUME
 if [ "$mode" != --diagnostic ]; then
-    export MASQELEC_R15_CATALOG="$XDG_RUNTIME_DIR/r15-catalog"
-    dispatch="$root/runtime/r15/dispatch.py"
+    export MASQELEC_CATALOG="$XDG_RUNTIME_DIR/catalog"
+    dispatch="$root/runtime/dispatcher.py"
     /usr/bin/python3 -IB "$dispatch" prepare
 fi
 splash=
@@ -122,7 +122,7 @@ while :; do
     if [ -n "$splash" ]; then
         run_es --home "$state" --splash-image "$splash" --no-startup-game --gamelist-only &
         splash=
-    elif [ -n "${MASQELEC_R15_CATALOG:-}" ]; then
+    elif [ -n "${MASQELEC_CATALOG:-}" ]; then
         run_es --home "$state" --no-splash --no-startup-game --gamelist-only &
     else
         run_es --home "$state" --no-splash --no-startup-game &
@@ -150,7 +150,7 @@ while :; do
     fi
     [ -f "$marker" ] && [ ! -L "$marker" ] || exit 2
     if [ -s "$marker" ]; then
-        [ -n "${MASQELEC_R15_CATALOG:-}" ]
+        [ -n "${MASQELEC_CATALOG:-}" ]
         saved=$(head -c 65 "$marker")
         printf 'R15 GAME_START %s\n' "$(cut -d' ' -f1 /proc/uptime)"
         if /usr/bin/python3 -IB "$dispatch" run "$marker"; then
@@ -163,7 +163,7 @@ while :; do
                 exit "$status"
             fi
         fi
-        export MASQELEC_R15_RESUME="$saved"
+        export MASQELEC_CATALOG_RESUME="$saved"
         unset MASQELEC_PILOT_RESUME
         /usr/bin/python3 -IB "$dispatch" prepare
         continue

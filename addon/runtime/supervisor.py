@@ -17,9 +17,9 @@ import subprocess
 import sys
 import time
 
-from r13.path_trust import TrustedTree
+from path_trust import TrustedTree
 from profile_storage import PROFILE_DATA
-from r23.launch_gate import LaunchCancelled, LaunchGate
+from launch_gate import LaunchCancelled, LaunchGate
 
 ISOLATION = "masqelec-retro-isolation.service"
 FRONTEND = "masqelec-retro-frontend.service"
@@ -116,7 +116,7 @@ class Supervisor:
         client = self.gaming(self.journal.boot_id, None)
         mixed = None
         if self.mixed is not None and source == "USB" and self.gate is not None:
-            from r13.gaming_v1 import ProtocolError
+            from gaming_v1 import ProtocolError
 
             try:
                 candidate = self.mixed(self.journal.boot_id, client.session)
@@ -130,7 +130,7 @@ class Supervisor:
         self.journal.write("CLOUD_PREPARE", cloud_session=client.session, cloud_source=source,
                            cloud_boot=self.journal.boot_id, kodi_before=before, cloud_phase="prepare", cloud_retirement=None)
         if source == "CLOUD":
-            from r22 import pilot
+            import cloud_pilot as pilot
 
             client.pilot_operation("prepare")
             client.prepare(source, resources=(pilot.RESOURCE,))
@@ -144,7 +144,7 @@ class Supervisor:
         if source == "CLOUD":
             self.platform.confirm_pilot_binding(client)
         if mixed is not None:
-            from r24.session import Session
+            from gaming_session import Session
 
             try:
                 self.platform.mixed_session = Session(mixed, mixed.open(), self.journal, navigation=self.navigation_view)
@@ -163,7 +163,7 @@ class Supervisor:
         if self.gaming is None:
             raise RuntimeError("Gaming v1 necesita reconciliación externa de la sesión")
         if state.get("cloud_boot") != self.journal.boot_id:
-            from r13.gaming_v1 import uuid_text
+            from gaming_v1 import uuid_text
 
             if (not uuid_text(state.get("cloud_boot")) or not uuid_text(session)
                     or state.get("cloud_source") not in {"LOCAL", "USB"}
@@ -195,7 +195,7 @@ class Supervisor:
             if self.platform.kodi_invocation() == state["kodi_before"]:
                 raise RuntimeError("Falta acreditar una instancia Kodi nueva")
             if state.get("mixed_reservation"):
-                from r24.session import recover
+                from gaming_session import recover
 
                 if self.mixed is None:
                     raise RuntimeError("Falta el controlador de recuperación gaming-mixed")
@@ -256,7 +256,7 @@ class Supervisor:
                 self.journal.write("FAILED", error=str(error))
                 print(f"EmuELEC: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
                 if self.gate is not None:
-                    from r13.gaming_v1 import ProtocolError
+                    from gaming_v1 import ProtocolError
                     if isinstance(error, ProtocolError) and error.code:
                         self.gate.publish("FAILED", cloud_reason=error.code)
                     else:
@@ -305,7 +305,7 @@ class Supervisor:
         try:
             self.journal.write("STOPPING")
             if self.journal.state.get("mixed_reservation"):
-                from r24.session import stop_game
+                from gaming_session import stop_game
 
                 stop_game(self.platform)
             if self.journal.state.get("frontend_pending"):
@@ -560,13 +560,13 @@ class Systemd:
         self.probe_isolation()
 
     def prepare_usb_library(self, gate):
-        from r13.storage import observed_mounts, usb_protection_snapshot
-        from r15.dispatch import catalog_entries, sources
+        from storage import observed_mounts, usb_protection_snapshot
+        from dispatcher import catalog_entries, sources
 
         gate.check_cancelled()
         gate.publish("DISCOVERING_USB")
-        if (self.root / "runtime/r15/usb_persistence.py").is_file():
-            from r14.profiles import prepare_collection_mountpoints
+        if (self.root / "runtime/usb_persistence.py").is_file():
+            from profiles import prepare_collection_mountpoints
 
             prepare_collection_mountpoints(PRIVATE_DATA)
         mounts = observed_mounts()
@@ -614,9 +614,9 @@ class Systemd:
             self.show_splash()
 
     def show_splash(self, *, returning=False):
-        if not (self.root / "runtime/r23/splash_handoff.py").is_file():
+        if not (self.root / "runtime/splash_handoff.py").is_file():
             return
-        from r23.splash_handoff import show
+        from splash_handoff import show
 
         try:
             if returning:
@@ -658,7 +658,7 @@ class Systemd:
         scope = []
         if self.admitted_source in {"LOCAL", "USB"}:
             source = self.admitted_source
-            if not (self.root / "r15-engines.json").is_file():
+            if not (self.root / "engines.json").is_file():
                 raise RuntimeError("Falta el dispatcher de la fuente admitida")
             scope = [f"--setenv=MASQELEC_R15_SOURCE={source}"]
             frontend = ["--frontend", source]
@@ -676,7 +676,7 @@ class Systemd:
                    "--property=StandardOutput=journal", "--property=StandardError=journal",
                    f"--property=BindsTo={SUPERVISOR}", f"--property=After={SUPERVISOR}"]
         launch = [str(self.root / "runtime/seccomp-launch"), *frontend]
-        from r13.storage import SOURCE_PREFERENCES, USB_PROTECTION, observed_mounts, usb_protection_snapshot
+        from storage import SOURCE_PREFERENCES, USB_PROTECTION, observed_mounts, usb_protection_snapshot
 
         credentials = {}
         available = ()
@@ -685,11 +685,11 @@ class Systemd:
         if self.admitted_source == "USB":
             mounts = observed_mounts()
             credentials[USB_PROTECTION.name] = usb_protection_snapshot(mounts)
-            if (self.root / "runtime/r15/usb_persistence.py").is_file():
-                from r15.dispatch import catalog_entries, sources
-                from r15.usb_persistence import Broker, CREDENTIAL
+            if (self.root / "runtime/usb_persistence.py").is_file():
+                from dispatcher import catalog_entries, sources
+                from usb_persistence import Broker, CREDENTIAL
                 if not self.interactive:
-                    from r14.profiles import prepare_collection_mountpoints
+                    from profiles import prepare_collection_mountpoints
 
                     prepare_collection_mountpoints(PRIVATE_DATA)
                 available = sources(self.source_preferences or {}, "USB", mounts=mounts,
@@ -733,7 +733,7 @@ class Systemd:
         if not available or not executable.is_file():
             return None
         from scraper_service import CONFIG, MAX_CATALOG, SOCKET, UNIT, games_for, provider_config
-        from r15.dispatch import catalog_entries, key_for
+        from dispatcher import catalog_entries, key_for
 
         if not CONFIG.exists():
             return None
@@ -787,14 +787,14 @@ class Systemd:
             return None
 
     def prepare_pilot_binding(self):
-        from r22 import pilot
+        import cloud_pilot as pilot
 
         pilot.engine_files(self.root)
         self.pilot_bind = pilot.bind_option(pilot.CACHE_OBJECT)
         pilot.prepare_target()
 
     def confirm_pilot_binding(self, client):
-        from r22 import pilot
+        import cloud_pilot as pilot
 
         receipt = pilot.cloud_handoff(client.pilot_operation("bind-source"), client.boot, client.session)
         if self.pilot_bind != pilot.bind_option(pilot.CACHE_OBJECT):
@@ -848,29 +848,29 @@ class Systemd:
 def verify_trusted_install(root, *, pilot=False):
     paths = ["runtime/supervisor.py", "runtime/seccomp-launch", "runtime/frontend.sh",
              "runtime/retro-kodi-launch", "runtime/storage-setup.py", "runtime/profile_storage.py", "lib/libseccomp.so.2",
-             "bin/emulationstation", "bin/retroarch", "runtime/r13/path_trust.py"]
-    if (root / "r15-engines.json").exists() or (root / "r15-engines.json").is_symlink():
-        paths.extend(("r15-engines.json", "runtime/r15/dispatch.py", "runtime/r14/library.py",
-                      "runtime/r14/profiles.py", "runtime/r13/master.py", "runtime/r13/storage.py",
-                      "runtime/r13/gaming_v1.py", "runtime/native_ports/registry.py"))
-        if (root / "runtime/r23/launch_gate.py").is_file():
-            paths.extend(("runtime/r23/launch_gate.py", "runtime/r23/recovery_units.py"))
-        if (root / "runtime/r23/splash_handoff.py").is_file():
-            paths.extend(("runtime/r23/splash_handoff.py", "resources/handoff-1280x720.bgra",
+             "bin/emulationstation", "bin/retroarch", "runtime/path_trust.py"]
+    if (root / "engines.json").exists() or (root / "engines.json").is_symlink():
+        paths.extend(("engines.json", "runtime/dispatcher.py", "runtime/library.py",
+                      "runtime/profiles.py", "runtime/editorial.py", "runtime/storage.py",
+                      "runtime/gaming_v1.py", "runtime/native_registry.py"))
+        if (root / "runtime/launch_gate.py").is_file():
+            paths.extend(("runtime/launch_gate.py", "runtime/recovery_units.py"))
+        if (root / "runtime/splash_handoff.py").is_file():
+            paths.extend(("runtime/splash_handoff.py", "resources/handoff-1280x720.bgra",
                           "resources/handoff-1920x1080.bgra", "resources/return-1280x720.bgra",
                           "resources/return-1920x1080.bgra"))
-        if (root / "runtime/r15/usb_persistence.py").is_file():
-            paths.extend(("runtime/r15/usb_persistence.py", "runtime/r15/usb_gamelist.py",
-                          "runtime/r15/usb_collections.py",
-                          "runtime/r16/engines.py"))
+        if (root / "runtime/usb_persistence.py").is_file():
+            paths.extend(("runtime/usb_persistence.py", "runtime/usb_gamelist.py",
+                          "runtime/usb_collections.py",
+                          "runtime/engines.py"))
         if (root / "runtime/scraper_service.py").is_file():
             paths.append("runtime/scraper_service.py")
-        if (root / "runtime/r24/session.py").is_file():
-            paths.extend(("runtime/r13/gaming_mixed.py",
-                          "runtime/r24/catalog.py", "runtime/r24/game.py", "runtime/r24/session.py",
-                          "runtime/r22/pilot.py"))
+        if (root / "runtime/gaming_session.py").is_file():
+            paths.extend(("runtime/gaming_mixed.py",
+                          "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
+                          "runtime/cloud_pilot.py"))
     if pilot:
-        paths.extend(("runtime/r22/pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
+        paths.extend(("runtime/cloud_pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
     tree = TrustedTree(root, paths)
     tree.verify(tree.verify())
 
@@ -931,7 +931,7 @@ def main():
                 or args.action not in {"launch", "run"}):
             parser.error("Inicio interactivo USB inválido")
         if args.action == "launch":
-            from r13.storage import observed_mounts
+            from storage import observed_mounts
 
             args.offline_usb = cloud_absent(observed_mounts())
             args.gaming_cloud_addon = None if args.offline_usb else CLOUD_ADDON
@@ -947,7 +947,7 @@ def main():
         parser.error("El piloto GBA requiere el controlador Cloud y su selección fija")
     preferences = None
     if args.source_preferences is not None:
-        from r13.storage import validate_source_preferences
+        from storage import validate_source_preferences
 
         if (args.action not in {"launch", "run"} or not (args.gaming_cloud_addon or args.offline_usb)
                 or len(args.source_preferences.encode()) > 8192):
@@ -973,26 +973,26 @@ def main():
     navigation = None
     gaming_options = ()
     if args.gaming_cloud_addon:
-        from r13.gaming_v1 import Gaming, installed_command
+        from gaming_v1 import Gaming, installed_command
         exchange = installed_command(args.gaming_cloud_addon)
         pilot_command = installed_command(args.gaming_cloud_addon, pilot=True) if cloud_pilot else None
         gaming = lambda boot, session: Gaming(exchange, boot, session=session, pilot=pilot_command)
         if ((root / "platform.txt").read_text().strip() == "Amlogic-ng.arm"
-                and (root / "runtime/r24/session.py").is_file()
+                and (root / "runtime/gaming_session.py").is_file()
                 and (args.gaming_cloud_addon / "lib/gaming_mixed.py").is_file()):
-            from r24.session import connection
+            from gaming_session import connection
 
             mixed = lambda boot, session: connection(args.gaming_cloud_addon, boot, session)
-        if (gate is not None and (root / "runtime/r24/navigation.py").is_file()
+        if (gate is not None and (root / "runtime/cloud_navigation.py").is_file()
                 and (args.gaming_cloud_addon / "lib/gaming_navigation.py").is_file()):
-            from r24.navigation import Navigation
+            from cloud_navigation import Navigation
 
             navigation = lambda: Navigation.open(args.gaming_cloud_addon)
         gaming_options = ("--gaming-cloud-addon", str(args.gaming_cloud_addon), "--gaming-source", args.gaming_source)
     elif args.action == "recover" and not args.diagnostic and not args.offline_usb:
         # The boot timer is deliberately independent of the installed Cloud version.
         # Resolve the controller only if a saved session actually requires it.
-        from r13.gaming_v1 import Gaming, installed_command
+        from gaming_v1 import Gaming, installed_command
         gaming = lambda boot, session: Gaming(installed_command(CLOUD_ADDON), boot, session=session)
     elif args.diagnostic:
         gaming_options = ("--diagnostic",)
@@ -1000,7 +1000,7 @@ def main():
         gaming_options = ("--offline-usb", "--gaming-source", "USB")
     if args.action == "launch":
         if gate is not None:
-            from r23.recovery_units import provision, restore_launch_modes, retire_previous_session
+            from recovery_units import provision, restore_launch_modes, retire_previous_session
 
             if root != Path("/storage/.kodi/addons/script.emuelec.masqelec"):
                 parser.error("El inicio desde Kodi requiere el addon instalado")

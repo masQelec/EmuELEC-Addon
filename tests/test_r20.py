@@ -9,9 +9,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from r13.storage import Mount, resolve_usb, validate_source_preferences
-from r15.dispatch import catalog_entries, key_for, select
-from r20.migration import ADDON_ID, LEGACY_ID, migrate_userdata
+from storage import Mount, resolve_usb, validate_source_preferences
+from dispatcher import catalog_entries, key_for, select
+from userdata_migration import ADDON_ID, LEGACY_ID, migrate_userdata
 
 
 class Migration(unittest.TestCase):
@@ -109,8 +109,8 @@ class EntryPoint(unittest.TestCase):
         loading = Mock()
         loading.show.side_effect = lambda: order.append("emuelec")
         with patch.object(entry, "Loading", return_value=loading), \
-                patch("r20.migration.migrate_userdata", return_value=False), \
-                patch("r23.launch_gate.LaunchGate.create", return_value=object()), \
+                patch("userdata_migration.migrate_userdata", return_value=False), \
+                patch("launch_gate.LaunchGate.create", return_value=object()), \
                 patch.object(sys, "path", list(sys.path)), patch.object(entry, "start", return_value=None) as start:
             with patch.object(entry, "media_decision", return_value="ready"):
                 with patch.object(sys, "argv", [url, "1", "?content_type=game"]):

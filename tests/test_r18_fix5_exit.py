@@ -4,7 +4,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-from r15.dispatch import retroarch
+from dispatcher import retroarch
 
 
 class RetroArchExitTests(unittest.TestCase):

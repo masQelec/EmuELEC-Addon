@@ -104,7 +104,7 @@ def main():
                    cwd=args.candidate, check=True, timeout=15)
     args.output.mkdir(mode=0o700)
     sys.path.insert(0, str(args.candidate / "runtime"))
-    from r22 import pilot
+    import cloud_pilot as pilot
 
     content = args.output / "advance-wars-2.gba"
     fixture_rom(content)

@@ -9,7 +9,7 @@ import subprocess
 import time
 from uuid import uuid4
 
-from r13.gaming_v1 import ProtocolError, unique_object, uuid_text
+from gaming_v1 import ProtocolError, unique_object, uuid_text
 
 VERSION = "gaming-mixed/1"
 MAX_ROM = 64 * 1024 * 1024
