@@ -415,7 +415,10 @@ def projection(entries, run_dir, home):
         systems = XML.parse(config).getroot()
         if systems.tag != "systemList":
             raise ValueError("Invalid ES profile configuration")
-    platforms = {entry.system for entry in entries}
+    grouped = {}
+    for entry in entries:
+        grouped.setdefault(entry.system, []).append(entry)
+    platforms = set(grouped)
     for node in list(systems):
         diagnostic = (node.findtext("name") == "nes" and node.findtext("path") == "~/roms/nes"
                       and node.findtext("command") == "retro-kodi-launch %ROM%")
@@ -426,9 +429,7 @@ def projection(entries, run_dir, home):
         section = root / system
         section.mkdir(mode=0o700, exist_ok=True)
         games = XML.Element("gameList")
-        for entry in entries:
-            if entry.system != system:
-                continue
+        for entry in grouped[system]:
             marker = key_for(entry) + ".game"
             os.close(os.open(section / marker, os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600))
             game = XML.SubElement(games, "game")
@@ -442,8 +443,8 @@ def projection(entries, run_dir, home):
                     XML.SubElement(game, name).text = value
         gamelist = XML.tostring(games, encoding="utf-8")
         durable_replace(section / "gamelist.xml", gamelist)
-        if any(entry.system == system and entry.source.startswith("usb-") and not entry.readonly
-               for entry in entries):
+        if any(entry.source.startswith("usb-") and not entry.readonly
+               for entry in grouped[system]):
             durable_replace(run_dir / ("catalog-baseline-" + system + ".xml"), gamelist)
         item = XML.SubElement(systems, "system")
         for key, value in {"name": system, "fullname": system.upper(), "path": str(section),

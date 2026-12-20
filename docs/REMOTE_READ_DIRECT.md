@@ -10,3 +10,7 @@ PREPARING/PREPARED failures may return to the catalogue only after confirmed can
 ## Persistent saves and compatibility
 
 The existing workspace key is SHA-256 of UTF-8 `library:system:game`, independent of generation, mount path and reservation. A legacy private game identifier and a public gc identifier may therefore select different workspaces. Preserve existing saves; do not infer aliases from titles or automatically overwrite either workspace. Migration requires a verified legacy-to-public identity mapping and an explicit conflict policy. Physical save/reload remains pending. PBP is excluded from direct admission pending multidisc and format validation; this does not remove local engine support.
+
+## Catalogue scaling
+
+Projection groups entries once by platform rather than scanning the entire list per platform. This preserves order within each platform. Existing 8 MiB canonical navigation index, 32 MiB mixed response and 85,000 entry limits remain unchanged pending representative device memory measurements and Cloud coordination. The IPC subprocess currently buffers stdout before validation; the projection creates one local marker per entry. These are outstanding scaling constraints, not evidence of large-library qualification.
