@@ -171,19 +171,14 @@ class Session:
             return False
         reservation = selection["reservation"]
         self.journal.write("RUNNING", mixed_reservation=reservation)
-        response = self.client.call("prepare", timeout=90, **selection)
         try:
+            response = self.client.call("prepare", timeout=90, **selection)
             expected = self.client.prepared(response, selection)
             if (expected[1] is None) != self.remote:
                 raise ProtocolError("Estrategia Cloud distinta de la negociada")
-        except ProtocolError:
-            print(f"EmuELEC: prepare Cloud rechazado: {response.get('reason', response['result'])}", flush=True)
-            cancelled = self.client.call("cancel", reservation=reservation)
-            if cancelled["result"] != "CANCELLED" and not (
-                    response["result"] == "BLOCKED" and cancelled["result"] == "BLOCKED"
-                    and cancelled.get("reason") == "RESERVATION_UNKNOWN"):
-                raise
-            clear(self.journal, reservation)
+        except (ProtocolError, OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"EmuELEC: prepare Cloud rechazado: {error}", flush=True)
+            self.cancel_pending(platform, reservation)
             return False
         platform.check_pvr()
         if platform.kodi_state() != "stopped" or platform.unit_status(
@@ -192,6 +187,10 @@ class Session:
         platform.verify_graphics_released()
         exited(platform)
         offer = self.client.call("handoff", reservation=reservation)
+        if offer["result"] == "BLOCKED":
+            print(f"EmuELEC: handoff Cloud rechazado: {offer.get('reason', 'BLOCKED')}", flush=True)
+            self.cancel_pending(platform, reservation)
+            return False
         source = self.client.offered(offer, selection, expected, CACHE_OBJECT.parent)
         if not self.remote:
             snapshot = TrustedTree(source.parent, (source.name,)).verify()
@@ -226,6 +225,15 @@ class Session:
             stop_game(platform)
         clear(self.journal, reservation)
         return success
+
+    def cancel_pending(self, platform, reservation):
+        # A failed exchange is not proof that the provider never reserved.
+        exited(platform)
+        cancelled = self.client.call("cancel", reservation=reservation)
+        if cancelled["result"] != "CANCELLED" and not (
+                cancelled["result"] == "BLOCKED" and cancelled.get("reason") == "RESERVATION_UNKNOWN"):
+            raise ProtocolError("Reserva Cloud pendiente: recuperación obligatoria")
+        clear(self.journal, reservation)
 
     def attach(self, platform, lane, source, target, selection, expected, *, identity=None):
         with socket.socket(socket.AF_UNIX) as listener:
