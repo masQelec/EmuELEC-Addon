@@ -164,7 +164,7 @@ class Broker:
             if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= GBA_LIMIT):
                 token = hashlib.sha256(game.key.encode()).hexdigest()
                 relative = game.path.relative_to(source.system_directory("gba"))
-                if len(relative.parts) == 1:
+                if relative.parts and ".." not in relative.parts:
                     parents = game.path.parent.relative_to(source.volume).parts
                     self.roms[game.source, token] = (source.volume, mount, parents, relative.name, info)
         self.done = Event()

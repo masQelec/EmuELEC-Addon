@@ -121,6 +121,12 @@ def art_path(parent, value, boundary=None):
     device = boundary.lstat().st_dev
     if not current.is_relative_to(boundary):
         raise ValueError("Artwork base outside USB")
+    base = boundary
+    for part in parent.relative_to(boundary).parts:
+        base /= part
+        info = base.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_dev != device:
+            raise ValueError("Unsafe artwork base")
     for part in candidate.parts:
         if part == "..":
             if current == boundary:
@@ -194,7 +200,10 @@ def usb_metadata(parent, boundary=None):
 def rom_files(parent, *, recursive):
     """Enumerate ROM directories without following symlinks or crossing devices."""
     if not recursive:
-        yield from sorted(parent.iterdir())
+        try:
+            yield from sorted(parent.iterdir())
+        except OSError:
+            return
         return
     device = parent.lstat().st_dev
     for directory, dirs, files in os.walk(parent, followlinks=False):

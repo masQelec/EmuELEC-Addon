@@ -57,6 +57,16 @@ system.music=../music
 INI
     )
 fi
+if [ ! -e "$state/prototype.conf" ]; then
+    (set -C; cat > "$state/prototype.conf" <<'CONFIG'
+kodi.enabled=0
+audio.bgmusic=0
+global.netplay=0
+global.retroachievements=0
+extra_quit_menu.enabled=0
+CONFIG
+    )
+fi
 unset MASQELEC_PILOT_PROGRESS
 if [ "$mode" = --diagnostic ]; then
     mkdir -p "$state/roms/nes"
@@ -96,15 +106,6 @@ themes=../themes
 music=../music
 system.music=../music
 INI
-if [ ! -e "$state/prototype.conf" ]; then
-    cat > "$state/prototype.conf" <<'CONFIG'
-kodi.enabled=0
-audio.bgmusic=0
-global.netplay=0
-global.retroachievements=0
-extra_quit_menu.enabled=0
-CONFIG
-fi
 elif [ -e "$state/.r14/profile.json" ]; then
     [ -f "$state/.emulationstation/es_systems.cfg" ]
     export MASQELEC_R14_PROFILE="$state/.r14/profile.json"

@@ -163,6 +163,12 @@ def main():
         return
     if sys.argv[1:] == ["configure-scraper"]:
         sys.path.insert(0, str(root / "runtime"))
+        from userdata_migration import migrate_userdata
+        try:
+            migrate_userdata(Path(xbmcvfs.translatePath("special://profile/addon_data")))
+        except (OSError, ValueError):
+            dialog.ok("EmuELEC", text(31022))
+            return
         configure_scraper(dialog, text)
         return
     handle = None

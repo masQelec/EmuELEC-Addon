@@ -23,9 +23,7 @@ def main():
     parser.add_argument("arch", choices=("ng", "ne"))
     parser.add_argument("output", type=Path)
     parser.add_argument("--lab-root", type=Path, required=True, help="existing accredited build inputs")
-    parser.add_argument("--objects-from", type=Path, help="reuse the compiled R23 scraper objects")
     args = parser.parse_args()
-    reuse = args.objects_from.resolve(strict=True) / args.arch if args.objects_from else None
     lab = args.lab_root.resolve(strict=True)
     pinned = lab / "build/r13-es"
     original = Path((lab / f"build/r04-{args.arch}/source.path").read_text().strip())
@@ -55,10 +53,6 @@ def main():
 
     replacements = {}
     for unit in UNITS:
-        if reuse is not None and unit in SCRAPER_UNITS:
-            output = (reuse / (unit + ".o")).resolve(strict=True)
-            replacements[output.name] = output
-            continue
         command = iter(compile_commands[unit][:-1])
         cleaned = []
         input_file = source / Path(compile_commands[unit][-1]).relative_to(original)
