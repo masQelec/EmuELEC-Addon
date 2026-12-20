@@ -51,7 +51,7 @@ def parse_view(response, now):
     if hashlib.sha256(canonical(body)).hexdigest() != response["digest"]:
         raise ProtocolError("La vista Cloud no coincide con su digest")
     for system, games in body["platforms"].items():
-        if not matches(IDENTIFIER, system) or system == "ports" or not isinstance(games, dict):
+        if not matches(IDENTIFIER, system) or not isinstance(games, dict):
             raise ProtocolError("Plataforma Cloud inválida")
         for game, row in games.items():
             if (not matches(IDENTIFIER, game) or not isinstance(row, dict)
@@ -76,7 +76,9 @@ class PinnedView:
     def selection(self, system, game, now):
         if now >= self.expires_at:
             raise ProtocolError("El catálogo Cloud ha caducado")
-        if self.platforms.get(system, {}).get(game, {}).get("strategy") not in {"LOCAL_PREPARATION", "REMOTE_READ"}:
+        row = self.platforms.get(system, {}).get(game, {})
+        if system == "ports" or (row.get("strategy"), row.get("availability")) not in {
+                ("LOCAL_PREPARATION", "UNVERIFIED"), ("REMOTE_READ", "UNVERIFIED")}:
             raise ProtocolError("El juego Cloud aún no admite preparación local")
         return dict(zip(RESERVE_KEYS, (self.library, self.generation, system, game, str(uuid4()))))
 

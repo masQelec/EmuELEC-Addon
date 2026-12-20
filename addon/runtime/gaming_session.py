@@ -77,6 +77,8 @@ class Session:
         self.remote = (navigation is not None and "REMOTE_READ" in client.preparation
                        and navigation.library == pinned.library
                        and navigation.generation == pinned.generation)
+        if "REMOTE_READ" in client.preparation and not self.remote:
+            raise ProtocolError("Generación de navegación y admisión Cloud distinta")
         self.tokens = {token_for(pinned.library, system, game): (system, game)
                        for system, games in frontend_view(pinned)["systems"].items()
                        for game, row in games.items()
@@ -84,7 +86,9 @@ class Session:
         if navigation is not None:
             self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
                            for game, row in navigation.games.items()
-                           if (row["format"] in FORMATS.get(row["platform"], ()) if self.remote else
+                           if ((row["format"] in FORMATS.get(row["platform"], ())
+                                and pinned.platforms.get(row["platform"], {}).get(game, {}).get("strategy") == "REMOTE_READ"
+                                and pinned.platforms.get(row["platform"], {}).get(game, {}).get("availability") == "UNVERIFIED") if self.remote else
                                row["platform"] == "gba" and row["format"] == "gba")}
         self.secret = secrets.token_hex(32)
         self.listener = None
@@ -92,7 +96,7 @@ class Session:
     @contextlib.contextmanager
     def projection(self):
         if self.navigation is not None:
-            with self.navigation.projection(can_resolve=True, remote=self.remote) as catalog:
+            with self.navigation.projection(can_resolve=True, remote=self.remote, allowed=set(self.tokens) if self.remote else None) as catalog:
                 yield catalog
             return
         with tempfile.TemporaryDirectory(prefix="masqelec-cloud-view-", dir="/run") as temporary:

@@ -85,7 +85,7 @@ class Navigation:
             return None
         return response["game"]
 
-    def document(self, directory, *, can_resolve=False, remote=False):
+    def document(self, directory, *, can_resolve=False, remote=False, allowed=None):
         systems, assets = {}, {}
         label = {"OFFLINE": "sin conexión", "MOUNT_UNAVAILABLE": "montaje no disponible",
                  "UNVERIFIED": "GamingCloud"}[self.storage]
@@ -98,7 +98,8 @@ class Navigation:
                 assets[path] = image
             strategy = ("REMOTE_READ" if remote and row["format"] in FORMATS.get(system, ()) else
                         "LOCAL_PREPARATION" if not remote and system == "gba" and row["format"] == "gba" else None)
-            if not can_resolve:
+            token = hashlib.sha256(f"{self.library}:{system}:{game}".encode()).hexdigest()
+            if not can_resolve or (allowed is not None and token not in allowed):
                 strategy = None
             status = "GamingCloud" if self.storage == "UNVERIFIED" else "GamingCloud · " + label
             if strategy is None and self.storage == "UNVERIFIED":
@@ -137,11 +138,11 @@ class Navigation:
                 continue
 
     @contextlib.contextmanager
-    def projection(self, *, can_resolve=False, remote=False):
+    def projection(self, *, can_resolve=False, remote=False, allowed=None):
         with tempfile.TemporaryDirectory(prefix="masqelec-cloud-view-", dir="/run") as tmp:
             directory = Path(tmp)
             directory.chmod(0o755)
-            doc, assets = self.document(directory, can_resolve=can_resolve, remote=remote)
+            doc, assets = self.document(directory, can_resolve=can_resolve, remote=remote, allowed=allowed)
             catalog = directory / "catalog.json"
             catalog.write_text(json.dumps(doc, ensure_ascii=False))
             catalog.chmod(0o444)
