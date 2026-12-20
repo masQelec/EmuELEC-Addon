@@ -37,9 +37,9 @@ def uuid_text(value):
         return False
 
 
-def installed_command(root, *, pilot=False, mixed=False, navigation=False):
+def installed_command(root, *, pilot=False, mixed=False, navigation=False, role=False):
     paths = ("addon.xml", "lib/gaming.py")
-    if sum((pilot, mixed, navigation)) > 1:
+    if sum((pilot, mixed, navigation, role)) > 1:
         raise ValueError("Select exactly one Cloud extension")
     if pilot:
         paths += ("lib/gaming_local_pilot.py",)
@@ -47,6 +47,8 @@ def installed_command(root, *, pilot=False, mixed=False, navigation=False):
         paths += ("lib/gaming_mixed.py",)
     if navigation:
         paths += ("lib/gaming_navigation.py",)
+    if role:
+        paths += ("lib/device_utils.py", "lib/rclone_two_mount_standalone_role.py")
     tree = TrustedTree(root, paths, scan=("lib",))
     with tree.open() as (fd, expected):
         manifest_fd = os.open("addon.xml", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
@@ -66,8 +68,10 @@ def installed_command(root, *, pilot=False, mixed=False, navigation=False):
         with tree.open() as (fd, current):
             if current != expected:
                 raise PermissionError("Cloud controller changed")
+            entry = (["-c", "from lib.rclone_two_mount_standalone_role import _read_role_standalone; print(_read_role_standalone())"]
+                     if role else ["-m", module, *arguments])
             result = subprocess.run(
-                ["/usr/bin/python3", "-B", "-X", "pycache_prefix=/dev/null", "-m", module, *arguments],
+                ["/usr/bin/python3", "-B", "-X", "pycache_prefix=/dev/null", *entry],
                 cwd=f"/proc/self/fd/{fd}", pass_fds=(fd,),
                 env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, input=payload,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=False,
@@ -76,12 +80,22 @@ def installed_command(root, *, pilot=False, mixed=False, navigation=False):
             result.check_returncode()
         return result.stdout
 
+    if role:
+        return lambda: invoke("", (), b"", 3)
     if pilot:
         return lambda operation, session: invoke("lib.gaming_local_pilot", (operation, session), b"", 30)
     if navigation:
         return lambda *arguments: invoke("lib.gaming_navigation", arguments, b"", 15)
     module = "lib.gaming_mixed" if mixed else "lib.gaming"
     return lambda payload, timeout: invoke(module, (), payload, timeout)
+
+
+def master_authorized(root):
+    """Only positive Cloud role attestation enables provider access."""
+    try:
+        return installed_command(root, role=True)() == b"MASTER\n"
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        return False
 
 
 def unique_object(fields):

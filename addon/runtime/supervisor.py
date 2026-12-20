@@ -712,9 +712,7 @@ class Systemd:
                     file.write(catalog + "\n")
                     file.flush()
                     command.append(f"--property=LoadCredential=mixed-catalog:{file.name}")
-                # Fail closed until the authoritative MASTER role is wired.
-                # Never expose a provider token to a CLIENT frontend.
-                token = None
+                token = self.start_scraper(available, temporary)
                 if token:
                     file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
                     file.write(token + "\n")
@@ -732,7 +730,10 @@ class Systemd:
 
     def start_scraper(self, available, temporary):
         executable = self.root / "runtime/scraper_service.py"
-        if not available or not executable.is_file():
+        if not available or not executable.is_file() or self.offline_usb:
+            return None
+        from gaming_v1 import master_authorized
+        if not master_authorized(CLOUD_ADDON):
             return None
         from scraper_service import CONFIG, MAX_CATALOG, SOCKET, UNIT, games_for, provider_config
         from dispatcher import catalog_entries, key_for
