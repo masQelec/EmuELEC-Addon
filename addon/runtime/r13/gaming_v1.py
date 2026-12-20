@@ -70,9 +70,10 @@ def installed_command(root, *, pilot=False, mixed=False, navigation=False):
                 ["/usr/bin/python3", "-B", "-X", "pycache_prefix=/dev/null", "-m", module, *arguments],
                 cwd=f"/proc/self/fd/{fd}", pass_fds=(fd,),
                 env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, input=payload,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=True,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=False,
             )
             tree.verify(expected)
+            result.check_returncode()
         return result.stdout
 
     if pilot:
@@ -136,6 +137,37 @@ class Gaming:
                                                  "CANCELLED", "RELEASED", "ERROR")):
             raise ProtocolError(f"Gaming {operation}: identity or response mismatch", code="IDENTITY_MISMATCH")
         return response
+
+    def historical_session_absent(self, source):
+        """Read-only proof of a historical session's absence, never admission."""
+        if source not in SOURCE:
+            raise ProtocolError("Historical remote resources require external reconciliation")
+        caps = self.call("capabilities")
+        sources = caps.get("sources")
+        if (caps["mode"] != "NORMAL" or caps["result"] != "OK"
+                or not isinstance(sources, list) or source not in sources):
+            raise ProtocolError("Cloud is not in verified NORMAL mode")
+        request = {"version": 1, "operation": "status", "boot_id": self.boot,
+                   "session_id": self.session}
+        try:
+            self.exchange(json.dumps(request).encode(), self.timeout)
+        except subprocess.CalledProcessError as error:
+            # The published controller exits 2 for ERROR; only the exact
+            # authenticated absence response is evidence here, never READY.
+            raw = error.stdout
+            if error.returncode != 2 or not isinstance(raw, bytes) or not 0 < len(raw) <= 16384:
+                raise ProtocolError("Historical Cloud status unavailable") from error
+            try:
+                response = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+            except (ValueError, RecursionError) as invalid:
+                raise ProtocolError("Invalid historical Cloud status") from invalid
+            if (isinstance(response, dict) and type(response.get("version")) is int
+                    and response["version"] == 1 and response.get("boot_id") == self.boot
+                    and response.get("session_id") == self.session
+                    and response.get("mode") == "NORMAL" and response.get("result") == "ERROR"
+                    and response.get("reason") == "SESSION_UNKNOWN"):
+                return
+        raise ProtocolError("Historical Gaming session absence unverified")
 
     def prepare(self, source, *, resources=(), max_wait=20):
         if source == "CLOUD":

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.11 · Desarrollo
+
+- Recupera el diario de una sesión LOCAL/USB interrumpida por reinicio si Cloud acredita que la sesión histórica no existe y Kodi y los cgroups están recuperados. No reutiliza el boot anterior ni libera una sesión remota. Reintenta la recuperación antes de iniciar desde Kodi.
+
 ## 1.0.10 · Desarrollo
 
 - Retira la unidad frontend fallida antes del supervisor transitorio, después de comprobar la recuperación completa. Espera la recolección de ambas unidades sin volver a cargarlas. Conserva BindsTo y el resultado del frontend durante la partida.

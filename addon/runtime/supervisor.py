@@ -160,8 +160,23 @@ class Supervisor:
         session = state.get("cloud_session")
         if session is None:
             return
-        if self.gaming is None or state.get("cloud_boot") != self.journal.boot_id:
+        if self.gaming is None:
             raise RuntimeError("Gaming v1 necesita reconciliación externa de la sesión")
+        if state.get("cloud_boot") != self.journal.boot_id:
+            from r13.gaming_v1 import uuid_text
+
+            if (not uuid_text(state.get("cloud_boot")) or not uuid_text(session)
+                    or state.get("cloud_source") not in {"LOCAL", "USB"}
+                    or state.get("mixed_reservation")):
+                raise RuntimeError("Gaming v1 necesita reconciliación externa de la sesión")
+            recovered_kodi = self.platform.verify_boot_recovery(state.get("kodi_before"))
+            client = self.gaming(self.journal.boot_id, session)
+            client.historical_session_absent(state["cloud_source"])
+            if self.platform.verify_boot_recovery(state.get("kodi_before")) != recovered_kodi:
+                raise RuntimeError("Kodi cambió durante la reconciliación")
+            self.journal.write("CLOUD_RETIRED", cloud_session=None, restore_pending=False,
+                               frontend_pending=False, cloud_retirement="previous_boot_absent")
+            return
         client = self.gaming(self.journal.boot_id, session)
         retirement = state.get("cloud_retirement")
         if retirement is None:
@@ -247,6 +262,16 @@ class Supervisor:
                     else:
                         self.gate.publish("FAILED")
             return self.restore(failed, defer_release=defer_release)
+
+    def reconcile_before_launch(self):
+        """Retry an interrupted boot recovery while Kodi is still active."""
+        with self.journal.lock():
+            state = self.journal.state
+            if (state.get("cloud_session") and state.get("cloud_boot") != self.journal.boot_id):
+                # retire_cloud validates the source, absence and local quiescence.
+                self.retire_cloud()
+                self.journal.write("FAILED", restore_pending=False, frontend_pending=False,
+                                   cloud_exit_failed=True, error="Previous boot interrupted Gaming")
 
     def recover(self):
         with self.journal.lock():
@@ -415,6 +440,26 @@ class Systemd:
                 or value == "0" * 32 or not self.kodi_active()):
             raise RuntimeError("Instancia Kodi sin verificar")
         return value
+
+    def verify_boot_recovery(self, previous_kodi):
+        invocation = self.kodi_invocation()
+        if (not isinstance(previous_kodi, str) or len(previous_kodi) != 32
+                or any(ch not in "0123456789abcdef" for ch in previous_kodi)
+                or previous_kodi == "0" * 32 or invocation == previous_kodi):
+            raise RuntimeError("Falta acreditar una instancia Kodi nueva tras reiniciar")
+        for unit in (SUPERVISOR, FRONTEND, ISOLATION, "masqelec-retro-game.service"):
+            reply = self.call("systemctl", "show", unit, "-p", "LoadState", "-p", "ActiveState",
+                              "-p", "MainPID", "-p", "ControlPID", "-p", "Job", check=False)
+            fields = dict(line.split("=", 1) for line in reply.stdout.splitlines() if "=" in line)
+            if (fields.get("Job", "") not in {"", "0"} or
+                    fields.get("LoadState") != "not-found" and (
+                        reply.returncode or fields.get("ActiveState") not in {"inactive", "failed"}
+                        or fields.get("MainPID") != "0" or fields.get("ControlPID") != "0")):
+                raise RuntimeError(f"Unidad Gaming aún activa o no verificable: {unit}")
+            self.verify_empty_cgroup("/system.slice/" + unit)
+        if self.kodi_invocation() != invocation:
+            raise RuntimeError("Kodi cambió durante la comprobación de recuperación")
+        return invocation
 
     def verify_graphics_released(self):
         for process in self.proc.iterdir():
@@ -944,6 +989,11 @@ def main():
 
             navigation = lambda: Navigation.open(args.gaming_cloud_addon)
         gaming_options = ("--gaming-cloud-addon", str(args.gaming_cloud_addon), "--gaming-source", args.gaming_source)
+    elif args.action == "recover" and not args.diagnostic and not args.offline_usb:
+        # The boot timer is deliberately independent of the installed Cloud version.
+        # Resolve the controller only if a saved session actually requires it.
+        from r13.gaming_v1 import Gaming, installed_command
+        gaming = lambda boot, session: Gaming(installed_command(CLOUD_ADDON), boot, session=session)
     elif args.diagnostic:
         gaming_options = ("--diagnostic",)
     elif args.offline_usb:
@@ -957,7 +1007,11 @@ def main():
             try:
                 gate.check_cancelled()
                 restore_launch_modes(root)
-                verify_empty = Systemd(root).verify_empty_cgroup
+                launch_platform = Systemd(root)
+                # Reconcile a historical USB/LOCAL journal before checking idle units.
+                Supervisor(Journal(JOURNAL_PATH, LOCK_PATH), launch_platform,
+                           gaming=gaming).reconcile_before_launch()
+                verify_empty = launch_platform.verify_empty_cgroup
                 retire_previous_session(Systemd.call, verify_empty=verify_empty)
                 provision(root, Systemd.call, verify_empty=verify_empty)
             except LaunchCancelled:
