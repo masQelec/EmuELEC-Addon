@@ -7,7 +7,7 @@
   </view>
   <view name="basic,detailed,grid">
     <image name="background">
-      <path>../../resources/white.png</path>
+      <path>./white.png</path>
       <color>080B12</color>
     </image>
     <text name="logoText">

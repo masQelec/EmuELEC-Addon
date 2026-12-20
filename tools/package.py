@@ -1,5 +1,6 @@
 """Build a Kodi ZIP from the canonical addon and the pinned NG or NE runtime."""
 import argparse
+from io import BytesIO
 import hashlib
 import json
 from pathlib import Path
@@ -167,6 +168,11 @@ def main():
                                            fill="white", anchor="mm")
                 install_data(out, records, f"resources/{name}-{width}x{height}.bgra",
                              frame.tobytes("raw", "BGRA"))
+    # Each bundled theme is self-contained when copied into userdata.
+    for name in ("emuelec-ligero", "emuelec-contraste"):
+        image = BytesIO()
+        Image.new("RGBA", (1, 1), (255, 255, 255, 255)).save(image, format="PNG")
+        install_data(out, records, f"bin/themes/{name}/white.png", image.getvalue())
     manifest = "".join(f"{digest}  {name}\n" for name, digest in sorted(records.items())).encode()
     (out / "SHA256SUMS").write_bytes(manifest)
     verify_tree(out, records)

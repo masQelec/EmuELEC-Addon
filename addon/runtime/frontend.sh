@@ -40,6 +40,7 @@ export VLC_PLUGIN_PATH="$root/lib/vlc/plugins"
 export PATH="$root/runtime:/usr/bin:/bin"
 mkdir -p "$state/.emulationstation" "$state/saves" "$state/states" \
     "$state/themes" "$state/screenshots" "$state/logs" "$state/music"
+/usr/bin/python3 -IB "$root/runtime/theme_setup.py" "$root/bin/themes" "$state"
 # Initialize the native profile for production as well as diagnostics.
 # Existing preferences are never overwritten here.
 if [ ! -e "$state/.emulationstation/emulationstation.ini" ] &&
