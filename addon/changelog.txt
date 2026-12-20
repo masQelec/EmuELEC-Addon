@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.9 · Desarrollo
+
+- Corrige la migración del perfil desde el montaje privado anterior: bloqueo seguro en /run y detección de binds por mountinfo. Retira exclusivamente el supervisor transitorio fallido tras comprobar que no quedan procesos ni recuperación pendiente. Registra el motivo real de errores al preparar la recuperación.
+
 ## 1.0.8 · Desarrollo
 
 - Selección automática de BIOS de la biblioteca USB o local para mGBA, gpSP y PCSX. Verifica los archivos y usa una copia temporal por ejecución; no reutiliza BIOS de otros orígenes. GamingCloud conserva la admisión de recursos del contrato.

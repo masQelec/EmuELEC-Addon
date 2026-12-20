@@ -122,14 +122,14 @@ def start(root, interpreter, preferences, text, gate, loading):
                     return BLOCKED_TEXT.get(stage.get("reason"), 31013)
                 if phase == "EMPTY_USB":
                     return 31021
-                if phase == "RECOVERY_SETUP_FAILED":
-                    return 31034
-                if phase == "FAILED" or process.poll() not in (None, 0):
+                if phase in {"FAILED", "RECOVERY_SETUP_FAILED"} or process.poll() not in (None, 0):
                     # Launch errors before the supervisor unit exists are otherwise lost.
                     diagnostic.seek(0, 2)
                     diagnostic.seek(max(0, diagnostic.tell() - 4096))
                     message = diagnostic.read().decode("utf-8", errors="replace")
                     xbmc.log("EmuELEC: inicio fallido: " + message, xbmc.LOGERROR)
+                    if phase == "RECOVERY_SETUP_FAILED":
+                        return 31034
                     reason = stage.get("cloud_reason")
                     if isinstance(reason, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", reason):
                         message_id = {

@@ -62,7 +62,7 @@ class Migration(unittest.TestCase):
         units = self.root / "units"
         units.mkdir()
         control = self.root / "control"
-        control.mkdir()
+        control.mkdir(mode=0o700)
         new_unit = f"RequiresMountsFor={self.parent}\nWhat={self.target}\n".encode()
         old_unit = new_unit.replace(str(self.parent).encode(), str(self.old.parent).encode())
         path = units / storage.MOUNT_UNIT
@@ -108,3 +108,29 @@ class Migration(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             storage.idle(call)
         self.assertFalse(any("stop" in args.args for args in call.call_args_list))
+
+    def test_control_lock_rejects_symlink_and_insecure_mode(self):
+        control = self.root / "control"
+        control.mkdir(mode=0o700)
+        with storage.control_lock(control):
+            self.assertTrue((control / "session.lock").is_file())
+            with self.assertRaises(BlockingIOError):
+                with storage.control_lock(control):
+                    pass
+        (control / "session.lock").unlink()
+        (control / "session.lock").symlink_to(self.old / "save.srm")
+        with self.assertRaises(OSError):
+            with storage.control_lock(control):
+                pass
+        control.chmod(0o755)
+        with self.assertRaises(PermissionError):
+            with storage.control_lock(control):
+                pass
+
+    def test_same_device_bind_is_detected_by_mountinfo(self):
+        bound = SimpleNamespace(target=storage.PRIVATE_DATA)
+        with patch.object(storage, "read_mounts", return_value=[bound]):
+            self.assertIs(storage.private_mount(), bound)
+        with patch.object(storage, "read_mounts", return_value=[bound, bound]):
+            with self.assertRaises(PermissionError):
+                storage.private_mount()

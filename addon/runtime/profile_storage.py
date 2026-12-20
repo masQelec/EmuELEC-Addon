@@ -1,4 +1,5 @@
 """Private persistent profile in Kodi userdata; one-time legacy bind migration."""
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -7,7 +8,7 @@ import shutil
 import stat
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from r13.path_trust import TrustedTree, read_mounts
+from r13.path_trust import TrustedTree, descriptor_mount, read_mounts
 
 USERDATA = Path("/storage/.kodi/userdata/addon_data/script.emuelec.masqelec")
 PROFILE_PARENT = USERDATA / "runtime"
@@ -138,6 +139,47 @@ def idle(call, verify_empty=None):
             raise RuntimeError("An EmuELEC recovery transaction is pending")
 
 
+@contextmanager
+def control_lock(control):
+    """The volatile lock lives on /run, not on the trusted package filesystem."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(control.parent, flags)
+    try:
+        info = os.fstat(parent)
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise PermissionError("Untrusted EmuELEC control parent")
+        directory = os.open(control.name, flags, dir_fd=parent)
+        try:
+            info = os.fstat(directory)
+            if (info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700
+                    or descriptor_mount(directory) != descriptor_mount(parent)):
+                raise PermissionError("Untrusted EmuELEC control directory")
+            fd = os.open("session.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW |
+                         os.O_NONBLOCK, 0o600, dir_fd=directory)
+            try:
+                info = os.fstat(fd)
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                        or info.st_mode & 0o022 or info.st_nlink != 1
+                        or descriptor_mount(fd) != descriptor_mount(directory)):
+                    raise PermissionError("Untrusted EmuELEC session lock")
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                yield
+            finally:
+                os.close(fd)
+        finally:
+            os.close(directory)
+    finally:
+        os.close(parent)
+
+
+def private_mount():
+    # Path.is_mount() cannot reliably identify same-device bind mounts.
+    rows = [row for row in read_mounts() if row.target == PRIVATE_DATA]
+    if len(rows) > 1:
+        raise PermissionError("Stacked EmuELEC private mounts")
+    return rows[0] if rows else None
+
+
 def migrate_mount(destination, new_unit, call, *, verify_empty):
     """Upgrade only the exact old unit; never touch any Cloud or Kodi unit."""
     path = destination / MOUNT_UNIT
@@ -159,34 +201,32 @@ def migrate_mount(destination, new_unit, call, *, verify_empty):
         return
     if old is None and not os.path.lexists(LEGACY_DATA) and not pending.exists():
         return  # Fresh installation: normal provisioning handles it.
-    with TrustedTree(CONTROL, ()).open():
-        with (CONTROL / "session.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            idle(call, verify_empty)
-            private_parent()
-            if old != new_unit:
-                mount_state = unit_state(call, MOUNT_UNIT)
-                if mount_state == "active":
-                    if not PRIVATE_DATA.is_mount() or not PRIVATE_DATA.samefile(LEGACY_DATA):
-                        raise PermissionError("Unexpected legacy EmuELEC mount source")
-                    call("systemctl", "stop", MOUNT_UNIT)
-                elif mount_state not in {"inactive", "failed"}:
-                    raise RuntimeError("EmuELEC mount is in transition")
-                if PRIVATE_DATA.is_mount():
-                    raise RuntimeError("Legacy EmuELEC bind did not detach")
-                storage_state = unit_state(call, STORAGE_UNIT)
-                if storage_state == "active":
-                    call("systemctl", "stop", STORAGE_UNIT)
-                elif storage_state not in {"inactive", "failed"}:
-                    raise RuntimeError("EmuELEC storage is in transition")
-                if os.path.lexists(LEGACY_DATA):
-                    with TrustedTree(LEGACY_DATA.parent, ()).open():
-                        copy_legacy(LEGACY_DATA, PROFILE_DATA, pending)
-                atomic_write(path, new_unit, 0o644)
-            else:
-                check_data(PROFILE_DATA)
-                if PRIVATE_DATA.is_mount() and not PRIVATE_DATA.samefile(PROFILE_DATA):
-                    raise PermissionError("Unexpected EmuELEC bind after migration")
-            call("systemctl", "daemon-reload")
-            pending.unlink(missing_ok=True)
-            fsync_directory(PROFILE_PARENT)
+    with control_lock(CONTROL):
+        idle(call, verify_empty)
+        private_parent()
+        if old != new_unit:
+            mount_state = unit_state(call, MOUNT_UNIT)
+            if mount_state == "active":
+                if private_mount() is None or not PRIVATE_DATA.samefile(LEGACY_DATA):
+                    raise PermissionError("Unexpected legacy EmuELEC mount source")
+                call("systemctl", "stop", MOUNT_UNIT)
+            elif mount_state not in {"inactive", "failed"}:
+                raise RuntimeError("EmuELEC mount is in transition")
+            if private_mount() is not None:
+                raise RuntimeError("Legacy EmuELEC bind did not detach")
+            storage_state = unit_state(call, STORAGE_UNIT)
+            if storage_state == "active":
+                call("systemctl", "stop", STORAGE_UNIT)
+            elif storage_state not in {"inactive", "failed"}:
+                raise RuntimeError("EmuELEC storage is in transition")
+            if os.path.lexists(LEGACY_DATA):
+                with TrustedTree(LEGACY_DATA.parent, ()).open():
+                    copy_legacy(LEGACY_DATA, PROFILE_DATA, pending)
+            atomic_write(path, new_unit, 0o644)
+        else:
+            check_data(PROFILE_DATA)
+            if private_mount() is not None and not PRIVATE_DATA.samefile(PROFILE_DATA):
+                raise PermissionError("Unexpected EmuELEC bind after migration")
+        call("systemctl", "daemon-reload")
+        pending.unlink(missing_ok=True)
+        fsync_directory(PROFILE_PARENT)

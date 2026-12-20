@@ -72,3 +72,13 @@ GamingCloud: la ubicación acordada es /storage/emulators/bios, pero el consumid
 4 pruebas dirigidas de selección con datos sintéticos y una regresión de salida/persistencia PASS host. No prueba física, no se recompilan motores ni frontend. Pendientes: lectura en NG/NE con permisos efectivos, uso real por los núcleos, contrato de BIOS Cloud, y homologación de la migración 1.0.7.
 
 Referencias de compatibilidad: https://docs.libretro.com/library/mgba/ ; https://docs.libretro.com/library/gpsp/ ; https://docs.libretro.com/library/pcsx_rearmed/ ; https://docs.libretro.com/library/beetle_psx/
+
+## 1.0.9 — reparación de actualización del perfil y unidad transitoria
+
+MASTER NG con 1.0.8: tres ejecutables de recuperación coinciden con SHA256SUMS. Supervisor failed, MainPID=0, FragmentPath=/run/systemd/transient/masqelec-retro-supervisor.service. El journal conserva restore_pending=false y cloud_session=null. El perfil userdata todavía no existe; mountinfo confirma el bind ext4 179:130 de /.masqelec-retro/data a /var/lib/private/masqelec_retro. El mensaje de recuperación ocultaba stderr, por lo que la excepción física concreta no se ha capturado.
+
+Se corrigen dos defectos en la migración: TrustedTree está deliberadamente limitado a sistemas de archivos locales de paquetes (no tmpfs), de modo que no se debe aplicar directamente a /run. El nuevo bloqueo valida el directorio de control mediante descriptores, propietario, modo 0700, identidad de montaje, archivo regular y flock sin enlaces. No se amplía la política de confianza de paquetes. Se detectan binds por mountinfo, incluyendo montajes del mismo dispositivo, en vez de Path.is_mount(). Se conserva el cotejo del origen mediante samefile, la prohibición de montajes apilados y la copia de rollback.
+
+Antes de provisionar, solo se permite reset-failed del supervisor transitorio exacto si está fallido, MainPID=ControlPID=0, cgroups vacíos, Kodi activo y sin transacción de recuperación pendiente; se espera a su retirada por systemd. No se eliminan unidades ni se fuerzan sesiones. Los errores RECOVERY_SETUP_FAILED se registran en kodi.log antes de devolver el mensaje traducido.
+
+19 pruebas host PASS (9 migración, 3 supervisor transitorio, 7 inicio R23). Sin compilación, sin intervención física, sin cambios Cloud. Pendiente comprobar actualización física desde 1.0.8, que el bind antiguo se sustituye y el perfil original se conserva. No declarar causa física exacta ni PASS físico hasta obtener el nuevo diagnóstico.

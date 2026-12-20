@@ -5,10 +5,11 @@ import hashlib
 import os
 from pathlib import Path
 import stat
+import time
 from tempfile import NamedTemporaryFile
 
 from r13.path_trust import TrustedTree, descriptor_mount
-from profile_storage import MOUNT_UNIT, migrate_mount
+from profile_storage import CONTROL, MOUNT_UNIT, control_lock, idle, migrate_mount
 
 UNIT_DIRECTORY = Path("/storage/.config/system.d")
 UNITS = (
@@ -106,6 +107,41 @@ def add_missing(destination, content):
     finally:
         os.close(fd)
     return True
+
+
+def retire_failed_supervisor(call, *, verify_empty):
+    """Clear only an inactive, failed transient supervisor after recovery."""
+    unit = "masqelec-retro-supervisor.service"
+
+    def status():
+        reply = call("systemctl", "show", unit, "-p", "LoadState", "-p", "ActiveState",
+                     "-p", "MainPID", "-p", "ControlPID", "-p", "FragmentPath",
+                     "-p", "Transient", check=False)
+        fields = dict(line.split("=", 1) for line in reply.stdout.splitlines() if "=" in line)
+        if fields.get("LoadState") != "not-found" and (reply.returncode or not fields.get("LoadState")):
+            raise RuntimeError("No se pudo consultar el supervisor anterior")
+        return fields
+
+    current = status()
+    if current.get("LoadState") == "not-found":
+        return
+    if current.get("ActiveState") != "failed":
+        return  # systemd-run still refuses to replace an existing active unit.
+    with control_lock(CONTROL):
+        idle(call, verify_empty)
+        current = status()
+        if current.get("LoadState") == "not-found":
+            return
+        if (current.get("ActiveState") != "failed" or current.get("Transient") != "yes"
+                or current.get("FragmentPath") != "/run/systemd/transient/" + unit
+                or current.get("MainPID") != "0" or current.get("ControlPID") != "0"):
+            raise RuntimeError("No se puede retirar el supervisor fallido con seguridad")
+        call("systemctl", "reset-failed", unit)
+        for _ in range(20):
+            if status().get("LoadState") == "not-found":
+                return
+            time.sleep(0.1)
+        raise RuntimeError("systemd todavía conserva el supervisor anterior")
 
 
 def provision(package, call, *, verify_empty):
