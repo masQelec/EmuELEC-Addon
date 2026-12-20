@@ -509,14 +509,15 @@ def main():
         if admitted == "USB":
             from usb_collections import native_directory, project
 
-            project(entries, available, run_dir, native_directory(home), key_for)
+            project(entries, available, run_dir, native_directory(home), key_for, home=home)
         return 0
     if action == "commit":
-        if admitted == "USB" and any(not source.readonly for source in available):
+        if admitted == "USB":
             from usb_collections import native_directory, persist
             from usb_gamelist import reconcile
-            reconcile(entries, available, run_dir, usb_credential, key_for)
-            persist(entries, available, run_dir, native_directory(home), usb_credential, key_for)
+            if any(not source.readonly for source in available):
+                reconcile(entries, available, run_dir, usb_credential, key_for)
+            persist(entries, available, run_dir, native_directory(home), usb_credential, key_for, home=home)
         return 0
     if action != "run" or len(options) != 1:
         raise ValueError("Unknown R09 dispatch action")

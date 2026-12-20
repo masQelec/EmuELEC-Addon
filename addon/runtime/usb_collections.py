@@ -10,7 +10,7 @@ import stat
 from editorial import durable_replace
 from path_trust import read_mounts
 from library import file_under
-from profiles import mount_at
+from profiles import mount_at, directory
 
 COLLECTION_LIMIT = 1024 * 1024
 STABLE_KEY = re.compile(r"[a-f0-9]{64}")
@@ -65,10 +65,32 @@ def native_directory(home):
 
 def catalog_paths(entries, runtime, key_for):
     return {key_for(entry): (entry.source, runtime / "catalog" / entry.system / (key_for(entry) + ".game"))
-            for entry in entries if entry.source.startswith("usb-")}
+            for entry in entries if entry.source.startswith("usb-") or entry.source == "cloud"}
 
 
-def project(entries, sources, runtime, native, key_for):
+def cloud_store(home):
+    parent = home / "collections"
+    parent.mkdir(mode=0o700, exist_ok=True)
+    directory(parent, home)
+    return parent / "cloud.json"
+
+
+def load_cloud(home):
+    path = cloud_store(home)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return {}
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1
+                or mount_at(path) != mount_at(home)):
+            raise ValueError("Invalid private Cloud collections")
+        return collection_data(stream.read(COLLECTION_LIMIT + 1))
+
+
+def project(entries, sources, runtime, native, key_for, *, home=None):
     visible = catalog_paths(entries, runtime, key_for)
     merged = {}
     baseline = {}
@@ -79,6 +101,12 @@ def project(entries, sources, runtime, native, key_for):
             resolved = [str(visible[key][1]) for key in members
                         if key in visible and visible[key][0] == source.identity]
             merged.setdefault(name, []).extend(resolved)
+    if home is not None:
+        collections = load_cloud(home)
+        baseline["cloud"] = {"collections": collections, "digest": None}
+        for name, members in collections.items():
+            merged.setdefault(name, []).extend(str(visible[key][1]) for key in members
+                if key in visible and visible[key][0] == "cloud")
     for file in native.glob("custom-*.cfg"):
         file.unlink()
     for name, members in merged.items():
@@ -108,7 +136,7 @@ def native_members(native, paths):
     return resolved
 
 
-def persist(entries, sources, runtime, native, credential, key_for):
+def persist(entries, sources, runtime, native, credential, key_for, *, home=None):
     from usb_persistence import Personal
 
     baseline = json.loads((runtime / "usb-collections.json").read_bytes())
@@ -116,6 +144,20 @@ def persist(entries, sources, runtime, native, credential, key_for):
              if baseline["visible"].get(key) == identity}
     current = native_members(native, paths)
     present = set(paths.values())
+    if home is not None and "cloud" in baseline["volumes"]:
+        old = baseline["volumes"]["cloud"]["collections"]
+        if load_cloud(home) != old:
+            raise ValueError("Cloud collections changed during session")
+        result = {}
+        for name in sorted(set(old) | set(current)):
+            missing = [key for key in old.get(name, []) if key not in present]
+            selected = [key for key in current.get(name, {}) if baseline["visible"].get(key) == "cloud"]
+            if missing or selected:
+                result[name] = missing + selected
+        if result != old:
+            raw = json.dumps({"schema": 1, "collections": result}, ensure_ascii=False).encode()
+            collection_data(raw)
+            durable_replace(cloud_store(home), raw)
     for source in sources:
         identity = source.identity
         if source.readonly or identity not in baseline["volumes"]:
