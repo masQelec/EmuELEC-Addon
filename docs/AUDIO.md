@@ -15,3 +15,7 @@ El operador comprobó ALSA, Threads y la cadena `alsathread` en el binario NG in
 ## 1.0.2 — reparación del empaquetado
 
 MASTER NG 1.0.1: tres intentos USB_GBA_READ_OK seguidos de Engine integrity mismatch y status=2. No se llegó a acreditar el arranque de RetroArch con alsathread. El empaquetador conserva la verificación del runtime original y sincroniza únicamente los hashes de perfiles canónicos autorizados; el piloto R22 conserva su comprobación explícita con el nuevo hash. Pendiente de empaquetado y prueba física.
+
+## 2026-12-20 — 1.0.2 NG, prueba física USB GBA
+
+Operador Carlos: PASS 7/7 (instalación, EmulationStation, mismo GBA USB, audio audible sin cortes durante 60 segundos, velocidad correcta, regreso a ES y Kodi). Empaquetado: ZIP verificado y 32/32 entradas del registro R15 coincidentes. Candidato de código `07dae027a8e85e8c2a215e1a9f4b075730d2854a`. Se conserva alsathread sin cambios HDMI. Pendiente de captura PCM y confirmación del driver efectivo, recuperación técnica de Cloud/servicios, otros núcleos y NE. No implica homologación general ni ausencia demostrada de XRUN.

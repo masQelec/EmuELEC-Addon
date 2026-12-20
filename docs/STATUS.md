@@ -30,3 +30,7 @@ La activación en MASTER NG y la comparación entre el inventario del slot 3 y l
 ## Historial
 
 Los procedimientos R09–R24 describen sus snapshots originales. La referencia `archive/pre-1.0.0-feature-r13-c13` conserva la estructura anterior. [Continuidad de pruebas físicas](CONTINUITY_2026-12-14.md) · [Herramientas vigentes](DEVELOPMENT.md)
+
+## 2026-12-20 — 1.0.2 NG, prueba física USB GBA
+
+Operador Carlos: PASS 7/7 (instalación, EmulationStation, mismo GBA USB, audio audible sin cortes durante 60 segundos, velocidad correcta, regreso a ES y Kodi). Empaquetado: ZIP verificado y 32/32 entradas del registro R15 coincidentes. Candidato de código `07dae027a8e85e8c2a215e1a9f4b075730d2854a`. Se conserva alsathread sin cambios HDMI. Pendiente de captura PCM y confirmación del driver efectivo, recuperación técnica de Cloud/servicios, otros núcleos y NE. No implica homologación general ni ausencia demostrada de XRUN.
