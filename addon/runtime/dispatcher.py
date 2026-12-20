@@ -21,7 +21,7 @@ from storage import (SOURCE_PREFERENCES, USB_PROTECTION, local_source, observed_
                          observed_mounts, resolve_usb, validate_source_preferences)
 from library import combine, file_under, references
 from profiles import directory, read_profile, state_directory
-from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES
+from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES, REMOTE_SINGLE_FORMATS
 
 TOKEN = re.compile(r"[a-f0-9]{64}")
 ABI = {"Amlogic-ng.arm": (1, 40), "Amlogic-ne.aarch64": (2, 183)}
@@ -530,7 +530,7 @@ def main():
     entry = select(entries, token, mixed=mixed is not None)
     if entry.source == "cloud":
         if not ((entry.system == "gba" and entry.strategy == "LOCAL_PREPARATION") or
-                (entry.system in {"gba", "nes", "snes"} and entry.strategy == "REMOTE_READ")):
+                (entry.system in REMOTE_SINGLE_FORMATS and entry.strategy == "REMOTE_READ")):
             raise ValueError("Este juego Cloud aún no está disponible para ejecución")
         from gaming_catalog import launch_selection
 

@@ -61,7 +61,7 @@ def recover(client, journal, platform):
 
 def clear(journal, reservation):
     lane = HANDOFF / reservation
-    for name in ("attachment", "content.gba", "content.nes", "content.sfc", "content.smc"):
+    for name in ("attachment", *sorted({"content." + fmt for formats in FORMATS.values() for fmt in formats})):
         (lane / name).unlink(missing_ok=True)
     if lane.exists():
         lane.rmdir()
@@ -74,7 +74,8 @@ class Session:
         self.pinned = pinned
         self.journal = journal
         self.navigation = navigation
-        self.remote = (navigation is not None and navigation.library == pinned.library
+        self.remote = (navigation is not None and "REMOTE_READ" in client.preparation
+                       and navigation.library == pinned.library
                        and navigation.generation == pinned.generation)
         self.tokens = {token_for(pinned.library, system, game): (system, game)
                        for system, games in frontend_view(pinned)["systems"].items()

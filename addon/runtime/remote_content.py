@@ -7,7 +7,7 @@ import stat
 from path_trust import descriptor_mount, read_mounts
 
 ROOT = Path("/storage/emulators")
-FORMATS = {"gba": {"gba"}, "nes": {"nes"}, "snes": {"sfc", "smc"}}
+from engines import REMOTE_SINGLE_FORMATS as FORMATS
 
 
 def remote_path(value, system):

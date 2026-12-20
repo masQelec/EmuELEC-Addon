@@ -89,6 +89,7 @@ class Mixed:
         self.boot = boot
         self.session = session
         self.clock = clock
+        self.preparation = ()
 
     def call(self, operation, *, timeout=4, **fields):
         identity = {} if operation == "capabilities" else {"boot": self.boot, "session": self.session}
@@ -109,10 +110,12 @@ class Mixed:
 
     def enabled(self):
         response = self.call("capabilities")
-        return (response["result"] == "OK" and type(response.get("gaming")) is int
+        valid = (response["result"] == "OK" and type(response.get("gaming")) is int
                 and response["gaming"] == 1 and response.get("capabilities") == [VERSION]
                 and isinstance(response.get("preparation"), list)
                 and any(s in response["preparation"] for s in ("REMOTE_READ", "LOCAL_PREPARATION")))
+        self.preparation = tuple(response["preparation"]) if valid else ()
+        return valid
 
     def open(self):
         try:
