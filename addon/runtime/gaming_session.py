@@ -21,6 +21,7 @@ from usb_persistence import frame
 from cloud_pilot import CACHE_OBJECT
 from gaming_catalog import frontend_view, image_index, publish_images
 from cloud_game import HANDOFF, UNIT
+from remote_content import FORMATS, open_remote, snapshot as remote_snapshot
 
 FRONTEND_GROUP = "/system.slice/masqelec-retro-frontend.service"
 GAME_GROUP = "/system.slice/" + UNIT
@@ -60,7 +61,7 @@ def recover(client, journal, platform):
 
 def clear(journal, reservation):
     lane = HANDOFF / reservation
-    for name in ("attachment", "content.gba"):
+    for name in ("attachment", "content.gba", "content.nes", "content.sfc", "content.smc"):
         (lane / name).unlink(missing_ok=True)
     if lane.exists():
         lane.rmdir()
@@ -73,6 +74,8 @@ class Session:
         self.pinned = pinned
         self.journal = journal
         self.navigation = navigation
+        self.remote = (navigation is not None and navigation.library == pinned.library
+                       and navigation.generation == pinned.generation)
         self.tokens = {token_for(pinned.library, system, game): (system, game)
                        for system, games in frontend_view(pinned)["systems"].items()
                        for game, row in games.items()
@@ -80,14 +83,15 @@ class Session:
         if navigation is not None:
             self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
                            for game, row in navigation.games.items()
-                           if row["platform"] == "gba" and row["format"] == "gba"}
+                           if (row["format"] in FORMATS.get(row["platform"], ()) if self.remote else
+                               row["platform"] == "gba" and row["format"] == "gba")}
         self.secret = secrets.token_hex(32)
         self.listener = None
 
     @contextlib.contextmanager
     def projection(self):
         if self.navigation is not None:
-            with self.navigation.projection(can_resolve=True) as catalog:
+            with self.navigation.projection(can_resolve=True, remote=self.remote) as catalog:
                 yield catalog
             return
         with tempfile.TemporaryDirectory(prefix="masqelec-cloud-view-", dir="/run") as temporary:
@@ -148,22 +152,27 @@ class Session:
     def play(self, platform, system, game):
         if self.journal.state.get("mixed_reservation"):
             raise ProtocolError("Hay una reserva Cloud pendiente")
-        if system != "gba":
+        if system not in (FORMATS if self.remote else {"gba"}):
             return False
         try:
             if self.navigation is not None:
                 game = self.navigation.resolve(self.client, self.pinned, system, game)
                 if game is None:
+                    print("EmuELEC: Cloud rechazó resolve", flush=True)
                     return False
             selection = self.pinned.selection(system, game, self.client.clock())
-        except (ProtocolError, OSError, ValueError, subprocess.SubprocessError):
+        except (ProtocolError, OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"EmuELEC: selección Cloud rechazada: {error}", flush=True)
             return False
         reservation = selection["reservation"]
         self.journal.write("RUNNING", mixed_reservation=reservation)
         response = self.client.call("prepare", timeout=90, **selection)
         try:
             expected = self.client.prepared(response, selection)
+            if (expected[1] is None) != self.remote:
+                raise ProtocolError("Estrategia Cloud distinta de la negociada")
         except ProtocolError:
+            print(f"EmuELEC: prepare Cloud rechazado: {response.get('reason', response['result'])}", flush=True)
             cancelled = self.client.call("cancel", reservation=reservation)
             if cancelled["result"] != "CANCELLED" and not (
                     response["result"] == "BLOCKED" and cancelled["result"] == "BLOCKED"
@@ -179,19 +188,25 @@ class Session:
         exited(platform)
         offer = self.client.call("handoff", reservation=reservation)
         source = self.client.offered(offer, selection, expected, CACHE_OBJECT.parent)
-        snapshot = TrustedTree(source.parent, (source.name,)).verify()
-        if stat.S_IMODE(snapshot[source][2]) != 0o444 or stat.S_IMODE(snapshot[source.parent][2]) != 0o700:
-            raise PermissionError("Objeto Cloud fuera de la caché privada autorizada")
+        if not self.remote:
+            snapshot = TrustedTree(source.parent, (source.name,)).verify()
+            if stat.S_IMODE(snapshot[source][2]) != 0o444 or stat.S_IMODE(snapshot[source.parent][2]) != 0o700:
+                raise PermissionError("Objeto Cloud fuera de la caché privada autorizada")
         HANDOFF.mkdir(mode=0o755, exist_ok=True)
         info = HANDOFF.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o755:
             raise PermissionError("Directorio de traspaso Cloud no verificado")
         lane = HANDOFF / reservation
         lane.mkdir(mode=0o755)
-        target = lane / "content.gba"
+        target = lane / ("content" + (source.suffix.lower() if self.remote else ".gba"))
         target.touch(mode=0o400, exist_ok=False)
         try:
-            self.attach(platform, lane, source, target, selection, expected)
+            if self.remote:
+                with open_remote(source, system, expected[0]) as fd:
+                    self.attach(platform, lane, Path(f"/proc/{os.getpid()}/fd/{fd}"), target,
+                                selection, expected, identity=remote_snapshot(fd))
+            else:
+                self.attach(platform, lane, source, target, selection, expected)
             while platform.unit_status(UNIT)[0] in {"active", "activating", "deactivating"}:
                 platform.check_pvr()
                 if platform.kodi_state() != "stopped" or platform.unit_status(
@@ -207,13 +222,13 @@ class Session:
         clear(self.journal, reservation)
         return success
 
-    def attach(self, platform, lane, source, target, selection, expected):
+    def attach(self, platform, lane, source, target, selection, expected, *, identity=None):
         with socket.socket(socket.AF_UNIX) as listener:
             path = lane / "attachment"
             listener.bind(str(path))
             path.chmod(0o666)
             listener.listen(1)
-            self.start(platform, lane, source, target, selection, expected)
+            self.start(platform, lane, source, target, selection, expected, identity=identity)
             listener.settimeout(10)
             worker, _ = listener.accept()
             with worker:
@@ -227,8 +242,10 @@ class Session:
                     raise ProtocolError("Cloud acreditó una unidad con otro recurso")
                 worker.sendall(b"R")
 
-    def start(self, platform, lane, source, target, selection, expected):
+    def start(self, platform, lane, source, target, selection, expected, *, identity=None):
         ticket = {**selection, "boot": self.client.boot, "bytes": expected[0], "sha256": expected[1]}
+        if identity is not None:
+            ticket.update(strategy="REMOTE_READ", identity=identity, extension=target.suffix)
         with tempfile.NamedTemporaryFile(mode="w", dir=lane) as credential:
             json.dump(ticket, credential)
             credential.flush()

@@ -22,6 +22,7 @@ STORAGE = {"OFFLINE", "MOUNT_UNAVAILABLE", "UNVERIFIED"}
 STRATEGIES = {
     ("LOCAL_PREPARATION", "UNVERIFIED"),
     ("REMOTE_READ", "PROJECTION_UNAVAILABLE"),
+    ("REMOTE_READ", "UNVERIFIED"),
     (None, "PREPARATION_UNSUPPORTED"),
 }
 RESERVE_KEYS = ("library", "generation", "system", "game", "reservation")
@@ -75,7 +76,7 @@ class PinnedView:
     def selection(self, system, game, now):
         if now >= self.expires_at:
             raise ProtocolError("El catálogo Cloud ha caducado")
-        if self.platforms.get(system, {}).get(game, {}).get("strategy") != "LOCAL_PREPARATION":
+        if self.platforms.get(system, {}).get(game, {}).get("strategy") not in {"LOCAL_PREPARATION", "REMOTE_READ"}:
             raise ProtocolError("El juego Cloud aún no admite preparación local")
         return dict(zip(RESERVE_KEYS, (self.library, self.generation, system, game, str(uuid4()))))
 
@@ -110,7 +111,8 @@ class Mixed:
         response = self.call("capabilities")
         return (response["result"] == "OK" and type(response.get("gaming")) is int
                 and response["gaming"] == 1 and response.get("capabilities") == [VERSION]
-                and response.get("preparation") == ["LOCAL_PREPARATION"])
+                and isinstance(response.get("preparation"), list)
+                and any(s in response["preparation"] for s in ("REMOTE_READ", "LOCAL_PREPARATION")))
 
     def open(self):
         try:
@@ -122,16 +124,20 @@ class Mixed:
         if (response.get("result") != result or response.get("boot") != self.boot
                 or response.get("session") != self.session
                 or any(response.get(key) != selection[key] for key in RESERVE_KEYS)
-                or response.get("strategy") != "LOCAL_PREPARATION"
+                or response.get("strategy") not in {"LOCAL_PREPARATION", "REMOTE_READ"}
                 or not expires(response.get("expires_at"), self.clock(), 120)
-                or type(response.get("bytes")) is not int or not 0 < response["bytes"] <= MAX_ROM
-                or not matches(SHA256, response.get("sha256"))):
+                or type(response.get("bytes")) is not int or response["bytes"] <= 0
+                or (response["strategy"] == "LOCAL_PREPARATION" and
+                    (response["bytes"] > MAX_ROM or not matches(SHA256, response.get("sha256"))))):
             raise ProtocolError("Reserva Cloud no acreditada")
-        return response["bytes"], response["sha256"]
+        return response["bytes"], response["sha256"] if response["strategy"] == "LOCAL_PREPARATION" else None
 
     def offered(self, response, selection, expected, cache):
         if self.prepared(response, selection, "OFFERED") != expected:
             raise ProtocolError("La oferta cambió el contenido preparado")
+        if expected[1] is None:
+            from remote_content import remote_path
+            return remote_path(response.get("source"), selection["system"])
         source = cache / expected[1]
         if response.get("source") != str(source):
             raise ProtocolError("La oferta no apunta al objeto de caché autorizado")

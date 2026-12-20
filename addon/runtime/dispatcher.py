@@ -529,7 +529,8 @@ def main():
     token = consume_marker(Path(options[0]))
     entry = select(entries, token, mixed=mixed is not None)
     if entry.source == "cloud":
-        if entry.system != "gba" or entry.strategy != "LOCAL_PREPARATION":
+        if not ((entry.system == "gba" and entry.strategy == "LOCAL_PREPARATION") or
+                (entry.system in {"gba", "nes", "snes"} and entry.strategy == "REMOTE_READ")):
             raise ValueError("Este juego Cloud aún no está disponible para ejecución")
         from gaming_catalog import launch_selection
 

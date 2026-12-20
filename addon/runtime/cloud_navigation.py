@@ -12,6 +12,7 @@ from threading import Event, Thread
 from gaming_mixed import MAX_IMAGE, SHA256, canonical, matches
 from gaming_v1 import ProtocolError, installed_command, unique_object, uuid_text
 from library import SYSTEM
+from remote_content import FORMATS
 from gaming_catalog import ART, EXTENSION, xml_text
 
 VERSION = "gaming-navigation/1"
@@ -67,7 +68,10 @@ class Navigation:
 
     def resolve(self, client, pinned, system, game):
         row = self.games.get(game)
-        if not row or row["platform"] != system or system != "gba" or row["format"] != "gba":
+        if not row or row["platform"] != system or row["format"] not in FORMATS.get(system, ()):
+            return None
+        remote = self.generation == pinned.generation and self.library == pinned.library
+        if not remote and (system != "gba" or row["format"] != "gba"):
             return None
         response = json.loads(self.command("resolve", client.session, client.boot, system, game,
                                            self.generation), object_pairs_hook=unique_object)
@@ -75,14 +79,15 @@ class Navigation:
                 or response.get("library") != pinned.library
                 or response.get("generation") != pinned.generation
                 or response.get("system") != system
-                or not isinstance(response.get("game"), str)):
+                or not isinstance(response.get("game"), str)
+                or (remote and response["game"] != game)):
             return None
         return response["game"]
 
-    def document(self, directory, *, can_resolve=False):
+    def document(self, directory, *, can_resolve=False, remote=False):
         systems, assets = {}, {}
         label = {"OFFLINE": "sin conexión", "MOUNT_UNAVAILABLE": "montaje no disponible",
-                 "UNVERIFIED": "pendiente de verificación"}[self.storage]
+                 "UNVERIFIED": "GamingCloud"}[self.storage]
         for game, row in self.games.items():
             system = row["platform"]
             metadata = {"desc": row["description"]} if row["description"] else {}
@@ -90,11 +95,17 @@ class Navigation:
                 path = directory / (image["sha256"] + EXTENSION[image["type"]])
                 metadata[ART[name]] = str(path)
                 assets[path] = image
+            strategy = ("REMOTE_READ" if remote and row["format"] in FORMATS.get(system, ()) else
+                        "LOCAL_PREPARATION" if not remote and system == "gba" and row["format"] == "gba" else None)
+            if not can_resolve:
+                strategy = None
+            status = "GamingCloud" if self.storage == "UNVERIFIED" else "GamingCloud · " + label
+            if strategy is None and self.storage == "UNVERIFIED":
+                status += " · ejecución no disponible"
             systems.setdefault(system, {})[game] = {
-                "title": f'{row["title"]} (GamingCloud · {label})',
+                "title": f'{row["title"]} ({status})',
                 "metadata": metadata, "availability": "UNVERIFIED",
-                "strategy": "LOCAL_PREPARATION" if can_resolve and system == "gba" and
-                row["format"] == "gba" else None,
+                "strategy": strategy,
             }
         return {"library": self.library, "systems": systems}, assets
 
@@ -125,11 +136,11 @@ class Navigation:
                 continue
 
     @contextlib.contextmanager
-    def projection(self, *, can_resolve=False):
+    def projection(self, *, can_resolve=False, remote=False):
         with tempfile.TemporaryDirectory(prefix="masqelec-cloud-view-", dir="/run") as tmp:
             directory = Path(tmp)
             directory.chmod(0o755)
-            doc, assets = self.document(directory, can_resolve=can_resolve)
+            doc, assets = self.document(directory, can_resolve=can_resolve, remote=remote)
             catalog = directory / "catalog.json"
             catalog.write_text(json.dumps(doc, ensure_ascii=False))
             catalog.chmod(0o444)
