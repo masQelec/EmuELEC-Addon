@@ -61,7 +61,8 @@ def artifacts(root, records, name, abi=None):
 def sources(settings, admitted, *, mounts=None, devices=None, protection=None):
     mounts = observed_mounts() if mounts is None else mounts
     if admitted == "LOCAL":
-        return (local_source(settings.get("local_root", "/storage/roms"), mounts=mounts),)
+        # Legacy IPC identifier is not a visible ROM library.
+        return ()
     if admitted == "USB":
         uuids = settings.get("usb_uuids", [])
         if not isinstance(uuids, list) or not all(isinstance(item, str) and item for item in uuids):

@@ -712,7 +712,9 @@ class Systemd:
                     file.write(catalog + "\n")
                     file.flush()
                     command.append(f"--property=LoadCredential=mixed-catalog:{file.name}")
-                token = self.start_scraper(available, temporary)
+                # Fail closed until the authoritative MASTER role is wired.
+                # Never expose a provider token to a CLIENT frontend.
+                token = None
                 if token:
                     file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
                     file.write(token + "\n")

@@ -331,12 +331,7 @@ def sources_from_settings(settings, *, mounts=None, devices=None):
     """Kodi 21 adapter. It reads existing mounts only and queries block devices if USB is enabled."""
     mounts = observed_mounts() if mounts is None else mounts
     result = []
-    if settings.getSettingBool("r13_local_enabled"):
-        path = settings.getSettingString("r13_local_root") or str(LOCAL_DEFAULT)
-        try:
-            result.append(local_source(path, mounts=mounts))
-        except (FileNotFoundError, ValueError):
-            pass
+    # LOCAL is retained for technical storage and historical IPC only.
     if settings.getSettingBool("r13_usb_enabled"):
         manual = settings.getSettingString("r13_usb_uuids")
         selectors = tuple({"uuid": uuid.strip()} for uuid in manual.split(",") if uuid.strip())
