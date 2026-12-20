@@ -24,7 +24,7 @@ SYSTEM_FORMATS.update({"ports": {".native"}, **STANDALONE})
 
 # Direct single-file content is a separate capability from engine availability.
 # Dependency-bearing descriptors and arcade sets require a future closure contract.
-REMOTE_SINGLE_EXCLUDED = {".cue", ".m3u", ".zip"}
+REMOTE_SINGLE_EXCLUDED = {".cue", ".m3u", ".zip", ".pbp"}
 REMOTE_PLATFORM_FORMATS = {
     "gb": {".gb"}, "gbc": {".gbc"},
     "megadrive": {".md", ".gen", ".smd", ".bin"},

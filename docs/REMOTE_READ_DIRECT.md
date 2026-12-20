@@ -6,3 +6,7 @@ Pendiente: verificar esquemas reales de open/attach/status/release/reconcile, pe
 ## Failure recovery
 
 PREPARING/PREPARED failures may return to the catalogue only after confirmed cancellation or authoritative RESERVATION_UNKNOWN. OFFERED failures preserve the journal for reconciliation after Kodi restoration. RUNNING failures require proven unit exit and confirmed RELEASED before clearing the journal. No physical or regression validation is claimed by this change.
+
+## Persistent saves and compatibility
+
+The existing workspace key is SHA-256 of UTF-8 `library:system:game`, independent of generation, mount path and reservation. A legacy private game identifier and a public gc identifier may therefore select different workspaces. Preserve existing saves; do not infer aliases from titles or automatically overwrite either workspace. Migration requires a verified legacy-to-public identity mapping and an explicit conflict policy. Physical save/reload remains pending. PBP is excluded from direct admission pending multidisc and format validation; this does not remove local engine support.
