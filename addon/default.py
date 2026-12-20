@@ -2,8 +2,6 @@
 
 import base64
 import json
-import os
-import stat
 from pathlib import Path
 import re
 import subprocess
@@ -193,7 +191,7 @@ def main():
 
 def configure_scraper(dialog, text):
     from gaming_v1 import master_authorized
-    from scraper_service import CONFIG, provider_config
+    from scraper_service import provider_config
     cloud = Path("/storage/.kodi/addons/service.cloud.masqelec")
     if not master_authorized(cloud):
         dialog.ok("EmuELEC", text(31040))
@@ -213,25 +211,8 @@ def configure_scraper(dialog, text):
         provider_config(raw)
         if not master_authorized(cloud):
             raise PermissionError("MASTER role unavailable")
-        CONFIG.parent.mkdir(mode=0o700, exist_ok=True)
-        info = CONFIG.parent.lstat()
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
-                or info.st_mode & 0o077):
-            raise PermissionError("Unsafe credential directory")
-        with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            try:
-                stream.write(raw)
-                stream.flush()
-                os.fsync(stream.fileno())
-                os.replace(temporary, CONFIG)
-            finally:
-                temporary.unlink(missing_ok=True)
-        fd = os.open(CONFIG.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        from scraper_credentials import save
+        save(raw)
     except (OSError, ValueError):
         dialog.ok("EmuELEC", text(31046))
         return

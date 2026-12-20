@@ -735,22 +735,12 @@ class Systemd:
         from gaming_v1 import master_authorized
         if not master_authorized(CLOUD_ADDON):
             return None
-        from scraper_service import CONFIG, MAX_CATALOG, SOCKET, UNIT, games_for, provider_config
+        from scraper_service import MAX_CATALOG, SOCKET, UNIT, games_for
         from dispatcher import catalog_entries, key_for
 
-        if not CONFIG.exists():
-            return None
         try:
-            config = TrustedTree(CONFIG.parent, (CONFIG.name,))
-            with config.open() as (fd, expected):
-                settings = os.open(CONFIG.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
-                with os.fdopen(settings, "rb") as stream:
-                    info = os.fstat(stream.fileno())
-                    raw = stream.read(4097)
-                if info.st_mode & 0o077 or len(raw) > 4096:
-                    raise ValueError("Invalid ScreenScraper credential")
-                provider_config(raw)
-                config.verify(expected)
+            from scraper_credentials import load
+            raw = load()
             games = games_for(catalog_entries(available, {}), key_for)
             if not games:
                 return None
