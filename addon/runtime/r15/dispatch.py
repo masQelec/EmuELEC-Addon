@@ -16,6 +16,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 
 from r13.master import durable_replace
+from r13.path_trust import descriptor_mount
 from r13.storage import (SOURCE_PREFERENCES, USB_PROTECTION, local_source, observed_block_devices,
                          observed_mounts, resolve_usb, validate_source_preferences)
 from r14.library import combine, file_under, references
@@ -218,46 +219,100 @@ def launch_game(entry, source, home, root, engine_plan, profile, run, native, wo
     if engine == "standalone":
         return run(command, cwd=workspace, env=environment, check=False).returncode
     return retroarch(command, entry.path if content is None else content, workspace, home, environment, engine, profile, run,
-                     library=source.library, workspace_root=boundary, portable=boundary != home)
+                     library=(source.library or source.volume) if source.identity.startswith("usb-") else home,
+                     workspace_root=boundary, portable=boundary != home)
+
+
+# Known retail BIOS fingerprints from the Libretro core documentation.
+# MD5 identifies compatible dumps, not authenticity of an untrusted source.
+GBA_BIOS = {"gba_bios.bin": (16384, "a860e8c0b6d573d191e4ec7db1b1e4f6")}
+BIOS_RULES = {
+    "mgba": GBA_BIOS, "gpsp": GBA_BIOS,
+    "pcsx": {
+        "scph5501.bin": (524288, "490f666e1afb15b7362b406ed1cea246"),
+        "scph5502.bin": (524288, "32736f17079d0b2b7024407c39bd3050"),
+        "scph5500.bin": (524288, "8dd7d5296a650fac7319bce665a6a53c"),
+        "scph1001.bin": (524288, "924e392ed05558ffdb115408c263dccf"),
+    },
+}
+
+
+def read_bios(root, name, size):
+    """Read only from the selected library, without following links or submounts."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    root_fd = os.open(root, flags)
+    try:
+        bios_fd = os.open("bios", flags, dir_fd=root_fd)
+        try:
+            mount = descriptor_mount(root_fd)
+            if descriptor_mount(bios_fd) != mount:
+                raise ValueError("La BIOS está fuera de la biblioteca seleccionada")
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=bios_fd)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if (descriptor_mount(stream.fileno()) != mount or not stat.S_ISREG(info.st_mode)
+                        or info.st_size != size):
+                    raise ValueError(f"BIOS inválida: {name}")
+                data = stream.read(size + 1)
+                if len(data) != size:
+                    raise ValueError(f"BIOS incompleta: {name}")
+                return data
+        finally:
+            os.close(bios_fd)
+    finally:
+        os.close(root_fd)
+
+
+def select_bios(engine, profile, library):
+    """Remote launchers pass no library; only their admitted resources may be used."""
+    rules = BIOS_RULES.get(engine, {})
+    name = profile.get("bios")
+    expected = profile.get("bios_sha256")
+    if name is not None:
+        if not isinstance(name, str) or name not in rules:
+            raise ValueError("BIOS no compatible con el núcleo")
+        if not isinstance(expected, str) or not TOKEN.fullmatch(expected):
+            raise ValueError("Falta SHA-256 de la BIOS seleccionada")
+    elif expected is not None:
+        raise ValueError("Falta el nombre de la BIOS seleccionada")
+    if library is not None:
+        for candidate in (name,) if name is not None else rules:
+            size, fingerprint = rules[candidate]
+            try:
+                data = read_bios(library, candidate, size)
+            except FileNotFoundError:
+                if name is not None:
+                    raise ValueError(f"Falta la BIOS {name} en la biblioteca seleccionada")
+                continue
+            if (hashlib.md5(data, usedforsecurity=False).hexdigest() != fingerprint
+                    or expected is not None and hashlib.sha256(data).hexdigest() != expected):
+                raise ValueError(f"BIOS no válida: {candidate}")
+            return candidate, data
+    if name is not None or engine == "gpsp":
+        raise ValueError("Falta una BIOS válida en la biblioteca seleccionada")
+    return None
 
 
 def retroarch(command, content, workspace, home, environment, engine, profile, run, *, library=None,
               workspace_root=None, portable=False):
-    """Reuse the same local persistence and configuration for games and Libretro ports."""
-    bios = workspace / "bios"
-    bios.mkdir(mode=0o700, exist_ok=True)
-    directory(bios, workspace_root or home)
-    name = profile.get("bios")
-    if name is not None:
-        sizes = {"pcsx": {"scph5500.bin": 524288, "scph5501.bin": 524288, "scph5502.bin": 524288},
-                 "gpsp": {"gba_bios.bin": 16384}}
-        size = sizes.get(engine, {}).get(name)
-        if size is None:
-            raise ValueError("Unsupported BIOS selection")
-        expected = profile.get("bios_sha256")
-        if not isinstance(expected, str) or not TOKEN.fullmatch(expected):
-            raise ValueError("Missing BIOS integrity proof")
-        if library is not None and os.path.lexists(library / "bios" / name):
-            bios_file = file_under(library, library / "bios" / name)
-        else:
-            bios_root = directory(home / "bios", home)
-            bios_file = file_under(bios_root, bios_root / name)
-        with bios_file.open("rb") as stream:
-            data = stream.read(size + 1)
-        if len(data) != size or hashlib.sha256(data).hexdigest() != expected:
-            raise ValueError("BIOS verification failed")
-        installed = list(bios.iterdir())
-        if installed:
-            if installed != [bios / name] or file_under(bios, bios / name).read_bytes() != data:
-                raise ValueError("BIOS selection conflicts with the personal profile")
-        else:
+    """Give the core only the BIOS admitted for this game, never stale copies."""
+    selected = select_bios(engine, profile, library)
+    directory(workspace, workspace_root or home)
+    with tempfile.TemporaryDirectory(dir=workspace, prefix="bios-") as temporary:
+        bios = Path(temporary)
+        if selected is not None:
+            name, data = selected
             durable_replace(bios / name, data)
-    elif engine == "gpsp" or any(bios.iterdir()):
-        # A previous real BIOS must never become an unverified HLE dependency.
-        raise ValueError("Explicit BIOS approval required")
+            if hashlib.sha256((bios / name).read_bytes()).digest() != hashlib.sha256(data).digest():
+                raise ValueError("Falló la copia de la BIOS")
+        return run_retroarch(command, content, workspace, environment, run, bios,
+                             workspace_root or home, portable)
+
+
+def run_retroarch(command, content, workspace, environment, run, bios, workspace_root, portable):
     remaps = workspace / "remaps"
     remaps.mkdir(mode=0o700, exist_ok=True)
-    directory(remaps, workspace_root or home)
+    directory(remaps, workspace_root)
     if any(char in str(workspace) for char in '\r\n"\\'):
         raise ValueError("Workspace cannot be expressed as a RetroArch setting")
     with tempfile.NamedTemporaryFile(mode="w", dir=workspace, suffix=".cfg") as extra:

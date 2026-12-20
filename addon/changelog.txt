@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8 · Desarrollo
+
+- Selección automática de BIOS de la biblioteca USB o local para mGBA, gpSP y PCSX. Verifica los archivos y usa una copia temporal por ejecución; no reutiliza BIOS de otros orígenes. GamingCloud conserva la admisión de recursos del contrato.
+
 ## 1.0.7 · Desarrollo
 
 - Ubica el perfil persistente de EmulationStation y GamingCloud en el userdata del addon. Migra una sola vez el perfil anterior con copia de recuperación, conservando el bind privado y los datos USB.
