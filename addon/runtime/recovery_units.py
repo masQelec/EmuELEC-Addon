@@ -109,12 +109,12 @@ def add_missing(destination, content):
     return True
 
 
-SESSION_UNITS = ("masqelec-retro-frontend.service", "masqelec-retro-supervisor.service")
+SESSION_UNITS = ("masqelec-retro-game.service", "masqelec-retro-frontend.service",
+                 "masqelec-retro-supervisor.service")
 
 
-def retire_previous_session(call, *, verify_empty):
-    """Retire the failed frontend before its supervisor, never a live session."""
-
+def retire_transients(call, units, *, guard=None):
+    """Validate all requested units before resetting failures in dependency order."""
     def status(unit):
         reply = call("systemctl", "show", unit, "-p", "LoadState", "-p", "ActiveState",
                      "-p", "MainPID", "-p", "ControlPID", "-p", "FragmentPath",
@@ -127,16 +127,15 @@ def retire_previous_session(call, *, verify_empty):
     def loaded_units():
         # Listing does not load the units again while systemd garbage-collects them.
         result = call("systemctl", "list-units", "--all", "--full", "--plain",
-                      "--no-legend", "--no-pager", *SESSION_UNITS)
-        return {row.split()[0] for row in result.stdout.splitlines() if row.strip()} & set(SESSION_UNITS)
+                      "--no-legend", "--no-pager", *units)
+        return {row.split()[0] for row in result.stdout.splitlines() if row.strip()} & set(units)
 
     if not loaded_units():
         return
-    with control_lock(CONTROL):
-        idle(call, verify_empty)
+    with (guard() if guard is not None else ExitStack()):
         failed = []
-        # First validate the entire dependency pair; do not partially reset an unsafe session.
-        for unit in SESSION_UNITS:
+        # First validate the complete dependency chain; do not partially reset an unsafe session.
+        for unit in units:
             current = status(unit)
             if current.get("LoadState") == "not-found":
                 continue
@@ -156,6 +155,19 @@ def retire_previous_session(call, *, verify_empty):
                 return
             time.sleep(0.1)
         raise RuntimeError("systemd todavía conserva: " + ", ".join(sorted(remaining)))
+
+
+def retire_previous_session(call, *, verify_empty):
+    """Retire game, frontend and supervisor only after full recovery."""
+    from contextlib import contextmanager
+
+    @contextmanager
+    def guard():
+        with control_lock(CONTROL):
+            idle(call, verify_empty)
+            yield
+
+    retire_transients(call, SESSION_UNITS, guard=guard)
 
 
 def provision(package, call, *, verify_empty):

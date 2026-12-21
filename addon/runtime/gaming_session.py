@@ -169,6 +169,9 @@ class Session:
         except (ProtocolError, OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"EmuELEC: selección Cloud rechazada: {error}", flush=True)
             return False
+        # A failed transient must be unloaded before a second launch. The
+        # supervisor lock is held, and the previous reservation is already clear.
+        platform.retire_game_unit()
         reservation = selection["reservation"]
         self.journal.write("RUNNING", mixed_reservation=reservation)
         try:
@@ -224,7 +227,8 @@ class Session:
         except (ProtocolError, OSError, ValueError, subprocess.SubprocessError) as error:
             # OFFERED cannot be cancelled. Preserve the journal for recovery
             # after Kodi restoration unless Cloud confirms a terminal release.
-            print(f"EmuELEC: fallo durante ejecución Cloud: {error}", flush=True)
+            detail = (error.stderr or "").strip() if isinstance(error, subprocess.CalledProcessError) else ""
+            print(f"EmuELEC: fallo durante ejecución Cloud: {detail[:2048] or error}", flush=True)
             stop_game(platform)
             status = self.client.call("status", reservation=reservation)
             if status["result"] == "RUNNING":
@@ -276,9 +280,8 @@ class Session:
         with tempfile.NamedTemporaryFile(mode="w", dir=lane) as credential:
             json.dump(ticket, credential)
             credential.flush()
-            platform.call("/usr/bin/systemd-run", f"--unit={UNIT}", *platform.runtime_options(cloud_pilot=True),
+            platform.call("/usr/bin/systemd-run", f"--unit={UNIT}", *platform.runtime_options(cloud_pilot=True, mixed_game=True),
                           *(f"--property=DeviceAllow=/dev/fb{index} rw" for index in (1, 2, 3)),
-                          "--property=RuntimeDirectoryPreserve=yes",
                           "--property=BindsTo=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
                           "--property=After=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
                           "--property=StandardOutput=journal", "--property=StandardError=journal",

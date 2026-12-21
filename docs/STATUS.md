@@ -310,3 +310,22 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
 - 3 pruebas dirigidas PASS (1 nueva, 2 regresiones); Kodi simulado. No se
   recompilan motores ni frontend. Pendientes validación visual y diagnóstico
   del nuevo fallo de inicio comunicado con Cloud actualizado en MASTER NG.
+
+### 1.0.13 · separación de runtime GamingCloud
+
+- Evidencia física MASTER NG 21/12: systemd migró el RuntimeDirectory público
+  del frontend a /run/private al lanzar la unidad Cloud (19:45). El primer
+  juego salió correctamente, pero el frontend perdió su directorio. La
+  segunda unidad falló con 233/RUNTIME_DIRECTORY (File exists, 20:02).
+- La unidad de juego administra masqelec-retro-game-runtime sin Preserve;
+  un bind RW solo en su namespace conserva la ruta lógica del lanzador
+  acreditado. El frontend conserva su propio RuntimeDirectory. El recurso
+  remoto sigue entregado por bind RO, con seccomp y gates sin cambios.
+- La recuperación retira la unidad de juego fallida antes del frontend y
+  supervisor, tras verificar cgroups vacíos y ausencia de recuperación
+  pendiente. Entre juegos solo se retira la unidad de juego terminada antes
+  de otra reserva; se registran los errores del gestor de unidades.
+- 9 pruebas dirigidas PASS (5 nuevas y 4 regresiones); opciones de systemd y
+  lifecycle simulados. Pendiente comprobar dos lanzamientos Cloud consecutivos
+  y USB en el mismo arranque NG, junto al progreso nativo. No se recompilan
+  binarios ni se alteran datos persistentes o Cloud.

@@ -637,19 +637,21 @@ class Systemd:
                   file=sys.stderr, flush=True)
 
     @staticmethod
-    def runtime_options(*, cloud_pilot=False):
+    def runtime_options(*, cloud_pilot=False, mixed_game=False):
         # The canary and runtime share this security profile.
         inaccessible = ("-/flash -/storage/.update -/storage/.config -/storage/.kodi/userdata "
                         "-/storage/.cache -/storage/.mnt -/storage/.masqelec-retro -/emuelec "
                         "-/run/systemd/private -/run/dbus -/run/user")
         if cloud_pilot:
             inaccessible += " -/storage/emulators"
+        # Do not let the game unit manage the live frontend directory.
+        runtime = "masqelec-retro-game-runtime" if mixed_game else "masqelec-retro-runtime"
         settings = [
             "Type=exec", "KillMode=control-group", "SendSIGKILL=yes", "TimeoutStopSec=12s",
             "Restart=no", "DynamicUser=yes", f"User={RUNTIME_USER}", "SupplementaryGroups=audio video input",
             f"Requires={DATA_MOUNT}", f"After={DATA_MOUNT}",
             "StateDirectory=masqelec_retro", "StateDirectoryMode=0700",
-            "RuntimeDirectory=masqelec-retro-runtime", "RuntimeDirectoryMode=0700",
+            f"RuntimeDirectory={runtime}", "RuntimeDirectoryMode=0700",
             f"Environment=MASQELEC_DATA={DATA_PATH}", "UMask=0077", "NoNewPrivileges=yes",
             "CapabilityBoundingSet=", "ProtectSystem=strict", "ProtectHome=yes",
             "ProtectKernelTunables=yes", "ProtectControlGroups=yes", "PrivateTmp=yes",
@@ -660,7 +662,18 @@ class Systemd:
             "DevicePolicy=closed", "DeviceAllow=char-input r", "DeviceAllow=char-alsa rw",
             "DeviceAllow=/dev/fb0 rw", "DeviceAllow=/dev/mali0 rw", "DeviceAllow=/dev/dri/card0 rw",
         ]
+        if mixed_game:
+            # The pinned launcher expects this fixed logical path. Only inside the
+            # game's mount namespace, overlay it with the game's own scratch area.
+            settings.append("BindPaths=/run/masqelec-retro-game-runtime:/run/masqelec-retro-runtime:norbind")
         return [f"--property={item}" for item in settings]
+
+    def retire_game_unit(self):
+        from gaming_session import exited, UNIT
+        from recovery_units import retire_transients
+
+        exited(self)
+        retire_transients(self.call, (UNIT,))
 
     def start_frontend(self):
         scope = []
