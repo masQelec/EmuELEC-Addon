@@ -2,6 +2,8 @@
 
 ## 1.0.13 · Candidato de desarrollo (no homologado)
 
+- Corrige la inicialización de temas al ejecutar Python en modo aislado (-IB). Conserva temas personales y los controles de aislamiento.
+
 - MASTER: preparación incremental de metadatos en reposo, revisión manual y entrega C13 v2 condicionada al permiso de redistribución. CLIENT: scraping manual de USB propio y catálogo GamingCloud automático gestionado por Cloud. Pendiente acreditar proveedor, systemd y flujo gráfico en dispositivo.
 - Consolida consumidor GamingCloud REMOTE_READ, metadatos editoriales, perfiles y persistencia personal separados por origen. USB conserva partidas y capturas en su archivo portátil. Pendientes compilaciones y validación conjunta; no distribuir a clientes.
 

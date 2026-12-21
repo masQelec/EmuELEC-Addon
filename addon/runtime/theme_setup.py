@@ -4,6 +4,11 @@ from pathlib import Path
 import stat
 import sys
 from tempfile import TemporaryDirectory
+
+# -I omits the script directory; use only the trusted packaged runtime.
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).absolute().parent))
+
 from profiles import state_directory, directory
 
 DEFAULTS = ("emuelec-ligero", "emuelec-contraste")

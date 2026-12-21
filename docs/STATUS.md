@@ -258,3 +258,22 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
   `python3 tools/prepare-candidate.py ng --lab-root /home/ubuntu/GitHub/emuelec-lab --build-frontend`.
   Conservar el respaldo instalado y coordinar exclusividad antes de cualquier
   despliegue. NE se construirá con su ABI cuando NG esté listo.
+
+### 1.0.13 · primer arranque físico NG y corrección
+
+- Build Ubuntu de e5f83ebd74f6fdf026bed3d728f0d2359fd2f2d2:
+  ocho unidades ES y enlace PASS. SHA frontend
+  d6896e2233728f9fae081bfa42e42f10dc424c0e15309ab600a4a60e9cf77c18;
+  ZIP fc7b9395a649c65106d00ab80524f7d52131e7ef4903eca605a736bf9fcbfa5b.
+- Instalación 1.0.13 NG acreditada por el mantenedor. Primer frontend FAIL:
+  theme_setup.py se ejecuta con -IB y no encuentra profiles, porque faltaba
+  el bootstrap de módulos locales que usan los demás entrypoints aislados.
+  Recuperación Kodi PASS observada, Tvheadend activo, restore_pending=false
+  y cloud_session=null. No se acredita cierre Cloud NORMAL por ese diario.
+  El catálogo Cloud no estuvo disponible y el proveedor USB tampoco.
+- Corrección Python exclusivamente: añadir ruta del runtime empaquetado al
+  entrypoint sin retirar -I ni aceptar PYTHONPATH. Prueba dirigida PASS
+  invocando el script aislado real, con tema personal preexistente y
+  módulo externo simulado. No modifica firmware, motores ni Cloud.
+- Reempaquetar 1.0.13 de desarrollo reutilizando el frontend ya construido;
+  pendiente segundo arranque físico y validación de catálogo autenticado.
