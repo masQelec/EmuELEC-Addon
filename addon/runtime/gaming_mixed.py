@@ -93,7 +93,11 @@ class Mixed:
         self.clock = clock
         self.preparation = ()
 
-    def call(self, operation, *, timeout=4, **fields):
+    def call(self, operation, *, timeout=None, **fields):
+        if timeout is None:
+            timeout = (30 if operation in {"open", "view", "image"} else
+                       20 if operation in {"prepare", "handoff", "attach", "release",
+                                           "cancel", "reconcile"} else 2)
         identity = {} if operation == "capabilities" else {"boot": self.boot, "session": self.session}
         request = {"version": VERSION, "operation": operation, **identity, **fields}
         try:

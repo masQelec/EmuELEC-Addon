@@ -108,10 +108,15 @@ def installed_command(root, *, pilot=False, mixed=False, navigation=False, role=
 
 
 def master_authorized(root):
-    """Only positive Cloud role attestation enables provider access."""
+    """Only positive Cloud 2.3.43 IPC role attestation enables provider access."""
     try:
-        return installed_command(root, role=True)() == b"MASTER\n"
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        from gaming_ipc import Gateway
+        gateway = Gateway()
+        try:
+            return gateway.role() == "MASTER"
+        finally:
+            gateway.close()
+    except (OSError, ValueError, RuntimeError):
         return False
 
 
@@ -136,7 +141,11 @@ class Gaming:
         request = {"version": 1, "operation": operation, "boot_id": self.boot, **fields}
         if operation != "capabilities":
             request["session_id"] = self.session
-        timeout = self.timeout if remaining is None else min(remaining, self.timeout)
+        # Long mutations use their 2.3.43 operation budget. Status remains
+        # short so a blocked controller cannot stall Kodi restoration.
+        budget = 20 if operation in {"prepare_gaming", "confirm_gaming", "cancel",
+                                     "release", "reconcile"} else self.timeout
+        timeout = budget if remaining is None else min(remaining, budget)
         if timeout <= 0:
             raise GamingTimeout("Gaming admission expired", code="ADMISSION_TIMEOUT")
         try:
@@ -181,23 +190,24 @@ class Gaming:
         request = {"version": 1, "operation": "status", "boot_id": self.boot,
                    "session_id": self.session}
         try:
-            self.exchange(json.dumps(request).encode(), self.timeout)
+            raw = self.exchange(json.dumps(request).encode(), self.timeout)
         except subprocess.CalledProcessError as error:
-            # The published controller exits 2 for ERROR; only the exact
-            # authenticated absence response is evidence here, never READY.
-            raw = error.stdout
-            if error.returncode != 2 or not isinstance(raw, bytes) or not 0 < len(raw) <= 16384:
+            # The emergency CLI exits nonzero for native ERROR responses.
+            if error.returncode != 2:
                 raise ProtocolError("Historical Cloud status unavailable") from error
-            try:
-                response = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
-            except (ValueError, RecursionError) as invalid:
-                raise ProtocolError("Invalid historical Cloud status") from invalid
-            if (isinstance(response, dict) and type(response.get("version")) is int
-                    and response["version"] == 1 and response.get("boot_id") == self.boot
-                    and response.get("session_id") == self.session
-                    and response.get("mode") == "NORMAL" and response.get("result") == "ERROR"
-                    and response.get("reason") == "SESSION_UNKNOWN"):
-                return
+            raw = error.stdout
+        if not isinstance(raw, bytes) or not 0 < len(raw) <= 16384:
+            raise ProtocolError("Historical Cloud status unavailable")
+        try:
+            response = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+        except (ValueError, RecursionError) as invalid:
+            raise ProtocolError("Invalid historical Cloud status") from invalid
+        if (isinstance(response, dict) and type(response.get("version")) is int
+                and response["version"] == 1 and response.get("boot_id") == self.boot
+                and response.get("session_id") == self.session
+                and response.get("mode") == "NORMAL" and response.get("result") == "ERROR"
+                and response.get("reason") == "SESSION_UNKNOWN"):
+            return
         raise ProtocolError("Historical Gaming session absence unverified")
 
     def prepare(self, source, *, resources=(), max_wait=20):
@@ -226,8 +236,8 @@ class Gaming:
             remaining = end - time.monotonic()
             if remaining <= 0:
                 raise GamingTimeout(f"Gaming admission expired ({last_reason})", code="ADMISSION_TIMEOUT")
-            # A status call launches a verified controller process. Do not
-            # continuously respawn it while Cloud is draining existing work.
+            # Observe the existing admission; never replay PREPARE while
+            # Cloud drains ongoing work.
             # Reserve the final part of the window for the last observation.
             time.sleep(min(POLL_INTERVAL, remaining / 4))
             remaining = end - time.monotonic()

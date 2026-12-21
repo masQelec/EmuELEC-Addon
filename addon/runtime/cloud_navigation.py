@@ -10,7 +10,7 @@ import tempfile
 from threading import Event, Thread
 
 from gaming_mixed import MAX_IMAGE, SHA256, canonical, matches
-from gaming_v1 import ProtocolError, installed_command, unique_object, uuid_text
+from gaming_v1 import ProtocolError, unique_object, uuid_text
 from library import SYSTEM
 from remote_content import FORMATS
 from gaming_catalog import ART, EXTENSION, EDITORIAL, editorial, xml_text, artwork_ready
@@ -63,8 +63,10 @@ class Navigation:
                     raise ValueError("Imagen de navegación Cloud inválida")
 
     @classmethod
-    def open(cls, root):
-        command = installed_command(root, navigation=True)
+    def open(cls, root=None, *, command=None):
+        if command is None:
+            from gaming_ipc import Gateway
+            command = Gateway().navigation
         return cls(command, json.loads(command("view"), object_pairs_hook=unique_object))
 
     def resolve(self, client, pinned, system, game):

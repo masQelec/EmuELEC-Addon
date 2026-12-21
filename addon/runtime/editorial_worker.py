@@ -327,7 +327,7 @@ def _run_master(root):
     Commit only against the same inventory and exact pending job.
     """
     from cloud_navigation import Navigation
-    from gaming_v1 import installed_command
+    from gaming_ipc import Gateway
     from path_trust import TrustedTree
     from scraper_credentials import load, prepare_directory
     from editorial_queue import update_file
@@ -340,10 +340,10 @@ def _run_master(root):
     def snapshot():
         from gaming_v1 import Gaming
         boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-        response = Gaming(installed_command(CLOUD), boot).call("capabilities")
+        response = Gaming(Gateway().gaming, boot).call("capabilities")
         if (response["mode"], response["result"]) != ("NORMAL", "OK"):
             raise EditorialCancelled("Cloud maintenance unavailable")
-        command = installed_command(CLOUD, navigation=True)
+        command = Gateway().navigation
         require_master(command)
         return Navigation(command, decode(command("view")))
 
@@ -459,13 +459,13 @@ def select_review(directory,view,key,revision,index):
 
 def _master_review(selection=None):
     from cloud_navigation import Navigation
-    from gaming_v1 import installed_command
+    from gaming_ipc import Gateway
     from path_trust import TrustedTree
     def call(*args,**kwargs):
         return subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=10,**kwargs)
     with control_lock(CONTROL):
         idle(call)
-        command=installed_command(CLOUD,navigation=True)
+        command=Gateway().navigation
         require_master(command)
         view=Navigation(command,decode(command("view")))
         with TrustedTree(QUEUE,()).open():

@@ -130,7 +130,7 @@ def update_file(directory, view, receipt=None):
 def refresh_master():
     """Explicit Kodi maintenance action, not called in frontend or game launch."""
     from cloud_navigation import Navigation
-    from gaming_v1 import installed_command
+    from gaming_ipc import Gateway
     from path_trust import TrustedTree
     from scraper_credentials import prepare_directory
     import stat
@@ -148,7 +148,7 @@ def refresh_master():
         pass
     with control_lock(CONTROL):
         idle(call)
-        command = installed_command(root, navigation=True)
+        command = Gateway().navigation
         require_master(command)
         view = Navigation(command, decode(command("view")))
         require_master(command)

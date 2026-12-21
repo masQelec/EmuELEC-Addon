@@ -15,7 +15,7 @@ import time
 from threading import Event, Thread
 
 from gaming_mixed import Mixed
-from gaming_v1 import ProtocolError, installed_command, uuid_text
+from gaming_v1 import ProtocolError, uuid_text
 from path_trust import TrustedTree
 from usb_persistence import frame
 from cloud_pilot import CACHE_OBJECT
@@ -27,8 +27,10 @@ FRONTEND_GROUP = "/system.slice/masqelec-retro-frontend.service"
 GAME_GROUP = "/system.slice/" + UNIT
 
 
-def connection(root, boot, session):
-    return Mixed(installed_command(root, mixed=True), boot, session)
+def connection(gateway, boot, session):
+    client = Mixed(gateway.mixed, boot, session)
+    client.direct_prepare = "prepare-resolves-direct" in gateway.features
+    return client
 
 
 def token_for(library, system, game):
@@ -166,7 +168,8 @@ class Session:
         if system not in (FORMATS if self.remote else {"gba"}):
             return False
         try:
-            if self.navigation is not None:
+            if (self.navigation is not None and
+                    not (self.remote and getattr(self.client, "direct_prepare", False))):
                 game = self.navigation.resolve(self.client, self.pinned, system, game)
                 if game is None:
                     print("EmuELEC: Cloud rechazó resolve", flush=True)
@@ -181,12 +184,18 @@ class Session:
         reservation = selection["reservation"]
         self.journal.write("RUNNING", mixed_reservation=reservation)
         try:
-            response = self.client.call("prepare", timeout=90, **selection)
+            response = self.client.call("prepare", timeout=20, **selection)
             expected = self.client.prepared(response, selection)
             if (expected[1] is None) != self.remote:
                 raise ProtocolError("Estrategia Cloud distinta de la negociada")
         except (ProtocolError, OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"EmuELEC: prepare Cloud rechazado: {error}", flush=True)
+            if isinstance(error, ProtocolError) and error.code in {
+                    "IPC_UNCERTAIN", "DISPATCH_UNCERTAIN", "RESPONSE_LIMIT"}:
+                # Prepare may have persisted. Keep the original reservation in
+                # the durable journal; never infer that cancellation succeeded.
+                raise ProtocolError("PREPARE incierto: reconciliación obligatoria",
+                                    code="RECONCILE_REQUIRED") from error
             self.cancel_pending(platform, reservation)
             return False
         platform.check_pvr()

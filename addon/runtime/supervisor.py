@@ -877,6 +877,8 @@ def verify_trusted_install(root, *, pilot=False):
         if (root / "runtime/scraper_service.py").is_file():
             paths.extend(("runtime/scraper_service.py", "runtime/scraper_credentials.py"))
         paths.extend(("runtime/theme_setup.py", "runtime/retro_preferences.py"))
+        if (root / "runtime/gaming_ipc.py").is_file():
+            paths.append("runtime/gaming_ipc.py")
         if (root / "runtime/gaming_session.py").is_file():
             paths.extend(("runtime/gaming_mixed.py",
                           "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
@@ -985,27 +987,57 @@ def main():
     navigation = None
     gaming_options = ()
     if args.gaming_cloud_addon:
-        from gaming_v1 import Gaming, installed_command
-        exchange = installed_command(args.gaming_cloud_addon)
-        pilot_command = installed_command(args.gaming_cloud_addon, pilot=True) if cloud_pilot else None
-        gaming = lambda boot, session: Gaming(exchange, boot, session=session, pilot=pilot_command)
-        if ((root / "platform.txt").read_text().strip() == "Amlogic-ng.arm"
-                and (root / "runtime/gaming_session.py").is_file()
-                and (args.gaming_cloud_addon / "lib/gaming_mixed.py").is_file()):
+        from gaming_v1 import Gaming, ProtocolError, installed_command
+        from gaming_ipc import Gateway
+
+        gateway = None
+        try:
+            gateway = Gateway()
+        except (OSError, ValueError, ProtocolError) as error:
+            if args.action in {"launch", "run"} and args.gaming_source in {"LOCAL", "USB"}:
+                # Emergency admission only before a new LOCAL/USB session.
+                # Never switch transport for an active or uncertain reservation.
+                print(f"EmuELEC: IPC Cloud no disponible ({type(error).__name__}); "
+                      "admisión LOCAL/USB de emergencia", flush=True)
+            elif args.action != "recover":
+                raise
+        if gateway is not None:
+            exchange = gateway.gaming
+        elif args.action in {"launch", "run"} and args.gaming_source in {"LOCAL", "USB"}:
+            exchange = installed_command(args.gaming_cloud_addon)
+        else:
+            exchange = None
+        if exchange is not None:
+            # The legacy diagnostic pilot is separate from the GamingCloud mixed hot path.
+            pilot_command = installed_command(args.gaming_cloud_addon, pilot=True) if cloud_pilot else None
+            gaming = lambda boot, session: Gaming(exchange, boot, session=session, pilot=pilot_command)
+        if (gateway is not None and (root / "platform.txt").read_text().strip() == "Amlogic-ng.arm"
+                and (root / "runtime/gaming_session.py").is_file()):
             from gaming_session import connection
 
-            mixed = lambda boot, session: connection(args.gaming_cloud_addon, boot, session)
-        if (gate is not None and (root / "runtime/cloud_navigation.py").is_file()
-                and (args.gaming_cloud_addon / "lib/gaming_navigation.py").is_file()):
+            mixed = lambda boot, session: connection(gateway, boot, session)
+        if gateway is not None and gate is not None and (root / "runtime/cloud_navigation.py").is_file():
             from cloud_navigation import Navigation
 
-            navigation = lambda: Navigation.open(args.gaming_cloud_addon)
+            navigation = lambda: Navigation.open(args.gaming_cloud_addon, command=gateway.navigation)
         gaming_options = ("--gaming-cloud-addon", str(args.gaming_cloud_addon), "--gaming-source", args.gaming_source)
     elif args.action == "recover" and not args.diagnostic and not args.offline_usb:
-        # The boot timer is deliberately independent of the installed Cloud version.
-        # Resolve the controller only if a saved session actually requires it.
-        from gaming_v1 import Gaming, installed_command
-        gaming = lambda boot, session: Gaming(installed_command(CLOUD_ADDON), boot, session=session)
+        # No IPC connection is needed when the boot journal has no Cloud session.
+        # Recovery is socket-only: never switch transport for uncertain state.
+        from gaming_v1 import Gaming
+        from gaming_ipc import Gateway
+
+        gateways = []
+        def recovery_gateway():
+            if not gateways:
+                gateways.append(Gateway())
+            return gateways[0]
+
+        gaming = lambda boot, session: Gaming(recovery_gateway().gaming, boot, session=session)
+        if ((root / "platform.txt").read_text().strip() == "Amlogic-ng.arm"
+                and (root / "runtime/gaming_session.py").is_file()):
+            from gaming_session import connection
+            mixed = lambda boot, session: connection(recovery_gateway(), boot, session)
     elif args.diagnostic:
         gaming_options = ("--diagnostic",)
     elif args.offline_usb:

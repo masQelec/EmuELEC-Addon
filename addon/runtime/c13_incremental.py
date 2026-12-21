@@ -259,7 +259,7 @@ def publish(inbox, batch, media):
 
 def export_authorized(batch, media, *, rights_confirmed=False):
     """Privileged entrypoint for an authorized manual editorial export, not a provider."""
-    from gaming_v1 import installed_command
+    from gaming_ipc import Gateway
     from cloud_navigation import Navigation
     from profile_storage import CONTROL, control_lock, idle
     from path_trust import TrustedTree
@@ -272,7 +272,7 @@ def export_authorized(batch, media, *, rights_confirmed=False):
                               text=True, timeout=10, **kwargs)
     with control_lock(CONTROL):
         idle(call)
-        command = installed_command(root, navigation=True)
+        command = Gateway().navigation
         require_master(command)
         view = Navigation(command, decode(command("view")))
         validate_batch(batch)
