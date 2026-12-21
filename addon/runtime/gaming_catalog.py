@@ -132,10 +132,18 @@ def image_index(pinned, directory):
     return images, assets
 
 
-def publish_images(client, assets, done):
+def artwork_ready(done, paused=None):
+    """Stop background artwork requests while an admitted game has priority."""
+    while paused is not None and paused.is_set():
+        if done.wait(0.25):
+            return False
+    return not done.is_set()
+
+
+def publish_images(client, assets, done, paused=None):
     budget = 128 * 1024 * 1024
     for target, (system, game, kind, size, digest) in assets.items():
-        if done.is_set():
+        if not artwork_ready(done, paused):
             return
         if size > budget:
             continue

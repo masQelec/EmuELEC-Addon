@@ -364,3 +364,24 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
   compilación del catálogo completo con msgfmt en Ubuntu y comprobación
   visual NG; la generación del ZIP valida el catálogo real antes de empaquetar.
   Sin nuevas compilaciones de ejecutables ni cambios Cloud.
+
+### 1.0.13 · reducir sobrecarga de la sesión GamingCloud
+
+- TrustedTree recorre prefijos compartidos y combina los archivos exigidos con
+  el escaneo de lib en una sola visita por nodo y verificación. Conserva los
+  dos controles antes/después del IPC, propietarios, permisos, descriptores,
+  identidad de montaje, archivos requeridos y rechazo de enlaces.
+- No se inician nuevas peticiones de imágenes de la sesión mixta mientras
+  se prepara/ejecuta un juego Cloud. Una petición ya en vuelo puede concluir;
+  la publicación reanuda al terminar. No afecta al catálogo ni a las partidas.
+- El control periódico de juego Cloud pasa de 250 ms a 1 s, como el frontend
+  USB/LOCAL. Los gates PVR, Kodi, cgroups, admisión y recuperación permanecen.
+- El diario desglosa las operaciones IPC de inicio/admisión/cierre en
+  trust_pre, cloud y trust_post (segundos); sin rutas, tokens ni contenido.
+  No se registra una línea por imagen. Conservar lectura directa REMOTE_READ.
+- 16 pruebas dirigidas PASS (2 nuevas y 14 regresiones; una adicional omitida
+  por faltar ZIP Cloud histórico). Cinco pruebas de recorridos con raíz
+  sintética normalizada en el ejecutor; tres pruebas de topología NG capturada
+  sin normalización. Sin compilación ni despliegue. Ahorro real en NG pendiente
+  de medir. Eliminar procesos Python por llamada requiere acordar transporte
+  persistente con Cloud; no se cambia el contrato unilateralmente.

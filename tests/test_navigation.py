@@ -2,11 +2,13 @@ import hashlib
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from threading import Event
 from unittest.mock import Mock
 
 from gaming_mixed import canonical
 from cloud_navigation import Navigation
 from gaming_session import Session, token_for
+from gaming_catalog import artwork_ready
 
 LIBRARY = "11111111-2222-4333-8444-555555555555"
 GAME = "gc-" + "0" * 32
@@ -24,6 +26,18 @@ def response():
 
 
 class NavigationTests(unittest.TestCase):
+    def test_artwork_waits_during_game_and_honors_shutdown(self):
+        paused, done = Event(), Mock()
+        paused.set()
+        done.wait.side_effect = lambda _: (paused.clear() or False)
+        done.is_set.return_value = False
+        self.assertTrue(artwork_ready(done, paused))
+        done.wait.assert_called_once_with(0.25)
+        paused.set()
+        done.wait.side_effect = None
+        done.wait.return_value = True
+        self.assertFalse(artwork_ready(done, paused))
+
     def test_view_visible_without_reservation(self):
         view = Navigation(Mock(), response())
         doc, _ = view.document(Path("/run/view"))

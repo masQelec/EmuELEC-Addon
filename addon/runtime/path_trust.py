@@ -109,23 +109,30 @@ class TrustedTree:
             snapshot[path] = (mount, info.st_ino, info.st_mode, info.st_uid, info.st_gid, revision)
             return mount
 
-        def inspect(fd, path, parent, *, target=None, scan=False):
-            for name in sorted(os.listdir(fd)) if scan else (target.parts[0],):
-                if scan and name == "__pycache__":
-                    continue
+        def inspect(fd, path, parent, *, targets=(), scan=False):
+            # One traversal of shared prefixes; do not re-open runtime/lib for
+            # every required file. A recursive scan also covers explicit paths.
+            branches = defaultdict(list)
+            for target in targets:
+                branches[target.parts[0]].append(target.parts[1:])
+            names = set(branches)
+            if scan:
+                names.update(name for name in os.listdir(fd) if name != "__pycache__")
+            for name in sorted(names):
                 child_path = path / name
                 child_fd = os.open(name, OPEN_PATH, dir_fd=fd)
                 try:
                     directory = stat.S_ISDIR(os.fstat(child_fd).st_mode)
                     mount = record(child_fd, child_path, parent, directory, package=True)
-                    if target is not None and directory != (len(target.parts) > 1):
+                    required = branches.get(name, ())
+                    if any(directory != bool(parts) for parts in required):
                         raise PermissionError(f"Unexpected trusted file type: {child_path}")
                     child_scan = scan and (child_path.parent != self.root or name in self.scan)
-                    if directory and (child_scan or target is not None):
+                    if directory and (child_scan or required):
                         nested = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=child_fd)
                         try:
                             inspect(nested, child_path, mount, scan=child_scan,
-                                    target=Path(*target.parts[1:]) if target is not None else None)
+                                    targets=tuple(Path(*parts) for parts in required))
                         finally:
                             os.close(nested)
                 finally:
@@ -143,10 +150,7 @@ class TrustedTree:
                 mount = record(fd, path, mount, True, package=path == self.root)
             readable = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
             try:
-                for target in self.paths:
-                    inspect(readable, self.root, mount, target=target)
-                if self.scan:
-                    inspect(readable, self.root, mount, scan=True)
+                inspect(readable, self.root, mount, targets=self.paths, scan=bool(self.scan))
                 yield fd, snapshot
             finally:
                 os.close(readable)

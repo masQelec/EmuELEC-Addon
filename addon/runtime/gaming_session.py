@@ -92,11 +92,13 @@ class Session:
                                row["platform"] == "gba" and row["format"] == "gba")}
         self.secret = secrets.token_hex(32)
         self.listener = None
+        self.artwork_paused = Event()
 
     @contextlib.contextmanager
     def projection(self):
         if self.navigation is not None:
-            with self.navigation.projection(can_resolve=True, remote=self.remote, allowed=set(self.tokens) if self.remote else None) as catalog:
+            with self.navigation.projection(can_resolve=True, remote=self.remote, allowed=set(self.tokens) if self.remote else None,
+                                            paused=self.artwork_paused) as catalog:
                 yield catalog
             return
         with tempfile.TemporaryDirectory(prefix="masqelec-cloud-view-", dir="/run") as temporary:
@@ -107,7 +109,7 @@ class Session:
             catalog.write_text(json.dumps(frontend_view(self.pinned, images), ensure_ascii=False))
             catalog.chmod(0o444)
             done = Event()
-            worker = Thread(target=publish_images, args=(self.client, assets, done), daemon=True)
+            worker = Thread(target=publish_images, args=(self.client, assets, done, self.artwork_paused), daemon=True)
             worker.start()
             try:
                 yield str(catalog)
@@ -150,7 +152,11 @@ class Session:
                         or not secrets.compare_digest(request["secret"], self.secret)
                         or not isinstance(request["token"], str) or request["token"] not in self.tokens):
                     return
-                success = self.play(platform, *self.tokens[request["token"]])
+                self.artwork_paused.set()
+                try:
+                    success = self.play(platform, *self.tokens[request["token"]])
+                finally:
+                    self.artwork_paused.clear()
                 with contextlib.suppress(OSError):
                     frame(stream, {"ok": success})
 
@@ -219,7 +225,8 @@ class Session:
                 if platform.kodi_state() != "stopped" or platform.unit_status(
                         "masqelec-retro-frontend.service")[0] != "active":
                     raise ProtocolError("La interfaz terminó durante el juego Cloud")
-                time.sleep(0.25)
+                # Same supervision cadence as the USB/LOCAL frontend.
+                time.sleep(1)
             exited(platform)
             success = platform.property(UNIT, "Result") == "success"
             if self.client.call("release", reservation=reservation)["result"] != "RELEASED":

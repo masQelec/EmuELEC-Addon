@@ -65,18 +65,35 @@ def installed_command(root, *, pilot=False, mixed=False, navigation=False, role=
         tree.verify(expected)
 
     def invoke(module, arguments, payload, timeout):
+        # Record only timings, never filenames, credentials or payloads.
+        operation = arguments[0] if arguments else ""
+        if mixed or not (pilot or navigation or role):
+            try:
+                operation = json.loads(payload).get("operation", "")
+            except (ValueError, AttributeError):
+                operation = ""
+        timed = isinstance(operation, str) and operation in {"capabilities", "view", "resolve", "prepare", "handoff",
+                              "attach", "confirm", "release"}
+        started = time.monotonic()
         with tree.open() as (fd, current):
             if current != expected:
                 raise PermissionError("Cloud controller changed")
             entry = (["-c", "from lib.rclone_two_mount_standalone_role import _read_role_standalone; print(_read_role_standalone())"]
                      if role else ["-m", module, *arguments])
+            checked = time.monotonic()
             result = subprocess.run(
                 ["/usr/bin/python3", "-B", "-X", "pycache_prefix=/dev/null", *entry],
                 cwd=f"/proc/self/fd/{fd}", pass_fds=(fd,),
                 env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, input=payload,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=False,
             )
+            returned = time.monotonic()
             tree.verify(expected)
+            if timed:
+                verified = time.monotonic()
+                print(f"EmuELEC IPC {operation}: trust_pre={checked-started:.3f}s "
+                      f"cloud={returned-checked:.3f}s trust_post={verified-returned:.3f}s",
+                      flush=True)
             result.check_returncode()
         return result.stdout
 

@@ -13,7 +13,7 @@ from gaming_mixed import MAX_IMAGE, SHA256, canonical, matches
 from gaming_v1 import ProtocolError, installed_command, unique_object, uuid_text
 from library import SYSTEM
 from remote_content import FORMATS
-from gaming_catalog import ART, EXTENSION, EDITORIAL, editorial, xml_text
+from gaming_catalog import ART, EXTENSION, EDITORIAL, editorial, xml_text, artwork_ready
 
 VERSION = "gaming-navigation/1"
 LIMIT = 8 * 1024**2
@@ -124,10 +124,10 @@ class Navigation:
             }
         return {"library": self.library, "systems": systems}, assets
 
-    def images(self, assets, done):
+    def images(self, assets, done, paused=None):
         budget = 128 * 1024**2
         for target, image in assets.items():
-            if done.is_set():
+            if not artwork_ready(done, paused):
                 return
             if image["bytes"] > budget:
                 continue
@@ -151,7 +151,7 @@ class Navigation:
                 continue
 
     @contextlib.contextmanager
-    def projection(self, *, can_resolve=False, remote=False, allowed=None):
+    def projection(self, *, can_resolve=False, remote=False, allowed=None, paused=None):
         with tempfile.TemporaryDirectory(prefix="masqelec-cloud-view-", dir="/run") as tmp:
             directory = Path(tmp)
             directory.chmod(0o755)
@@ -160,7 +160,7 @@ class Navigation:
             catalog.write_text(json.dumps(doc, ensure_ascii=False))
             catalog.chmod(0o444)
             done = Event()
-            worker = Thread(target=self.images, args=(assets, done), daemon=True)
+            worker = Thread(target=self.images, args=(assets, done, paused), daemon=True)
             worker.start()
             try:
                 yield str(catalog)

@@ -130,6 +130,30 @@ class EntrypointTrustTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 verify()
 
+    def test_shared_prefix_and_required_scan_are_checked_once(self):
+        extra = self.lib / "extra.py"
+        extra.write_text("pass")
+        tree = trust.TrustedTree(self.controller, ("addon.xml", "lib/gaming.py", "lib/extra.py"),
+                                 scan=("lib",))
+        seen = []
+        check = trust.check_node
+
+        def observe(path, *args, **kwargs):
+            seen.append(path)
+            return check(path, *args, **kwargs)
+
+        with patch.object(trust, "check_node", observe):
+            snapshot = tree.verify()
+        for path in (self.controller, self.lib, self.game, extra):
+            self.assertIn(path, snapshot)
+            self.assertEqual(seen.count(path), 1)
+        extra.unlink()
+        with self.assertRaises(FileNotFoundError):
+            tree.verify()
+        extra.mkdir()
+        with self.assertRaises(PermissionError):
+            tree.verify()
+
     def test_controller_identity_and_pinned_execution(self):
         call = gaming_v1.installed_command(self.controller)
         self.assertEqual(call(b"frame", 3), b"frame\n")
