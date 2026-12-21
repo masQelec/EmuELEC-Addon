@@ -385,3 +385,10 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
   sin normalización. Sin compilación ni despliegue. Ahorro real en NG pendiente
   de medir. Eliminar procesos Python por llamada requiere acordar transporte
   persistente con Cloud; no se cambia el contrato unilateralmente.
+
+### Ampliación de plataformas · candidatos MAME
+
+- Inventario comunicado por el mantenedor: diez núcleos iguales en NG/NE; no se recompilan. SDK KodiELEC local confirmado para ARM hard-float y AArch64.
+- `tools/build-mame.py` reutiliza las versiones y SHA-256 de las recetas de KodiELEC `coreelec-21` para MAME 2003-Plus y MAME 2010. Extrae y compila en un directorio nuevo del laboratorio; no instala en el sysroot ni cambia firmware, Cloud o los paquetes vigentes. Conserva binario, licencia, recibo, dependencias ELF y log por ABI. Trabajo secuencial con paralelismo limitado.
+- Tres pruebas host del gate ABI y sintaxis Python: PASS. Compilación cruzada real, dependencias en destino, compatibilidad ROMset y homologación física pendientes. No se registra ningún motor nuevo como disponible ni se incorpora a ZIP sin verificar el resultado y la política de licencia.
+- MAME 2003-Plus preferido para arcade clásico; MAME 2010 opcional según rendimiento. FBNeo se conserva. Los sets MAME y FBNeo no son intercambiables; la admisión remota de juegos con dependencias sigue pendiente de su contrato.
