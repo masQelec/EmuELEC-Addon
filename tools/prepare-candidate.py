@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Locate accredited inputs and prepare a development Kodi ZIP, without deployment."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+import package
+
+TOOLS = Path(__file__).resolve().parent
+REPO = TOOLS.parent
+
+
+def candidates(lab, filename):
+    # The canonical build/audit areas contain the pinned objects and receipts.
+    # Do not follow symlinks or recurse into unrelated firmware/source trees.
+    for area in ("audit", "build"):
+        root = lab / area
+        if not root.is_dir():
+            continue
+        for directory, subdirs, files in os.walk(root, followlinks=False):
+            subdirs[:] = sorted(d for d in subdirs
+                               if d not in {".git", "__pycache__", "CMakeFiles"})
+            if filename in files:
+                yield Path(directory)
+
+
+def runtime_candidate(lab, arch, explicit=None):
+    locations = [explicit] if explicit is not None else candidates(lab, "SHA256SUMS")
+    for path in locations:
+        manifest = path / "SHA256SUMS"
+        try:
+            if manifest.is_symlink() or package.sha(manifest) != package.RUNTIME_MANIFEST[arch]:
+                continue
+            if (path / "r15-engines.json").is_file() and (path / "bin/retroarch").is_file():
+                return path
+        except OSError:
+            continue
+    raise FileNotFoundError(f"No {arch.upper()} runtime with the pinned manifest "
+                            f"{package.RUNTIME_MANIFEST[arch]}")
+
+
+def frontend_candidate(lab, arch, explicit=None):
+    locations = [explicit] if explicit is not None else candidates(lab, "frontend-build.json")
+    for path in locations:
+        try:
+            # Validates exact source, patch digests, ELF ABI and catalog markers.
+            package.frontend_bytes(path, arch)
+            return path
+        except (OSError, ValueError, TypeError, KeyError):
+            if explicit is not None:
+                raise
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("arch", choices=tuple(package.RUNTIME_MANIFEST))
+    parser.add_argument("--lab-root", type=Path, required=True)
+    parser.add_argument("--runtime", type=Path, help="override discovery with the exact pinned runtime")
+    parser.add_argument("--frontend-build", type=Path, help="override discovery with an existing build receipt")
+    parser.add_argument("--build-frontend", action="store_true", help="relink only if no matching receipt exists")
+    args = parser.parse_args()
+    lab = args.lab_root.resolve(strict=True)
+    if not (lab / "audit").is_dir():
+        parser.error("Existing laboratory audit directory required")
+    # Never reset the user's tree or silently package modified tracked files.
+    dirty = subprocess.check_output(["git", "-C", str(REPO), "status", "--porcelain",
+                                     "--untracked-files=all"], text=True)
+    if dirty:
+        parser.error("Repository has local changes; preserve them and use a clean checkout for packaging")
+    head = subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "HEAD"], text=True).strip()
+    runtime = runtime_candidate(lab, args.arch, args.runtime)
+    # Verify the full tree once before any compilation or new artifact.
+    records = package.read_manifest(runtime)
+    package.verify_tree(runtime, records)
+    frontend = frontend_candidate(lab, args.arch, args.frontend_build)
+    if frontend is None and not args.build_frontend:
+        parser.error("No compatible frontend receipt; retry with --build-frontend to relink the pinned inputs")
+    output = Path(tempfile.mkdtemp(prefix=f"emuelec-1.0.13-{head[:12]}-{args.arch}-",
+                                  dir=lab / "audit"))
+    print(f"SOURCE_HEAD={head}\nRUNTIME={runtime}\nOUTPUT={output}", flush=True)
+    if frontend is None:
+        subprocess.run([sys.executable, str(TOOLS / "build-emulationstation.py"), args.arch,
+                        str(output / "frontend"), "--lab-root", str(lab)], check=True)
+        frontend = output / "frontend" / args.arch
+        print("FRONTEND_REUSED=NO", flush=True)
+    else:
+        print("FRONTEND_REUSED=YES", flush=True)
+    print(f"FRONTEND={frontend}", flush=True)
+    destination = output / "script.emuelec.masqelec"
+    subprocess.run([sys.executable, str(TOOLS / "package.py"), args.arch, str(runtime),
+                    str(destination), "--frontend-build", str(frontend)], check=True)
+    archives = list(output.glob("script.emuelec.masqelec-*.zip"))
+    if len(archives) != 1:
+        raise RuntimeError("Expected exactly one verified Kodi ZIP")
+    archive = archives[0]
+    receipt = {"source_head": head, "architecture": args.arch,
+               "runtime_manifest": package.RUNTIME_MANIFEST[args.arch],
+               "frontend_receipt": json.loads((frontend / "frontend-build.json").read_bytes()),
+               "package_sha256": package.sha(archive),
+               "package_manifest": package.sha(destination / "SHA256SUMS")}
+    (output / "candidate.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
+    print(f"ZIP={archive}\nBUILD_COMPLETE=1", flush=True)
+
+
+if __name__ == "__main__":
+    main()

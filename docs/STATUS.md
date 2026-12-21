@@ -239,3 +239,22 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
   proveedor real y permiso de redistribución, entrega conjunta y recarga
   física. No homologar 1.0.13 aún. NE mantiene el alcance previo, sin
   trabajador C13; la edición Cloud gráfica nativa sigue pendiente.
+
+### Preparación del paquete 1.0.13 (NG/NE)
+
+- `tools/prepare-candidate.py` localiza los árboles runtime por SHA exacto
+  del manifiesto y valida todos los archivos antes de compilar; reusa el
+  frontend si su recibo acredita el commit, ambos parches, ABI y protocolo.
+  Si falta, `--build-frontend` autoriza exclusivamente el relink previsto
+  por el constructor existente. No construye firmware, cores ni ports.
+- Conserva el checkout y todos los árboles anteriores: exige fuentes limpias
+  y crea un directorio nuevo en el audit del laboratorio. El ZIP se verifica
+  con el empaquetador existente y `candidate.json` registra HEAD, ABI,
+  manifiestos, recibo frontend y SHA del ZIP. No instala ni publica releases.
+- 5 pruebas dirigidas PASS (2 nuevas de localización, 3 de limpieza y
+  fronteras de empaquetado). No se dispone de los binarios/laboratorio Ubuntu
+  en este ejecutor: no se ha generado ni homologado un ZIP.
+- Comando en Ubuntu tras sincronizar master por avance rápido:
+  `python3 tools/prepare-candidate.py ng --lab-root /home/ubuntu/GitHub/emuelec-lab --build-frontend`.
+  Conservar el respaldo instalado y coordinar exclusividad antes de cualquier
+  despliegue. NE se construirá con su ABI cuando NG esté listo.

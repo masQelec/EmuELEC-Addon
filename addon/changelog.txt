@@ -2,7 +2,7 @@
 
 ## 1.0.13 · Candidato de desarrollo (no homologado)
 
-- Scraping únicamente manual desde EmulationStation. Conserva el transporte editorial C13 v2; pendiente conectar la edición GamingCloud al exportador. Cloud inventaría y distribuye el catálogo.
+- MASTER: preparación incremental de metadatos en reposo, revisión manual y entrega C13 v2 condicionada al permiso de redistribución. CLIENT: scraping manual de USB propio y catálogo GamingCloud automático gestionado por Cloud. Pendiente acreditar proveedor, systemd y flujo gráfico en dispositivo.
 - Consolida consumidor GamingCloud REMOTE_READ, metadatos editoriales, perfiles y persistencia personal separados por origen. USB conserva partidas y capturas en su archivo portátil. Pendientes compilaciones y validación conjunta; no distribuir a clientes.
 
 ## 1.0.12 · Desarrollo
