@@ -1073,6 +1073,10 @@ def main():
                 command.extend(("--launch-ui", gate.identity))
             if preferences is not None:
                 command.extend(("--source-preferences", args.source_preferences))
+            # The child owns the session IPC lanes. Release the launcher's
+            # connections before starting it, leaving capacity for editorial work.
+            if args.gaming_cloud_addon and gateway is not None:
+                gateway.close()
             subprocess.run(command, check=True, timeout=12)
             return 0
     signal.signal(signal.SIGTERM, interrupted)
