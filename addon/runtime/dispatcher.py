@@ -310,6 +310,31 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
                              workspace_root or home, portable, home=home)
 
 
+def broker_gba_save_paths(workspace):
+    """Match the actual staged ROM basename without losing older portable saves."""
+    from shutil import copyfileobj
+
+    # RetroArch on NG writes content.srm/content.state for the broker's content.gba.
+    # An existing content save is authoritative; never replace it with a legacy copy.
+    for source in sorted(workspace.glob("game.*")):
+        suffix = source.name.removeprefix("game")
+        if not (suffix == ".srm" or re.fullmatch(r"\.state(?:[0-9]+|\.auto)?", suffix)):
+            continue
+        target = workspace / ("content" + suffix)
+        if os.path.lexists(target):
+            continue
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or info.st_uid != os.getuid() or info.st_size > 128 * 1024**2):
+                raise ValueError("Invalid legacy portable save")
+            target_fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(target_fd, "wb") as output:
+                copyfileobj(stream, output)
+    return workspace / "content.srm", workspace / "content.state"
+
+
 def run_retroarch(command, content, workspace, environment, run, bios, workspace_root, portable, *, home=None):
     remaps = workspace / "remaps"
     remaps.mkdir(mode=0o700, exist_ok=True)
@@ -338,11 +363,21 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
         except (OSError, ValueError):
             print("EmuELEC: preferencias RetroArch no válidas; usando configuración base", flush=True)
         extra.flush()
-        command += ["--appendconfig", extra.name, "--save", str(workspace / "game.srm"),
-                    "--savestate", str(workspace / "game.state")]
+        save, state = workspace / "game.srm", workspace / "game.state"
+        broker_gba = portable and content is not None and Path(content).name == "content.gba"
+        if broker_gba:
+            save, state = broker_gba_save_paths(workspace)
+            print(f"R15 USB_GBA_SRAM_LOAD {save.name} bytes={save.stat().st_size if save.is_file() else 0}",
+                  flush=True)
+        command += ["--appendconfig", extra.name, "--save", str(save),
+                    "--savestate", str(state)]
         if content is not None:
             command.append(str(content))
-        return run(command, cwd=workspace, env=environment, check=False).returncode
+        status = run(command, cwd=workspace, env=environment, check=False).returncode
+        if broker_gba and status == 0:
+            print(f"R15 USB_GBA_SRAM_EXIT {save.name} bytes={save.stat().st_size if save.is_file() else 0}",
+                  flush=True)
+        return status
 
 
 def native_launcher(root, home, source, plan, *, run=subprocess.run):

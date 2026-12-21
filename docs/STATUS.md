@@ -277,3 +277,22 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
   módulo externo simulado. No modifica firmware, motores ni Cloud.
 - Reempaquetar 1.0.13 de desarrollo reutilizando el frontend ya construido;
   pendiente segundo arranque físico y validación de catálogo autenticado.
+
+### 1.0.13 · segundo arranque y SRAM GBA USB
+
+- Frontend gráfico y ejecución GBA USB PASS físico informado por el mantenedor.
+  Tres cierres RetroArch status=0 mediante L3+R3. El archivo portátil contiene
+  content.srm (65536 bytes), content.state (49546 bytes) y configuración mGBA.
+  Slots conservados; carga de partida interna FAIL físico informado.
+- Discrepancia observada: el broker entrega content.gba, RetroArch persiste
+  content.srm/content.state, pero la orden anterior solicitaba game.srm y
+  game.state. Se alinean ambos argumentos únicamente para este flujo,
+  copiando aliases legacy si el destino no existe, sin borrar ni sobrescribir
+  partidas existentes. Se registran tamaños SRAM al iniciar y salir.
+- 8 pruebas dirigidas PASS (3 nuevas): orden de lanzamiento, archivo portátil
+  serializado y restaurado en otro workspace, aliases conservados, regresión
+  BIOS/salida. Motor simulado; la causa y solución requieren nueva prueba
+  física de carga de partida sin usar un slot. Sin recompilar binarios.
+- Tres selecciones Cloud denegadas tal como exige el catálogo sin autorización;
+  USB independiente sigue operativo. Pendiente binding firmado/resolver por
+  Cloud, no confundir visibilidad de catálogo con admisión remota.

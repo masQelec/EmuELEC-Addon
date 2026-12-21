@@ -2,6 +2,8 @@
 
 ## 1.0.13 · Candidato de desarrollo (no homologado)
 
+- Alinea SRAM y slots del GBA USB preparado por broker con el nombre observado content.gba. Conserva los archivos legacy; pendiente carga física desde el menú del juego.
+
 - Corrige la inicialización de temas al ejecutar Python en modo aislado (-IB). Conserva temas personales y los controles de aislamiento.
 
 - MASTER: preparación incremental de metadatos en reposo, revisión manual y entrega C13 v2 condicionada al permiso de redistribución. CLIENT: scraping manual de USB propio y catálogo GamingCloud automático gestionado por Cloud. Pendiente acreditar proveedor, systemd y flujo gráfico en dispositivo.
