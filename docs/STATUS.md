@@ -345,3 +345,22 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
   No se relanza la compilación hasta acreditar qué soporte está presente.
 - 8 pruebas dirigidas PASS (1 prueba nueva con cinco escenarios, 7 regresiones);
   sin despliegue, recompilación ni cambios Cloud.
+
+### 1.0.13 · catálogo español nativo
+
+- Mantenedor acreditó HAVE_INTL=YES en el grafo de compilación NG. Se
+  reutiliza el ejecutable existente; no se recompila ES ni ningún motor.
+- El empaquetador extrae exclusivamente el PO es_ES del ES fijado 3097bf6
+  (blob de476207ff585ddd89e7fb54b8000e1cc65a6023), genera el MO con msgfmt
+  y comprueba MENÚ PRINCIPAL/SALIR. El MO y LC_MESSAGES privado quedan en
+  SHA256SUMS; no se modifican locales de KodiELEC. La preparación automática
+  pasa build/r13-es como fuente sin duplicar ni clonar el repositorio.
+- LC_MESSAGES=en_US.UTF-8 con LANGUAGE=nativo (es_ES por defecto) evita
+  el bloqueo de gettext por LC_ALL=C/C.UTF-8. Solo el hijo ES cambia el
+  directorio a bin para el bind relativo ./locale/lang del ES acreditado.
+  Se conserva la elección nativa del usuario y no se modifica el firmware.
+- 5 pruebas dirigidas PASS (2 nuevas y 3 regresiones), incluyendo gettext
+  libc real en host con MO sintético y locale privada. Quedan pendientes
+  compilación del catálogo completo con msgfmt en Ubuntu y comprobación
+  visual NG; la generación del ZIP valida el catálogo real antes de empaquetar.
+  Sin nuevas compilaciones de ejecutables ni cambios Cloud.

@@ -2,10 +2,14 @@
 import os
 from pathlib import Path
 import re
+import sys
 from xml.etree import ElementTree as XML
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).absolute().parent))
+
 from editorial import durable_replace
-from profiles import directory, private_file, state_path
+from profiles import directory, private_file, state_path, state_directory
 
 
 THEME = "emuelec-ligero"
@@ -16,6 +20,24 @@ def read_optional(path, home):
         return private_file(path, home).read_bytes()
     except FileNotFoundError:
         return b""
+
+
+def selected_language(home):
+    """Use the native configuration, never the Kodi or firmware locale."""
+    profile = home / ".emulationstation"
+    paths = dict(line.split("=", 1) for line in
+                 read_optional(profile / "emulationstation.ini", home).decode("utf-8").splitlines()
+                 if "=" in line and not line.startswith(("#", ";")))
+    target = state_path(Path(os.path.abspath(profile / (paths.get("config") or "../emuelec.conf"))), home)
+    if not target.is_relative_to(home):
+        raise ValueError("Language configuration outside the private profile")
+    language = "es_ES"
+    for row in read_optional(target, home).decode("utf-8").splitlines():
+        if row.startswith("system.language="):
+            value = row.partition("=")[2].strip()
+            if re.fullmatch(r"[a-z]{2,3}(?:_[A-Z]{2})?", value):
+                language = value
+    return "es_ES" if language == "es" else language
 
 
 def defaults(home, root):
@@ -67,3 +89,10 @@ def defaults(home, root):
             node = XML.SubElement(tree, "string", name="ThemeSet")
         node.set("value", THEME)
         durable_replace(settings, XML.tostring(tree, encoding="utf-8"))
+
+if __name__ == "__main__":
+    try:
+        print(selected_language(state_directory(sys.argv[1])))
+    except (OSError, ValueError):
+        print("EmuELEC: idioma nativo no verificable; usando español", file=sys.stderr)
+        print("es_ES")

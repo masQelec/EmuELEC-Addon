@@ -111,6 +111,16 @@ elif [ -e "$state/.r14/profile.json" ]; then
     export MASQELEC_R14_PROFILE="$state/.r14/profile.json"
 fi
 run_es() {
+    # The pinned native ES initializes gettext from ./locale/lang. Keep all
+    # locale changes in this child only and preserve the user's language choice.
+    if [ -r "$root/bin/locale/lang/es_ES/LC_MESSAGES/emulationstation2.mo" ] &&
+       [ -r "$root/bin/locale/runtime/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES" ]; then
+        LANGUAGE=$(/usr/bin/python3 -IB "$root/runtime/presentation.py" "$state")
+        unset LC_ALL
+        export LANGUAGE LANG=C.UTF-8 LC_MESSAGES=en_US.UTF-8
+        export LOCPATH="$root/bin/locale/runtime"
+        cd "$root/bin"
+    fi
     if [ "$mode" = USB ] && [ -r "$credentials/scraper-token" ]; then
         IFS= read -r MASQELEC_SCRAPER_TOKEN < "$credentials/scraper-token"
         export MASQELEC_SCRAPER_TOKEN

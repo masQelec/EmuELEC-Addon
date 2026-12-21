@@ -7,7 +7,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree as XML
 
 from storage import Source
-from presentation import defaults
+from presentation import defaults, selected_language
 from dispatcher import catalog_entries, key_for, local_game, projection
 
 
@@ -114,6 +114,7 @@ class Presentation(unittest.TestCase):
             settings = home / ".emulationstation/es_settings.cfg"
             self.assertIn(f"system.themes={addon}/bin/themes", ini.read_text())
             self.assertEqual((home / "emuelec.conf").read_text().strip(), "system.language=es_ES")
+            self.assertEqual(selected_language(home), "es_ES")
             setting = XML.parse(settings).getroot().find("string")
             self.assertEqual(setting.attrib, {"name": "ThemeSet", "value": "emuelec-ligero"})
             chosen = '<config><string name="ThemeSet" value="emuelec-contraste"/></config>'
@@ -122,3 +123,4 @@ class Presentation(unittest.TestCase):
             defaults(home, addon)
             self.assertEqual(settings.read_text(), chosen)
             self.assertEqual((home / "emuelec.conf").read_text(), "system.language=fr_FR\n")
+            self.assertEqual(selected_language(home), "fr_FR")

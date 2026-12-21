@@ -93,7 +93,8 @@ def main():
     print(f"FRONTEND={frontend}", flush=True)
     destination = output / "script.emuelec.masqelec"
     subprocess.run([sys.executable, str(TOOLS / "package.py"), args.arch, str(runtime),
-                    str(destination), "--frontend-build", str(frontend)], check=True)
+                    str(destination), "--frontend-build", str(frontend),
+                    "--es-source", str(lab / "build/r13-es")], check=True)
     archives = list(output.glob("script.emuelec.masqelec-*.zip"))
     if len(archives) != 1:
         raise RuntimeError("Expected exactly one verified Kodi ZIP")

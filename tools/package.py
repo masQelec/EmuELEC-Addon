@@ -2,11 +2,16 @@
 import argparse
 from io import BytesIO
 import hashlib
+import gettext
+import os
 import json
 from pathlib import Path
 import shutil
 import stat
 import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as XML
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -26,6 +31,60 @@ LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
 REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
 FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
 FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch")
+
+ES_PO = "locale/lang/es_ES/LC_MESSAGES/emulationstation2.po"
+ES_PO_BLOB = "de476207ff585ddd89e7fb54b8000e1cc65a6023"
+ES_MO = "bin/locale/lang/es_ES/LC_MESSAGES/emulationstation2.mo"
+ES_MESSAGES = "bin/locale/runtime/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES"
+
+
+def spanish_assets(source):
+    """Compile the pinned ES catalogue and a minimal private glibc message locale."""
+    po = subprocess.check_output(["git", "-C", str(source), "show", f"{FRONTEND_SOURCE}:{ES_PO}"])
+    blob = hashlib.sha1(f"blob {len(po)}\0".encode() + po).hexdigest()
+    if blob != ES_PO_BLOB:
+        raise ValueError("Unexpected Spanish EmulationStation source catalogue")
+    with TemporaryDirectory(prefix="emuelec-locale-") as work:
+        root = Path(work)
+        source_po = root / "emulationstation2.po"
+        source_po.write_bytes(po)
+        catalog = root / ES_MO
+        catalog.parent.mkdir(parents=True)
+        subprocess.run(["msgfmt", "-o", str(catalog), str(source_po)], check=True)
+        mo = catalog.read_bytes()
+        translations = gettext.GNUTranslations(BytesIO(mo))
+        if (translations.gettext("MAIN MENU") != "MENÚ PRINCIPAL"
+                or translations.gettext("QUIT") != "SALIR"):
+            raise ValueError("Incomplete Spanish EmulationStation catalogue")
+
+        # glibc gettext ignores LANGUAGE under C/POSIX (including C.UTF-8).
+        # Only LC_MESSAGES is needed; retain the firmware's other locale categories.
+        messages = root / ES_MESSAGES
+        messages.parent.mkdir(parents=True)
+        host = Path("/usr/lib/locale/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES")
+        if host.is_file():
+            shutil.copyfile(host, messages)
+        else:
+            generated = root / "en_US.UTF-8"
+            generated.mkdir()
+            subprocess.run(["localedef", "--no-archive", "-i", "en_US",
+                            "-f", "UTF-8", str(generated)], check=True)
+            shutil.copyfile(generated / "LC_MESSAGES/SYS_LC_MESSAGES", messages)
+        # Exercise libc, not just Python's independent gettext implementation.
+        env = {**os.environ, "LANG": "C", "LANGUAGE": "es_ES",
+               "LC_MESSAGES": "en_US.UTF-8",
+               "LOCPATH": str(root / "bin/locale/runtime")}
+        env.pop("LC_ALL", None)
+        probe = ('import ctypes, locale, sys; locale.setlocale(locale.LC_MESSAGES, ""); '
+                 'lib = ctypes.CDLL(None); lib.bindtextdomain(b"emulationstation2", sys.argv[1].encode()); '
+                 'lib.textdomain(b"emulationstation2"); lib.bind_textdomain_codeset(b"emulationstation2", b"UTF-8"); '
+                 'lib.gettext.restype = ctypes.c_char_p; '
+                 'assert lib.gettext(b"MAIN MENU").decode("utf-8") == "MENÚ PRINCIPAL"')
+        subprocess.run([sys.executable, "-c", probe, str(root / "bin/locale/lang")],
+                       env=env, check=True)
+        print(f"ES_SPANISH_CATALOG=PASS SHA256={hashlib.sha256(mo).hexdigest()}", flush=True)
+        return {ES_MO: mo, ES_MESSAGES: messages.read_bytes()}
+
 
 def sha(path):
     with path.open("rb") as stream:
@@ -113,6 +172,8 @@ def main():
     parser.add_argument("runtime", type=Path, help="directory with the pinned runtime and SHA256SUMS")
     parser.add_argument("output", type=Path, help="new directory named script.emuelec.masqelec")
     parser.add_argument("--frontend-build", required=True, type=Path, help="catalog frontend build directory for this ABI")
+    parser.add_argument("--es-source", required=True, type=Path,
+                        help="repository containing the pinned EmulationStation source and Spanish PO")
     args = parser.parse_args()
     base, out = args.runtime.resolve(strict=True), args.output.resolve()
     identity = XML.parse(ADDON / "addon.xml").getroot()
@@ -123,6 +184,7 @@ def main():
     records = read_manifest(base)
     verify_tree(base, records)
     frontend = frontend_bytes(args.frontend_build.resolve(strict=True), args.arch)
+    locales = spanish_assets(args.es_source.resolve(strict=True))
     records = {name: digest for name, digest in records.items()
                if name not in REMOVED and not name.startswith(LEGACY_PREFIXES)
                and not (args.arch == "ne" and name in NG_ONLY)}
@@ -141,6 +203,8 @@ def main():
         (out / name).chmod(stat.S_IMODE(source.stat().st_mode) & ~0o022)
     install_data(out, records, "bin/emulationstation", frontend)
     (out / "bin/emulationstation").chmod(0o755)
+    for name, data in locales.items():
+        install_data(out, records, name, data)
     # The pinned runtime registry is authenticated before overlaying source.
     # Only canonical configuration files may change its engine hashes.
     registry_name = "engines.json"
