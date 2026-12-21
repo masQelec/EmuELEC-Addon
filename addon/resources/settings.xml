@@ -3,5 +3,7 @@
   <category label="31003">
     <setting id="r13_usb_rom_root" label="31006" type="text" default="roms" />
     <setting id="configure_scraper" label="31039" type="action" action="RunScript(script.emuelec.masqelec,configure-scraper)" option="close" />
+    <setting id="editorial_auto" label="31048" type="bool" default="true" />
+    <setting id="review_editorial" label="31049" type="action" action="RunScript(script.emuelec.masqelec,review-editorial)" option="close" />
   </category>
 </settings>

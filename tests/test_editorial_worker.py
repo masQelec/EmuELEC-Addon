@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 from scraper_service import editorial_lookup, API, MEDIA
 from editorial_queue import update_file
-from editorial_worker import step, prepare_selected, review_rows, select_review
+from editorial_worker import step, prepare_selected, review_rows, select_review, selected_batch, deliver_selected, EditorialCancelled
 from c13_incremental import decode, read_file
 from test_c13_incremental import LIBRARY, GAME, REV, GEN
 
@@ -51,6 +51,8 @@ class EditorialWorker(unittest.TestCase):
             self.assertEqual(lookup.call_count,1)
             file,=list((folder/"review").glob("*.json"))
             self.assertEqual(review_rows(folder,view())[0]["candidates"],["Game"])
+            self.assertEqual(decode(read_file(file))["selected"],0)
+            self.assertIsNone(selected_batch(folder,view(),decode(read_file(folder/(LIBRARY+".json")))))
             self.assertEqual(select_review(folder,view(),GAME,REV,0),"Game")
             review=decode(read_file(file,12*1024**2))
             self.assertEqual(review["selected"],0)
@@ -74,3 +76,42 @@ class EditorialWorker(unittest.TestCase):
             self.assertEqual(step(folder,view(),lookup,now=3700)["status"],"RETRY")
             queue=decode(read_file(folder/(LIBRARY+".json")))
             self.assertEqual(queue["jobs"][GAME]["attempts"],2)
+
+    def test_cancel_does_not_consume_retry(self):
+        with TemporaryDirectory() as work:
+            folder=Path(work)
+            update_file(folder,view())
+            self.assertEqual(step(folder,view(),Mock(side_effect=EditorialCancelled()),now=100)["status"],"CANCELLED")
+            job=decode(read_file(folder/(LIBRARY+".json")))["jobs"][GAME]
+            self.assertEqual(job["status"],"PENDING")
+            self.assertEqual(job.get("attempts",0),0)
+
+    def test_authorized_single_batch_waits_for_ack(self):
+        with TemporaryDirectory() as work:
+            folder=Path(work)
+            inbox=folder/"inbox"
+            inbox.mkdir(mode=0o700)
+            update_file(folder,view())
+            step(folder,view(),Mock(return_value=self.result()),now=100)
+            state=decode(read_file(folder/(LIBRARY+".json")))
+            self.assertIsNone(deliver_selected(folder,view(),state,inbox,None))
+            sha=deliver_selected(folder,view(),state,inbox,None,authorized=True)
+            self.assertIsNotNone(sha)
+            self.assertIsNone(deliver_selected(folder,view(),state,inbox,None,authorized=True))
+            self.assertEqual(decode(read_file(inbox/"ready-v2.json"))["sha256"],sha)
+
+    def test_worker_and_session_locks_are_independent(self):
+        from profile_storage import control_lock
+        with TemporaryDirectory() as work:
+            control=Path(work)/"control"
+            control.mkdir(mode=0o700)
+            with control_lock(control,"editorial.lock"):
+                with self.assertRaises(BlockingIOError):
+                    with control_lock(control,"editorial.lock"):
+                        self.fail("duplicate worker")
+                with control_lock(control,"launch.lock"):
+                    with self.assertRaises(BlockingIOError):
+                        with control_lock(control,"launch.lock"):
+                            self.fail("duplicate launch")
+                    with control_lock(control):
+                        pass

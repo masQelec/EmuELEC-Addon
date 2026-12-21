@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import time
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from path_trust import TrustedTree, descriptor_mount, read_mounts
@@ -140,8 +141,10 @@ def idle(call, verify_empty=None):
 
 
 @contextmanager
-def control_lock(control):
+def control_lock(control, name="session.lock", *, wait=0):
     """The volatile lock lives on /run, not on the trusted package filesystem."""
+    if name not in {"session.lock", "editorial.lock", "launch.lock"}:
+        raise ValueError("Unknown control lock")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     parent = os.open(control.parent, flags)
     try:
@@ -154,7 +157,7 @@ def control_lock(control):
             if (info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700
                     or descriptor_mount(directory) != descriptor_mount(parent)):
                 raise PermissionError("Untrusted EmuELEC control directory")
-            fd = os.open("session.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW |
+            fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW |
                          os.O_NONBLOCK, 0o600, dir_fd=directory)
             try:
                 info = os.fstat(fd)
@@ -162,7 +165,15 @@ def control_lock(control):
                         or info.st_mode & 0o022 or info.st_nlink != 1
                         or descriptor_mount(fd) != descriptor_mount(directory)):
                     raise PermissionError("Untrusted EmuELEC session lock")
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                deadline = time.monotonic() + wait
+                while True:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.1)
                 yield
             finally:
                 os.close(fd)

@@ -210,3 +210,32 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
   incremental C13 v2. El scraping nativo actualmente cubre USB escribible;
   no afirmar que el flujo editorial Cloud gráfico funciona hasta validarlo.
   No redistribuir contenido de proveedor sin acreditar derechos.
+
+
+### C13 · scraping incremental MASTER y biblioteca USB del CLIENT (1.0.13 desarrollo)
+
+- Sustituye la decisión anterior de limitar el scraping a MASTER manual.
+  El MASTER usa su cola por biblioteca, gc-id y resource_revision; el
+  servicio Kodi existente realiza un paso acotado tras reposo y permite
+  desactivarlo en Ajustes. Se requiere capability C13 v2 y Gaming NORMAL.
+  El proveedor temporal se cancela antes del traspaso de Kodi. Las
+  consultas y la espera del proveedor quedan fuera del bloqueo de sesión;
+  los bloqueos launch/editorial/session evitan arranques concurrentes.
+- Coincidencia única exacta: selección privada; ambiguos: revisión manual.
+  El delta conserva campos existentes, excluye vídeos y datos personales.
+  Sin autorización de redistribución Cloud provisionada por el operador,
+  ningún resultado se exporta. Con permiso explícito, lotes de hasta ocho
+  filas y 8 MiB de imágenes, una entrega pendiente, ACK exacto y preservación
+  de la generación anterior; no se modifican contratos ni código Cloud.
+- El CLIENT nunca consulta proveedores para GamingCloud. El scraper
+  manual USB se limita a entradas particulares escribibles y credenciales
+  locales; la detección y relectura offline siguen independientes de Cloud.
+- Validación: 28 PASS dirigidas (worker, transporte C13, perfil y gates
+  launch) y 7 PASS adicionales de navegación/limpieza/scraper. Dos pruebas
+  de socket Unix bloqueadas por EPERM del ejecutor, no FAIL del producto
+  acreditado. Compilación sintáctica Python PASS; no recompilación de
+  motores/frontend, nuevo ZIP ni intervención física.
+- Pendiente: verificar proceso systemd real, UI automática/selector,
+  proveedor real y permiso de redistribución, entrega conjunta y recarga
+  física. No homologar 1.0.13 aún. NE mantiene el alcance previo, sin
+  trabajador C13; la edición Cloud gráfica nativa sigue pendiente.

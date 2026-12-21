@@ -147,8 +147,8 @@ msgid "Cloud is completing an operation that cannot be interrupted ({0})."
 msgstr "Cloud está terminando una operación que no debe interrumpirse ({0})."
 
 msgctxt "#31039"
-msgid "Configurar scraper (solo MASTER)"
-msgstr "Configurar scraper (solo MASTER)"
+msgid "Configurar scraper"
+msgstr "Configurar scraper"
 
 msgctxt "#31040"
 msgid "Scraping reservado al MASTER identificado por Cloud."
@@ -181,3 +181,19 @@ msgstr "No se pudieron guardar las credenciales."
 msgctxt "#31047"
 msgid "Credenciales guardadas. Acceso API aún no verificado."
 msgstr "Credenciales guardadas. Acceso API aún no verificado."
+
+msgctxt "#31048"
+msgid "Automatic GamingCloud scraping (MASTER only)"
+msgstr "Scraping automático de GamingCloud (solo MASTER)"
+
+msgctxt "#31049"
+msgid "Review GamingCloud metadata (MASTER)"
+msgstr "Revisar metadatos de GamingCloud (MASTER)"
+
+msgctxt "#31050"
+msgid "No pending results"
+msgstr "Sin resultados pendientes"
+
+msgctxt "#31051"
+msgid "Review currently unavailable"
+msgstr "Revisión no disponible en este momento"

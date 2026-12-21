@@ -19,12 +19,11 @@ RUNTIME_MANIFEST = {
 }
 NG_ONLY = {"runtime/cloud_pilot.py", "runtime/cloud_game.py", "runtime/cloud_navigation.py",
            "runtime/gaming_catalog.py", "runtime/gaming_session.py", "runtime/gaming_mixed.py",
-           "runtime/c13_incremental.py"}
+           "runtime/c13_incremental.py", "runtime/editorial_worker.py", "runtime/editorial_queue.py"}
 # Historical directories in the accredited base are replaced by the canonical flat runtime.
 LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
-REMOVED = {"runtime/gaming_v1.py", "r15-engines.json",
-           "runtime/editorial_queue.py", "runtime/editorial_worker.py"}
+REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
 FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
 FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch")
 

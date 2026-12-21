@@ -161,6 +161,23 @@ def main():
     if not interpreter.is_file():
         dialog.ok("EmuELEC", text(31016))
         return
+    if sys.argv[1:] == ["review-editorial"]:
+        sys.path.insert(0, str(root / "runtime"))
+        try:
+            from editorial_worker import master_review
+            rows = master_review()
+            if not rows:
+                dialog.notification("EmuELEC", text(31050))
+                return
+            index = dialog.select(text(31049), [row["title"] for row in rows])
+            if index >= 0:
+                row = rows[index]
+                choice = dialog.select(row["title"], row["candidates"])
+                if choice >= 0:
+                    master_review((row["game"], row["revision"], choice))
+        except (ImportError, OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            dialog.notification("EmuELEC", text(31051))
+        return
     if sys.argv[1:] == ["configure-scraper"]:
         sys.path.insert(0, str(root / "runtime"))
         from userdata_migration import migrate_userdata
@@ -196,12 +213,7 @@ def main():
 
 
 def configure_scraper(dialog, text):
-    from gaming_v1 import master_authorized
     from scraper_service import provider_config
-    cloud = Path("/storage/.kodi/addons/service.cloud.masqelec")
-    if not master_authorized(cloud):
-        dialog.ok("EmuELEC", text(31040))
-        return
     if not dialog.yesno("ScreenScraper", text(31041)):
         return
     values = {}
@@ -215,8 +227,6 @@ def configure_scraper(dialog, text):
     try:
         raw = json.dumps(values).encode("utf-8")
         provider_config(raw)
-        if not master_authorized(cloud):
-            raise PermissionError("MASTER role unavailable")
         from scraper_credentials import save
         save(raw)
     except (OSError, ValueError):

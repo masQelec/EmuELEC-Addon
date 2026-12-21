@@ -18,7 +18,7 @@ import sys
 import time
 
 from path_trust import TrustedTree
-from profile_storage import PROFILE_DATA
+from profile_storage import PROFILE_DATA, CONTROL, control_lock
 from launch_gate import LaunchCancelled, LaunchGate
 
 ISOLATION = "masqelec-retro-isolation.service"
@@ -738,10 +738,7 @@ class Systemd:
 
     def start_scraper(self, available, temporary):
         executable = self.root / "runtime/scraper_service.py"
-        if not available or not executable.is_file() or self.offline_usb:
-            return None
-        from gaming_v1 import master_authorized
-        if not master_authorized(CLOUD_ADDON):
+        if not available or not executable.is_file():
             return None
         from scraper_service import MAX_CATALOG, SOCKET, UNIT, games_for
         from dispatcher import catalog_entries, key_for
@@ -1001,36 +998,38 @@ def main():
     elif args.offline_usb:
         gaming_options = ("--offline-usb", "--gaming-source", "USB")
     if args.action == "launch":
-        if gate is not None:
-            from recovery_units import provision, restore_launch_modes, retire_previous_session
+        CONTROL.mkdir(mode=0o700, exist_ok=True)
+        with control_lock(CONTROL, "launch.lock", wait=15):
+            if gate is not None:
+                from recovery_units import provision, restore_launch_modes, retire_previous_session
 
-            if root != Path("/storage/.kodi/addons/script.emuelec.masqelec"):
-                parser.error("El inicio desde Kodi requiere el addon instalado")
-            try:
-                gate.check_cancelled()
-                restore_launch_modes(root)
-                launch_platform = Systemd(root)
-                # Reconcile a historical USB/LOCAL journal before checking idle units.
-                Supervisor(Journal(JOURNAL_PATH, LOCK_PATH), launch_platform,
-                           gaming=gaming).reconcile_before_launch()
-                verify_empty = launch_platform.verify_empty_cgroup
-                retire_previous_session(Systemd.call, verify_empty=verify_empty)
-                provision(root, Systemd.call, verify_empty=verify_empty)
-            except LaunchCancelled:
-                gate.publish("CANCELLED")
-                return 0
-            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-                print(f"EmuELEC: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
-                gate.publish("RECOVERY_SETUP_FAILED")
-                return 2
-        command = launch_command(sys.executable, Path(__file__).resolve(), gaming_options,
-                                 interactive=gate is not None)
-        if gate is not None:
-            command.extend(("--launch-ui", gate.identity))
-        if preferences is not None:
-            command.extend(("--source-preferences", args.source_preferences))
-        subprocess.run(command, check=True, timeout=12)
-        return 0
+                if root != Path("/storage/.kodi/addons/script.emuelec.masqelec"):
+                    parser.error("El inicio desde Kodi requiere el addon instalado")
+                try:
+                    gate.check_cancelled()
+                    restore_launch_modes(root)
+                    launch_platform = Systemd(root)
+                    # Reconcile a historical USB/LOCAL journal before checking idle units.
+                    Supervisor(Journal(JOURNAL_PATH, LOCK_PATH), launch_platform,
+                               gaming=gaming).reconcile_before_launch()
+                    verify_empty = launch_platform.verify_empty_cgroup
+                    retire_previous_session(Systemd.call, verify_empty=verify_empty)
+                    provision(root, Systemd.call, verify_empty=verify_empty)
+                except LaunchCancelled:
+                    gate.publish("CANCELLED")
+                    return 0
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                    print(f"EmuELEC: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+                    gate.publish("RECOVERY_SETUP_FAILED")
+                    return 2
+            command = launch_command(sys.executable, Path(__file__).resolve(), gaming_options,
+                                     interactive=gate is not None)
+            if gate is not None:
+                command.extend(("--launch-ui", gate.identity))
+            if preferences is not None:
+                command.extend(("--source-preferences", args.source_preferences))
+            subprocess.run(command, check=True, timeout=12)
+            return 0
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     platform = Systemd(root, manual_clearance=args.confirm_pvr_cloud_idle, diagnostic=args.diagnostic,
