@@ -106,7 +106,17 @@ class Navigation:
                 strategy = None
             status = "GamingCloud" if self.storage == "UNVERIFIED" else "GamingCloud · " + label
             if strategy is None and self.storage == "UNVERIFIED":
-                status += " · ejecución no disponible"
+                if system not in FORMATS:
+                    reason = "plataforma no habilitada en Cloud"
+                elif row["format"] not in FORMATS[system]:
+                    reason = f'formato .{row["format"]} no habilitado en Cloud'
+                elif not can_resolve:
+                    reason = "sesión sin admisión Cloud"
+                elif not remote and (system != "gba" or row["format"] != "gba"):
+                    reason = "lectura remota no habilitada"
+                else:
+                    reason = "juego no habilitado en esta sesión"
+                status += " · " + reason
             systems.setdefault(system, {})[game] = {
                 "title": f'{row["title"]} ({status})',
                 "metadata": metadata, "availability": "UNVERIFIED",

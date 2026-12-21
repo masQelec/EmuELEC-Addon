@@ -329,3 +329,19 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
   lifecycle simulados. Pendiente comprobar dos lanzamientos Cloud consecutivos
   y USB en el mismo arranque NG, junto al progreso nativo. No se recompilan
   binarios ni se alteran datos persistentes o Cloud.
+
+### 1.0.13 · disponibilidad y traducciones
+
+- Mantenedor confirma funcionamiento tras la separación del runtime de juego
+  (sin detalle de los casos individuales). El catálogo muestra explícitamente
+  plataforma, formato, lectura remota o admisión de sesión no habilitados;
+  no se incorporan motores ni se amplían los permisos del contrato Cloud.
+- RetroArch recibe user_language=3 (español) en la configuración adicional
+  compartida de los juegos Cloud/USB/LOCAL. Se preservan hashes de los perfiles
+  base, guardados y demás preferencias. Verificación física pendiente.
+- EmulationStation ya siembra system.language=es_ES sin sobrescribir elecciones
+  nativas. La fuente ES fijada (3097bf6) usa gettext solo con HAVE_INTL en Linux:
+  falta verificar el binario y empaquetar el catálogo español correspondiente.
+  No se relanza la compilación hasta acreditar qué soporte está presente.
+- 8 pruebas dirigidas PASS (1 prueba nueva con cinco escenarios, 7 regresiones);
+  sin despliegue, recompilación ni cambios Cloud.

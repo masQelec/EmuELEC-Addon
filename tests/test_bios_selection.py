@@ -35,6 +35,7 @@ class BiosSelectionTests(unittest.TestCase):
         staged = []
         def run(command, **_):
             settings = Path(command[command.index("--appendconfig") + 1]).read_text()
+            self.assertIn('user_language = "3"', settings)
             path = Path(settings.split('system_directory = "')[1].split('"')[0])
             self.assertEqual((path / self.name).read_bytes(), self.data)
             self.assertEqual(Path(command[command.index("--save") + 1]), self.home / "game.srm")

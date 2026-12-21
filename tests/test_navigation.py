@@ -32,6 +32,26 @@ class NavigationTests(unittest.TestCase):
         doc, _ = view.document(Path("/run/view"), can_resolve=True)
         self.assertEqual(doc["systems"]["gba"][GAME]["strategy"], "LOCAL_PREPARATION")
 
+    def test_unavailable_catalog_explains_reason_without_enabling_game(self):
+        for system, fmt, options, reason in (
+            ("psp", "iso", {"remote": True, "can_resolve": True}, "plataforma no habilitada"),
+            ("snes", "zip", {"remote": True, "can_resolve": True}, "formato .zip no habilitado"),
+            ("gba", "gba", {"remote": True, "can_resolve": False}, "sesión sin admisión"),
+            ("snes", "sfc", {"remote": False, "can_resolve": True}, "lectura remota no habilitada"),
+            ("gba", "gba", {"remote": True, "can_resolve": True, "allowed": set()}, "juego no habilitado"),
+        ):
+            with self.subTest(reason=reason):
+                data = response()
+                data["storage"] = "UNVERIFIED"
+                data["view"]["index"]["games"][GAME].update(platform=system, format=fmt)
+                raw = canonical(data["view"]["index"])
+                data["view"]["manifest"].update(bytes=len(raw), generation=hashlib.sha256(raw).hexdigest())
+                view = Navigation(Mock(), data)
+                doc, _ = view.document(Path("/run/view"), **options)
+                row = doc["systems"][system][GAME]
+                self.assertIn(reason, row["title"])
+                self.assertIsNone(row["strategy"])
+
     def test_reject_modified_index(self):
         data = response()
         data["view"]["index"]["games"][GAME]["title"] = "Changed"

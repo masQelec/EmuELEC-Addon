@@ -351,6 +351,9 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
                     f'input_remapping_directory = "{remaps}"\n'
                     'savefiles_in_content_dir = "false"\nsavestates_in_content_dir = "false"\n'
                     'config_save_on_exit = "false"\nnetwork_cmd_enable = "false"\n'
+                    # RetroArch's RETRO_LANGUAGE_SPANISH is 3. Apply to USB and Cloud
+                    # without changing pinned core/base configuration checksums.
+                    'user_language = "3"\n'
                     'sort_savefiles_enable = "false"\nsort_savestates_enable = "false"\n'
                     # In this pinned RetroArch, 4 opens the menu and 2 quits (L3 + R3).
                     'input_menu_toggle_gamepad_combo = "4"\ninput_quit_gamepad_combo = "2"\n'
