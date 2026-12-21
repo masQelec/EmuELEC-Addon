@@ -16,49 +16,49 @@ import xbmcgui
 import xbmcplugin
 import xbmcvfs
 
-PHASE_TEXT = {
-    "DISCOVERING_USB": 31025,
-    "CHECKING_LIBRARIES": 31026,
-    "CLOUD_PREPARE": 31027,
-    "STOPPING_KODI": 31028,
-    "STARTING_EMULATIONSTATION": 31029,
+# Percentages represent launch milestones, not estimated elapsed time.
+PHASE_PROGRESS = {
+    "DISCOVERING_USB": (20, 31025),
+    "CHECKING_LIBRARIES": (40, 31026),
+    "CLOUD_PREPARE": (55, 31027),
+    "MEDIA_GATE": (70, 31052),
+    "STOPPING_KODI": (90, 31028),
+    "STARTING_EMULATIONSTATION": (100, 31029),
 }
 BLOCKED_TEXT = {"playback": 31014, "recording": 31030, "pvr-unknown": 31031}
 
 
-class Loading(xbmcgui.WindowDialog):
-    def __init__(self, resources, text):
-        super().__init__()
-        self.cancelled = False
+class Loading:
+    """Use the active Kodi skin until the supervisor takes over the display."""
+
+    def __init__(self, text):
+        self.text = text
+        self.dialog = xbmcgui.DialogProgress()
         self.committed = False
         self.kodi_exiting = False
-        width, height = self.getWidth(), self.getHeight()
-        icon = height // 5
-        self.label = xbmcgui.ControlLabel(width // 12, 3 * height // 4, 5 * width // 6,
-                                          height // 12, text(31024), font="font14", alignment=2)
-        self.activity = xbmcgui.ControlLabel(width // 12, 5 * height // 6, 5 * width // 6,
-                                             height // 14, "", font="font14", alignment=2)
-        self.hint = xbmcgui.ControlLabel(width // 12, 11 * height // 12, 5 * width // 6,
-                                         height // 14, text(31032), font="font12", alignment=2)
-        self.addControls([
-            xbmcgui.ControlImage(0, 0, width, height, str(resources / "fanart.jpg"), colorDiffuse="0xFF646464"),
-            xbmcgui.ControlImage((width - icon) // 2, height // 4, icon, icon, str(resources / "icon.png")),
-            self.label, self.activity, self.hint,
-        ])
 
-    def onAction(self, action):
-        if not self.committed and action.getId() in {9, 10, 13, 92}:
-            self.cancelled = True
+    def show(self):
+        self.dialog.create("EmuELEC", self.text(31024))
+        self.dialog.update(5, self.text(31024))
 
-    def phase(self, message):
-        self.label.setLabel(message)
+    @property
+    def cancelled(self):
+        return not self.committed and self.dialog.iscanceled()
 
-    def animate(self, tick):
-        self.activity.setLabel(("●  ·  ·", "·  ●  ·", "·  ·  ●")[tick % 3])
+    def phase(self, phase):
+        percent, message = PHASE_PROGRESS[phase]
+        self.dialog.update(percent, self.text(message))
 
     def commit(self):
         self.committed = True
-        self.hint.setLabel("")
+
+    def dismiss_shutdown_notification(self):
+        # Best effort: close Kodi's toast only during the approved handoff.
+        # Neither the notification settings nor any other add-on are changed.
+        xbmc.executebuiltin("Dialog.Close(10107,true)")
+
+    def close(self):
+        self.dialog.close()
 
 
 def rpc(method, **params):
@@ -107,11 +107,10 @@ def start(root, interpreter, preferences, text, gate, loading):
                     gate.answer("cancel")
                 if phase != previous:
                     previous = phase
-                    if phase in PHASE_TEXT:
-                        loading.phase(text(PHASE_TEXT[phase]))
+                    if phase in PHASE_PROGRESS:
+                        loading.phase(phase)
                     if phase in {"STOPPING_KODI", "STARTING_EMULATIONSTATION"}:
                         loading.commit()
-                        loading.activity.setLabel("")
                     elif phase == "MEDIA_GATE" and not loading.committed:
                         decision = "cancel" if loading.cancelled else media_decision(stage.get("pvr_active", True))
                         gate.answer(decision)
@@ -144,8 +143,8 @@ def start(root, interpreter, preferences, text, gate, loading):
                     return 31013
                 if elapsed > 150:
                     return 31013
-                if phase not in {"STOPPING_KODI", "STARTING_EMULATIONSTATION"}:
-                    loading.animate(int(elapsed * 4))
+                if phase == "STOPPING_KODI":
+                    loading.dismiss_shutdown_notification()
             loading.kodi_exiting = loading.committed
         return None
     except (OSError, ValueError):
@@ -197,10 +196,10 @@ def main():
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
             return
 
-    loading = Loading(root / "resources", text)
+    loading = Loading(text)
     loading.show()
     try:
-        # Acknowledge the Games plugin only after the branded window covers Kodi's view.
+        # Acknowledge the Games plugin after the native progress dialog opens.
         if handle is not None:
             xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
         sys.path.insert(0, str(root / "runtime"))

@@ -296,3 +296,17 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
 - Tres selecciones Cloud denegadas tal como exige el catálogo sin autorización;
   USB independiente sigue operativo. Pendiente binding firmado/resolver por
   Cloud, no confundir visibilidad de catálogo con admisión remota.
+
+### 1.0.13 · preparación nativa Kodi
+
+- La entrada Juegos usa DialogProgress de Kodi, con hitos de almacenamiento,
+  biblioteca, coordinación Cloud, comprobación PVR y cierre de Kodi. Se conserva
+  la cancelación antes de la decisión de admisión, sin mostrar confirmaciones
+  nuevas. El fondo de EmuELEC se presenta después de liberar la gráfica.
+- Durante STOPPING_KODI se solicita cerrar únicamente el toast 10107. Es una
+  medida visual de mejor esfuerzo; no modifica Elementum, otros addons ni los
+  servicios, y no garantiza ocultar avisos emitidos después de finalizar el
+  script. Errores de admisión y recuperación siguen visibles.
+- 3 pruebas dirigidas PASS (1 nueva, 2 regresiones); Kodi simulado. No se
+  recompilan motores ni frontend. Pendientes validación visual y diagnóstico
+  del nuevo fallo de inicio comunicado con Cloud actualizado en MASTER NG.

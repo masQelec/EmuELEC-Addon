@@ -103,8 +103,8 @@ msgid "Coordinating services…"
 msgstr "Coordinando servicios…"
 
 msgctxt "#31028"
-msgid "Releasing system resources…"
-msgstr "Liberando recursos del sistema…"
+msgid "Closing Kodi and releasing system resources…"
+msgstr "Cerrando Kodi y liberando recursos…"
 
 msgctxt "#31029"
 msgid "Starting EmulationStation…"
@@ -197,3 +197,7 @@ msgstr "Sin resultados pendientes"
 msgctxt "#31051"
 msgid "Review currently unavailable"
 msgstr "Revisión no disponible en este momento"
+
+msgctxt "#31052"
+msgid "Checking playback and recordings…"
+msgstr "Comprobando reproducción y grabaciones…"
