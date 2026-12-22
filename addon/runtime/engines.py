@@ -11,7 +11,7 @@ LIBRETRO = {
     "fbneo": ("fbneo", (".zip",)),
     "mame2003-plus": ("mame2003_plus", (".zip",)),
     "mame2010": ("mame2010", (".zip",)),
-    "flycast": ("flycast", (".chd",)),
+    "flycast": ("flycast", (".chd", ".gdi")),
     "ppsspp": ("ppsspp", (".iso", ".cso")),
     "picodrive": ("picodrive", (".32x", ".bin")),
     "melonds": ("melonds", (".nds",)),

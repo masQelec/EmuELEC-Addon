@@ -60,14 +60,43 @@ def file_under(root, path):
 def references(source, path):
     boundary = source.library if source.library is not None and path.is_relative_to(source.library / "ports") else source.roms
     path = file_under(boundary, path)
-    if path.suffix.lower() not in {".cue", ".m3u"}:
+    if path.suffix.lower() not in {".cue", ".m3u", ".gdi"}:
         return (path,)
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     with os.fdopen(fd, "rb") as stream:
         raw = stream.read(65537)
     if len(raw) > 65536:
         raise ValueError("Multidisc descriptor exceeds limit")
-    if path.suffix.lower() == ".cue":
+    if path.suffix.lower() == ".gdi":
+        if len(raw) > 8192 or b"\0" in raw:
+            raise ValueError("Invalid GDI descriptor size")
+        rows = raw.decode("utf-8").splitlines()
+        if not rows or not re.fullmatch(r"[0-9]{1,3}", rows[0].strip()):
+            raise ValueError("Invalid GDI track count")
+        count = int(rows[0])
+        if not 3 <= count <= 99 or len(rows) != count + 1:
+            raise ValueError("Incomplete GDI descriptor")
+        names = []
+        previous = -1
+        for index, row in enumerate(rows[1:], 1):
+            match = re.fullmatch(r'\s*([0-9]{1,2})\s+([0-9]{1,10})\s+([04])\s+(2048|2352)\s+(?:"([^"\r\n]+)"|(\S+))\s+([0-9]{1,10})\s*', row)
+            if not match:
+                raise ValueError("Invalid GDI track")
+            track, fad, _, sector, quoted, plain, offset = match.groups()
+            name = quoted or plain
+            ref = Path(name)
+            if (int(track) != index or not previous < int(fad) <= 4294967145
+                    or int(offset) > 2147483647 or ref.is_absolute()
+                    or ".." in ref.parts or any(c in name for c in '\\:"\0')
+                    or any(ord(c) < 32 for c in name)):
+                raise ValueError("Unsafe GDI track")
+            previous = int(fad)
+            item = file_under(source.roms, path.parent / ref)
+            remaining = item.stat().st_size - int(offset)
+            if remaining <= 0 or remaining % int(sector):
+                raise ValueError("Invalid GDI track length")
+            names.append(name)
+    elif path.suffix.lower() == ".cue":
         names = []
         for line in raw.decode("utf-8-sig").splitlines():
             if not re.match(r"^\s*FILE\b", line, re.I):

@@ -26,7 +26,7 @@ class DiscIntegration(unittest.TestCase):
             records = {name: "pinned" for name in DISC_SYSTEMS.values()}
             entries = catalog_entries((source,), {}, engine_records=records)
             self.assertEqual({(entry.system, entry.path.suffix) for entry in entries},
-                             {("dreamcast", ".chd"), ("psp", ".iso"), ("psp", ".cso")})
+                             {("dreamcast", ".chd"), ("dreamcast", ".gdi"), ("psp", ".iso"), ("psp", ".cso")})
             for system in DISC_SYSTEMS:
                 self.assertNotIn(system, REMOTE_SINGLE_FORMATS)
 
