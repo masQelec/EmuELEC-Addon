@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from dispatcher import BIOS_RULES, retroarch, select_bios
+from dispatcher import BIOS_GROUPS, BIOS_RULES, retroarch, select_bios, select_bios_files
 
 
 class BiosSelectionTests(unittest.TestCase):
@@ -96,3 +96,27 @@ class BiosSelectionTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 select_bios("flycast", {}, self.library)
             self.assertIsNone(select_bios("flycast", {}, None))
+
+    def test_group_all_or_none_and_staging(self):
+        names = ("bios7.bin", "bios9.bin", "firmware.bin")
+        group = {name: (len(self.data), hashlib.md5(self.data).hexdigest()) for name in names}
+        with patch.dict(BIOS_GROUPS, {"melonds": group}):
+            self.assertEqual(select_bios_files("melonds", {}, self.library), ())
+            self.assertEqual(select_bios_files("melonds", {}, None), ())
+            (self.library / "bios" / names[0]).write_bytes(self.data)
+            with self.assertRaisesRegex(ValueError, "incompleto"):
+                select_bios_files("melonds", {}, self.library)
+            for name in names[1:]:
+                (self.library / "bios" / name).write_bytes(self.data)
+            def run(command, **_):
+                settings = Path(command[command.index("--appendconfig") + 1]).read_text()
+                path = Path(settings.split('system_directory = "')[1].split('"')[0])
+                self.assertEqual({p.name for p in path.iterdir()}, set(names))
+                for name in names:
+                    self.assertEqual((path / name).read_bytes(), self.data)
+                return SimpleNamespace(returncode=0)
+            self.assertEqual(retroarch(["retroarch"], None, self.home, self.home, {},
+                                       "melonds", {}, run, library=self.library), 0)
+            (self.library / "bios" / names[1]).write_bytes(b"x" * len(self.data))
+            with self.assertRaisesRegex(ValueError, "BIOS no válida"):
+                select_bios_files("melonds", {}, self.library)

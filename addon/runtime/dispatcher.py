@@ -298,15 +298,42 @@ def select_bios(engine, profile, library):
     return None
 
 
+# Each group is optional as a whole; partial sets must not reach a core.
+BIOS_GROUPS = {}
+
+
+def select_bios_files(engine, profile, library):
+    group = BIOS_GROUPS.get(engine)
+    if group is None:
+        selected = select_bios(engine, profile, library)
+        return () if selected is None else (selected,)
+    if profile.get("bios") is not None or profile.get("bios_sha256") is not None:
+        raise ValueError("Este núcleo requiere un conjunto de BIOS")
+    if library is None:
+        return ()
+    selected, missing = [], []
+    for name, (size, fingerprint) in group.items():
+        try:
+            data = read_bios(library, name, size)
+        except FileNotFoundError:
+            missing.append(name)
+            continue
+        if hashlib.md5(data, usedforsecurity=False).hexdigest() != fingerprint:
+            raise ValueError(f"BIOS no válida: {name}")
+        selected.append((name, data))
+    if selected and missing:
+        raise ValueError("Conjunto de BIOS incompleto: " + ", ".join(missing))
+    return tuple(selected)
+
+
 def retroarch(command, content, workspace, home, environment, engine, profile, run, *, library=None,
               workspace_root=None, portable=False, asset_root=None, asset_records=None):
     """Give the core only the BIOS admitted for this game, never stale copies."""
-    selected = select_bios(engine, profile, library)
+    selected = select_bios_files(engine, profile, library)
     directory(workspace, workspace_root or home)
     with tempfile.TemporaryDirectory(dir=workspace, prefix="bios-") as temporary:
         bios = Path(temporary)
-        if selected is not None:
-            name, data = selected
+        for name, data in selected:
             (bios / name).parent.mkdir(parents=True, exist_ok=True)
             durable_replace(bios / name, data)
             if hashlib.sha256((bios / name).read_bytes()).digest() != hashlib.sha256(data).digest():
