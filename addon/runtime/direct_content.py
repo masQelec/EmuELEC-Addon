@@ -74,7 +74,9 @@ def valid_hash(value):
 
 def engine(system, fmt, romset=None, *, content_set=False):
     """Match both platform and format; Cloud admission alone cannot add engines."""
-    row = (CLOSURES if content_set else SINGLE).get(system)
+    row = (CLOSURES.get(system) if content_set else None)
+    if row is None or fmt not in row[1]:
+        row = SINGLE.get(system)
     if row is None:
         return None
     target, formats = row

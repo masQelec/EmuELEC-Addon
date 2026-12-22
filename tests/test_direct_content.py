@@ -34,6 +34,8 @@ class DirectContent(unittest.TestCase):
             core = "mame2003-plus" if s.startswith("mame") else "fbneo"
             self.assertEqual(engine(s, "zip", core, content_set=True), core)
             self.assertIsNone(engine(s, "zip", "mame2010", content_set=True))
+        self.assertEqual(engine("nds", "nds", content_set=True), "melonds")
+        self.assertEqual(engine("gba", "gba", content_set=True), "mgba")
         self.assertIsNone(engine("saturn", "chd", content_set=True))
         self.assertIsNone(engine("naomi", "zip", "flycast", content_set=True))
 
