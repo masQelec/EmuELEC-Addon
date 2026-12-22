@@ -504,3 +504,6 @@ Operator result for 890299353a9e9081fac431023e98e6b780dcd081: 210 tests, 196 pas
 ### RC7 editorial preparation regression
 
 Operator validation at 692ab692ad7b435343a1d6ce8996b46c84c3fe8e: 213 tests, 199 passed, 14 skipped, zero failures/errors, exit 0 (6.017 s). Separate root test_gaming_ipc.py: 11/11 passed (0.713 s). Synthetic editorial preparation tests pass; actual producer mapping, import, extensionless texture/size decoding and physical sandbox/pin lifecycle remain pending. No physical release approval.
+
+
+RC7 frontend: extensionless raster size detection and early file closure; ImageIO.cpp rebuilt into libes-core.a. Third patch digest required by packaging. Pending ARM compilation and physical verification. Existing MaxVRAM retained. Rescale failure and peak decode memory remain separate open hardening items.

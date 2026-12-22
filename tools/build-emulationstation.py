@@ -13,9 +13,10 @@ import tarfile
 PIN = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
 PATCH = Path(__file__).resolve().parent / "src/emulationstation.patch"
 PLATFORM_PATCH = PATCH.with_name("catalog-platforms.patch")
+MEDIA_PATCH = PATCH.with_name("editorial-image.patch")
 SCRAPER_UNITS = ("HttpReq.cpp", "ScreenScraper.cpp", "Scraper.cpp", "ScraperSearchComponent.cpp",
                  "GuiScraperStart.cpp")
-UNITS = SCRAPER_UNITS + ("FileData.cpp", "SystemData.cpp", "ViewController.cpp")
+UNITS = SCRAPER_UNITS + ("FileData.cpp", "SystemData.cpp", "ViewController.cpp", "ImageIO.cpp")
 
 
 def main():
@@ -34,7 +35,7 @@ def main():
     archive = subprocess.check_output(["git", "-C", str(pinned), "archive", PIN, "es-app/src", "es-core/src"])
     with tarfile.open(fileobj=BytesIO(archive)) as inputs:
         inputs.extractall(source, filter="data")
-    for patch in (PATCH, PLATFORM_PATCH):
+    for patch in (PATCH, PLATFORM_PATCH, MEDIA_PATCH):
         subprocess.run(["git", "apply", "--unidiff-zero", "--ignore-space-change", str(patch)],
                        cwd=source, check=True)
 
@@ -82,7 +83,7 @@ def main():
     shutil.copyfile(prior / core.name, core)
     compiler = Path(link[0])
     subprocess.run([compiler.with_name(compiler.name.removesuffix("-g++") + "-ar"), "r",
-                    core, replacements["HttpReq.cpp.o"]], check=True)
+                    core, replacements["HttpReq.cpp.o"], replacements["ImageIO.cpp.o"]], check=True)
     replacements[core.name] = core
     link = [str(replacements.get(Path(value).name, value)) for value in link]
     link[link.index("-o") + 1] = str(dest / "emulationstation")
@@ -91,7 +92,7 @@ def main():
         digest = hashlib.file_digest(binary, "sha256").hexdigest()
     receipt = {"arch": args.arch, "source": PIN, "sha256": digest,
                "patches": {patch.name: hashlib.sha256(patch.read_bytes()).hexdigest()
-                           for patch in (PATCH, PLATFORM_PATCH)}}
+                           for patch in (PATCH, PLATFORM_PATCH, MEDIA_PATCH)}}
     (dest / "frontend-build.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
     print("FRONTEND_SHA256=" + digest)
 

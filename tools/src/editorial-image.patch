@@ -1,0 +1,19 @@
+diff --git a/es-core/src/ImageIO.cpp b/es-core/src/ImageIO.cpp
+--- a/es-core/src/ImageIO.cpp
++++ b/es-core/src/ImageIO.cpp
+@@ -26,2 +26,2 @@
+-	if (baseSize != nullptr)
++	if (packedSize != nullptr)
+ 		*packedSize = Vector2i(0, 0);
+@@ -582,1 +582,1 @@
+-	if (ext != ".jpg" && ext != ".png" && ext != ".jpeg" && ext != ".gif" && ext != ".webp")
++	if (!ext.empty() && ext != ".jpg" && ext != ".png" && ext != ".jpeg" && ext != ".gif" && ext != ".webp")
+@@ -613,3 +613,4 @@
+ 	if (fread(buf, 1, BUFSIZE, f) != BUFSIZE)
+ 	{
++		fclose(f);
+ 		updateImageCache(fn, -1, -1, -1);
+@@ -620,2 +621,3 @@
+ 	{
++		fclose(f);
+ 		switch (buf[15])
