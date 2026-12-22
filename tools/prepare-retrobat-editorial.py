@@ -13,7 +13,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "addon" / "runtime"))
 from c13_incremental import (decode, validate_batch, check_media, hex_digest,
-                             game_id, LIMIT, MEDIA_LIMIT, read_file)
+                             game_id, LIMIT, MEDIA_LIMIT, read_file, canonical)
 
 
 def prepare(editorial, mapping, output):
@@ -68,7 +68,8 @@ def prepare(editorial, mapping, output):
         for key, row in rows.items():
             _, images = validate_batch({**base, "games": {key: row}})
             extra = sum(d["bytes"] for sha, d in images.items() if sha not in descriptors)
-            if current and (total + extra > MEDIA_LIMIT or len(current) >= 500):
+            if current and (total + extra > MEDIA_LIMIT or len(current) >= 500
+                            or len(canonical({**base, "games": {**current, key: row}})) > LIMIT):
                 flush(root)
                 current, descriptors, total = {}, {}, 0
             for sha, desc in images.items():
