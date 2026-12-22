@@ -5,7 +5,7 @@ LIBRETRO = {
     "pcsx": ("pcsx_rearmed", (".cue", ".chd", ".m3u", ".pbp")),
     "snes9x": ("snes9x", (".sfc", ".smc")),
     "gambatte": ("gambatte", (".gb", ".gbc")),
-    "genesis-plus-gx": ("genesis_plus_gx", (".md", ".gen", ".smd", ".bin", ".sms", ".gg")),
+    "genesis-plus-gx": ("genesis_plus_gx", (".md", ".gen", ".smd", ".bin", ".sms", ".gg", ".cue", ".chd")),
     "mgba": ("mgba", (".gba",)),
     "gpsp": ("gpsp", (".gba",)),
     "fbneo": ("fbneo", (".zip",)),
@@ -20,7 +20,7 @@ LIBRETRO = {
 SYSTEM_ENGINES = {
     "nes": ("fceumm",), "psx": ("pcsx",), "snes": ("snes9x",),
     "gb": ("gambatte",), "gbc": ("gambatte",),
-    "megadrive": ("genesis-plus-gx",), "mastersystem": ("genesis-plus-gx",),
+    "megadrive": ("genesis-plus-gx",), "segacd": ("genesis-plus-gx",), "mastersystem": ("genesis-plus-gx",),
     "gamegear": ("genesis-plus-gx",), "gba": ("mgba", "gpsp"), "arcade": ("fbneo",),
     "fbneo": ("fbneo",), "mame": ("mame2003-plus",), "mame2010": ("mame2010",),
     "dreamcast": ("flycast",), "psp": ("ppsspp",),
@@ -30,6 +30,9 @@ STANDALONE = {}
 GATED = {system: options[0] for system, options in SYSTEM_ENGINES.items()}
 GATED.update({"ports": "native"})
 SYSTEM_FORMATS = {system: set(LIBRETRO[options[0]][1]) for system, options in SYSTEM_ENGINES.items()}
+SYSTEM_FORMATS.update({"megadrive": {".md", ".gen", ".smd", ".bin"},
+                       "mastersystem": {".sms"}, "gamegear": {".gg"},
+                       "segacd": {".cue", ".chd"}})
 SYSTEM_FORMATS.update({"ports": {".native"}, **STANDALONE})
 
 # Direct single-file content is a separate capability from engine availability.
@@ -45,7 +48,7 @@ REMOTE_SINGLE_FORMATS = {
              if ext not in REMOTE_SINGLE_EXCLUDED
              and ext in REMOTE_PLATFORM_FORMATS.get(system, LIBRETRO[options[0]][1])}
     for system, options in SYSTEM_ENGINES.items()
-    if system not in {"arcade", "fbneo", "mame", "mame2010", "sega32x", "nds", "n64", "dreamcast", "psp"}
+    if system not in {"arcade", "fbneo", "mame", "mame2010", "sega32x", "nds", "n64", "dreamcast", "psp", "segacd"}
 }
 REMOTE_SINGLE_FORMATS = {system: formats for system, formats in REMOTE_SINGLE_FORMATS.items() if formats}
 

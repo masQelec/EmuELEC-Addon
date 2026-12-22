@@ -141,3 +141,30 @@ class BiosSelectionTests(unittest.TestCase):
             (self.library / "bios" / name).write_bytes(self.data)
             self.assertEqual(launch(".fds"), 0)
             self.assertEqual(launch(".nes"), 0)
+
+    def test_segacd_group_is_content_scoped(self):
+        from engines import SYSTEM_FORMATS, REMOTE_SINGLE_FORMATS
+        self.assertEqual(SYSTEM_FORMATS["segacd"], {".cue", ".chd"})
+        self.assertNotIn(".chd", SYSTEM_FORMATS["megadrive"])
+        self.assertNotIn("segacd", REMOTE_SINGLE_FORMATS)
+        names = tuple(BIOS_GROUPS["segacd"])
+        group = {name: (len(self.data), hashlib.md5(self.data).hexdigest()) for name in names}
+        with patch.dict(BIOS_GROUPS, {"segacd": group}):
+            def run(command, **_):
+                settings = Path(command[command.index("--appendconfig") + 1]).read_text()
+                path = Path(settings.split('system_directory = "')[1].split('"')[0])
+                self.assertEqual({p.name for p in path.iterdir()},
+                                 set(names) if command[-1].endswith(".chd") else set())
+                return SimpleNamespace(returncode=0)
+            def launch(ext):
+                content = self.library / ("game" + ext)
+                content.touch()
+                return retroarch(["retroarch"], content, self.home, self.home, {},
+                                 "genesis-plus-gx", {}, run, library=self.library)
+            self.assertEqual(launch(".md"), 0)
+            with self.assertRaisesRegex(ValueError, "Mega CD"):
+                launch(".chd")
+            for name in names:
+                (self.library / "bios" / name).write_bytes(self.data)
+            self.assertEqual(launch(".chd"), 0)
+            self.assertEqual(launch(".md"), 0)

@@ -22,7 +22,7 @@ from storage import (SOURCE_PREFERENCES, USB_PROTECTION, local_source, observed_
                          observed_mounts, resolve_usb, validate_source_preferences)
 from library import combine, file_under, references
 from profiles import directory, read_profile, state_directory
-from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES, REMOTE_SINGLE_FORMATS, OPTIONAL_SYSTEMS, installed_entries
+from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES, SYSTEM_FORMATS, REMOTE_SINGLE_FORMATS, OPTIONAL_SYSTEMS, installed_entries
 
 TOKEN = re.compile(r"[a-f0-9]{64}")
 ABI = {"Amlogic-ng.arm": (1, 40), "Amlogic-ne.aarch64": (2, 183)}
@@ -192,7 +192,8 @@ def launch_game(entry, source, home, root, engine_plan, profile, run, native, wo
         binary = artifacts(root, records, f"bin/standalone/{entry.system}", abi)
         command = [str(binary), str(file_under(source.roms, entry.path))]
     elif engine in SYSTEM_ENGINES.get(entry.system, ()):
-        if entry.path.suffix.lower() not in LIBRETRO[engine][1]:
+        if (entry.path.suffix.lower() not in LIBRETRO[engine][1]
+                or entry.path.suffix.lower() not in SYSTEM_FORMATS[entry.system]):
             raise ValueError("Unsupported Libretro content")
         binary = artifacts(root, records, "bin/retroarch", abi)
         core = LIBRETRO[engine][0] + "_libretro.so"
@@ -301,6 +302,11 @@ def select_bios(engine, profile, library):
 
 # Each group is optional as a whole; partial sets must not reach a core.
 BIOS_GROUPS = {
+    "segacd": {
+        "bios_CD_E.bin": (131072, "e66fa1dc5820d254611fdcdba0662372"),
+        "bios_CD_J.bin": (131072, "278a9397d192149e84e820ac621a8edd"),
+        "bios_CD_U.bin": (131072, "2efd74e3232ff260e371b99f84024f7f"),
+    },
     "melonds": {
         "bios7.bin": (16384, "df692a80a5b1bc90728bc3dfc76cd948"),
         "bios9.bin": (4096, "a392174eb3e572fed6447e956bde4b25"),
@@ -337,7 +343,12 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
               workspace_root=None, portable=False, asset_root=None, asset_records=None):
     """Give the core only the BIOS admitted for this game, never stale copies."""
     is_fds = engine == "fceumm" and content is not None and Path(content).suffix.lower() == ".fds"
-    if engine == "fceumm" and not is_fds and not profile.get("bios") and not profile.get("bios_sha256"):
+    is_segacd = engine == "genesis-plus-gx" and content is not None and Path(content).suffix.lower() in {".cue", ".chd"}
+    if is_segacd:
+        selected = select_bios_files("segacd", profile, library)
+        if not selected:
+            raise ValueError("Faltan las BIOS regionales de Mega CD")
+    elif engine == "fceumm" and not is_fds and not profile.get("bios") and not profile.get("bios_sha256"):
         selected = ()
     else:
         selected = select_bios_files(engine, profile, library)
@@ -557,7 +568,7 @@ def projection(entries, run_dir, home):
                for entry in grouped[system]):
             durable_replace(run_dir / ("catalog-baseline-" + system + ".xml"), gamelist)
         item = XML.SubElement(systems, "system")
-        for key, value in {"name": system, "fullname": system.upper(), "path": str(section),
+        for key, value in {"name": system, "fullname": "Sega Mega CD" if system == "segacd" else system.upper(), "path": str(section),
                            "extension": ".game", "command": "/bin/false",
                            "platform": "ignore" if system == "ports" else
                            "arcade" if system in {"mame", "mame2010", "fbneo"} else system,
