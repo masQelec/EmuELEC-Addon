@@ -62,3 +62,25 @@ def image_path(digest):
 def bind_option():
     verify_root()
     return "--property=BindReadOnlyPaths=%s:%s:norbind" % (SOURCE, TARGET)
+
+
+class MediaPin:
+    """Owned by the real supervisor; never release while frontend may be alive."""
+    def __init__(self, gateway, generation, boot_id):
+        self.gateway = gateway
+        self.request = identity(generation, boot_id)
+        self.pin = None
+
+    def acquire(self):
+        option = bind_option()
+        self.pin = receipt(self.gateway.media_ro("pin", **self.request), self.request)
+        return option
+
+    def release(self):
+        if self.pin is None:
+            return
+        owner = {key: self.request[key] for key in ("boot_id", "pid", "starttime")}
+        result = self.gateway.media_ro("release", **owner, **self.pin)
+        if result.get("result") != "RELEASED":
+            raise ProtocolError("Editorial pin release not confirmed")
+        self.pin = None

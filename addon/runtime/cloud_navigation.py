@@ -24,6 +24,7 @@ OPTIONAL = set(EDITORIAL) | {"resource_revision", "release_date", "rating"}
 class Navigation:
     def __init__(self, command, response):
         self.command = command
+        self.media_ro = False
         if response.get("version") != VERSION or response.get("result") != "OK":
             raise ProtocolError("Vista de navegación Cloud no disponible")
         if response.get("storage") not in {"OFFLINE", "MOUNT_UNAVAILABLE", "UNVERIFIED"}:
@@ -100,9 +101,14 @@ class Navigation:
             if row["description"]:
                 metadata["desc"] = row["description"]
             for name, image in row["images"].items():
-                path = directory / (image["sha256"] + EXTENSION[image["type"]])
+                if self.media_ro:
+                    from media_ro import image_path
+                    path = image_path(image["sha256"])
+                else:
+                    path = directory / (image["sha256"] + EXTENSION[image["type"]])
                 metadata[ART[name]] = str(path)
-                assets[path] = image
+                if not self.media_ro:
+                    assets[path] = image
             signed = pinned.platforms.get(system, {}).get(game, {}) if pinned else {}
             direct = bool(pinned is not None and pinned.direct)
             direct_ok = (direct and signed.get("format") == row["format"]
@@ -144,7 +150,7 @@ class Navigation:
         return {"library": self.library, "systems": systems}, assets
 
     def images(self, assets, done, paused=None):
-        budget = 128 * 1024**2
+        budget = 128 * 1024**2  # Legacy IPC fallback only.
         for target, image in assets.items():
             if not artwork_ready(done, paused):
                 return
@@ -181,10 +187,13 @@ class Navigation:
             catalog.write_text(json.dumps(doc, ensure_ascii=False))
             catalog.chmod(0o444)
             done = Event()
-            worker = Thread(target=self.images, args=(assets, done, paused), daemon=True)
-            worker.start()
+            worker = None
+            if assets:
+                worker = Thread(target=self.images, args=(assets, done, paused), daemon=True)
+                worker.start()
             try:
                 yield str(catalog)
             finally:
                 done.set()
-                worker.join(timeout=16)
+                if worker is not None:
+                    worker.join(timeout=16)

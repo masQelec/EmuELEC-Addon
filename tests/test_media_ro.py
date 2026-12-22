@@ -24,3 +24,18 @@ class EditorialPinTests(unittest.TestCase):
         self.assertEqual(image_path("a"*64), TARGET / ("image-"+"a"*64))
         with self.assertRaises(ValueError):
             image_path("../secret")
+
+    def test_pin_lifecycle(self):
+        from media_ro import MediaPin
+        from unittest.mock import Mock
+        gateway = Mock()
+        gateway.media_ro.side_effect = [
+            {"result": "OK", "generation": "a"*64, "pin_id": "opaque",
+             "media_root": str(TARGET)}, {"result": "RELEASED"}]
+        with patch("media_ro.bind_option", return_value="bind"):
+            pin = MediaPin(gateway, "a"*64, "12345678-1234-1234-1234-123456789abc")
+            self.assertEqual(pin.acquire(), "bind")
+        pin.release()
+        self.assertIsNone(pin.pin)
+        self.assertEqual(gateway.media_ro.call_args.args, ("release",))
+        self.assertEqual(gateway.media_ro.call_args.kwargs["pid"], pin.request["pid"])

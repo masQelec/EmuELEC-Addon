@@ -344,6 +344,8 @@ class Systemd:
         self.usb_service = contextlib.ExitStack()
         self.mixed_session = None
         self.navigation_view = None
+        self.media_gateway = None
+        self.media_pin = None
         self.pvr_pids = {}
         self.admitted_source = None
         self.diagnostic = diagnostic
@@ -727,6 +729,24 @@ class Systemd:
         try:
             with contextlib.ExitStack() as temporary:
                 provider = self.mixed_session if self.mixed_session is not None else self.navigation_view
+                navigation = self.navigation_view
+                if (navigation is not None and self.media_gateway is not None
+                        and self.media_gateway.supports_media_ro()
+                        and (self.mixed_session is None or self.mixed_session.navigation is navigation)):
+                    from media_ro import MediaPin
+                    pin = MediaPin(self.media_gateway, navigation.generation,
+                                   Path("/proc/sys/kernel/random/boot_id").read_text().strip())
+                    try:
+                        option = pin.acquire()
+                    except (OSError, ValueError, RuntimeError) as error:
+                        # Keep legacy projection if no verified pin was received.
+                        # An uncertain pin is left to Cloud's process reconciliation.
+                        print("EmuELEC: editorial RO unavailable: " + type(error).__name__, flush=True)
+                    else:
+                        self.media_pin = pin
+                        navigation.media_ro = True
+                        command.append(option)
+                        print("EmuELEC: editorial media RO pinned", flush=True)
                 if provider is not None:
                     catalog = self.usb_service.enter_context(provider.projection())
                     file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
@@ -819,6 +839,7 @@ class Systemd:
                 if self.unit_status(FRONTEND)[0] not in {"activating", "active", "deactivating"}:
                     if self.property(FRONTEND, "Result") != "success":
                         raise RuntimeError("El frontend terminó con error")
+                    self.stop_frontend()
                     return
                 if self.kodi_state() != "stopped":
                     raise RuntimeError("Kodi reapareció durante la emulación")
@@ -835,6 +856,17 @@ class Systemd:
         cgroup = self.call("systemctl", "show", "-p", "ControlGroup", "--value",
                            FRONTEND, check=False).stdout.strip()
         self.verify_empty_cgroup(cgroup or "/system.slice/" + FRONTEND)
+        self.release_media()
+
+    def release_media(self):
+        if self.media_pin is not None:
+            try:
+                self.media_pin.release()
+            except (OSError, ValueError, RuntimeError) as error:
+                print("EmuELEC: editorial pin retained for Cloud reconciliation: "
+                      + type(error).__name__, flush=True)
+            else:
+                self.media_pin = None
 
     def cleanup(self):
         # No firmware settings are altered. Process-local environment dies with the unit.
@@ -879,6 +911,8 @@ def verify_trusted_install(root, *, pilot=False):
         paths.extend(("runtime/theme_setup.py", "runtime/retro_preferences.py"))
         if (root / "runtime/gaming_ipc.py").is_file():
             paths.append("runtime/gaming_ipc.py")
+            if (root / "runtime/media_ro.py").is_file():
+                paths.append("runtime/media_ro.py")
         if (root / "runtime/gaming_session.py").is_file():
             paths.extend(("runtime/gaming_mixed.py",
                           "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
@@ -1085,6 +1119,8 @@ def main():
     platform = Systemd(root, manual_clearance=args.confirm_pvr_cloud_idle, diagnostic=args.diagnostic,
                        interactive=gate is not None, offline_usb=args.offline_usb)
     platform.source_preferences = preferences
+    if args.gaming_cloud_addon and args.action == "run":
+        platform.media_gateway = gateway
     journal = Journal(JOURNAL_PATH, LOCK_PATH)
     supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source, gate=gate, mixed=mixed, navigation=navigation)
     if args.action == "run":
