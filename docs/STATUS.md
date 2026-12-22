@@ -422,3 +422,10 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
 - `--retry-from` conserva la auditoría anterior, reutiliza archivos fuente cotejados por SHA-256 y copia solo el binario NG acreditado por hash/recibo/ABI/licencia. No repite el probe SDK en el reintento. Deben recompilarse los cinco intentos fallidos al cambiar parámetros; no se repite MAME, frontend ni el éxito NG.
 - Probe SDK comunicado: EGL/GLES2/GLES3, ALSA, FFmpeg y zlib presentes en ambos; SDL2/libpng/libzip no localizados en las rutas inspeccionadas. Pendiente localizar dependencias existentes de laboratorio, no se afirma ausencia en firmware ni se reconstruye todavía.
 - Siete pruebas host PASS y sonda sintética de preinclusión C++ con macro bind PASS; compilación cruzada, empaquetado y homologación de los nuevos motores siguen pendientes.
+
+### Reintento de plataformas: melonDS NE
+
+- Evidencia de compilación facilitada por el mantenedor: `platform-cores-vlssvg5o` contiene cinco éxitos verificados por el constructor (PicoDrive NG/NE, melonDS NG y Mupen64Plus-Next NG/NE). Único fallo pendiente: melonDS NE en el enlace de Teakra (`__aarch64_ldadd4_acq_rel`, `__aarch64_swp1_acq_rel`). No equivale a homologación física.
+- Aplicar también a melonDS NE `-mno-outline-atomics` en C/C++; el mismo ajuste permitió completar Mupen NE. Conservar los argumentos NG y el resto de motores.
+- Reintento con múltiples `--retry-from`: usar `platform-cores-vlssvg5o` para los cinco binarios y `platform-cores-iiquyw39` para archivos fuente fijados por SHA-256. Verificar recibos, ABI, dependencias, hashes de binarios fijados y blobs de licencia upstream; preservar las auditorías originales. Solo recompilar melonDS NE.
+- Siete pruebas host dirigidas PASS. Compilación NE pendiente de ejecución en Ubuntu; empaquetado e integración física pendientes. Sin cambios Cloud, firmware, frontend ni MAME.

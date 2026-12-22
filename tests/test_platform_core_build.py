@@ -36,6 +36,8 @@ class BuildArguments(unittest.TestCase):
             self.assertIn("HAVE_WIFI=0", args)
             self.assertIn("-include functional", args[2])
             self.assertNotIn("-include functional", args[1])
+            self.assertEqual("-mno-outline-atomics" in args[1], arch == "ne")
+            self.assertEqual("-mno-outline-atomics" in args[2], arch == "ne")
             self.assertIn("ARCH=arm" if arch == "ng" else "ARCH=arm64", args)
 
     def test_mupen_uses_gles_without_parallel_rdp(self):
@@ -64,10 +66,10 @@ class BuildArguments(unittest.TestCase):
             archive.write_bytes(b"fixture")
             sha = hashlib.sha256(b"fixture").hexdigest()
             with patch.dict(builder.CORES, {core: (repo, rev, sha, license_name, binary, package)}):
-                self.assertEqual(builder.archive_for(root, [], core, root), archive)
+                self.assertEqual(builder.archive_for(root, [], core, [root / "missing", root]), archive)
                 archive.write_bytes(b"changed")
                 with self.assertRaises(ValueError):
-                    builder.archive_for(root, [], core, root)
+                    builder.archive_for(root, [], core, [root / "missing", root])
 
     def test_retry_reuses_only_pinned_success(self):
         with tempfile.TemporaryDirectory() as work:
@@ -93,12 +95,12 @@ class BuildArguments(unittest.TestCase):
                        "needed": ["libc.so.6"], "license_sha256": license_sha}
             (folder / "core-build.json").write_text(json.dumps(receipt))
             with patch.dict(builder.REUSE_PINS, {(arch, core): (binary_sha, blob, {"libc.so.6"})}):
-                self.assertTrue(builder.reuse_candidate(prior, output, core, arch))
+                self.assertTrue(builder.reuse_candidate([root / "missing", prior], output, core, arch))
                 self.assertEqual((output / arch / core / "artifact" / binary_name).read_bytes(), data)
                 self.assertFalse(builder.reuse_candidate(prior, output, core, "ne"))
                 binary.write_bytes(b"tampered")
                 with self.assertRaises(ValueError):
-                    builder.reuse_candidate(prior, output, core, arch)
+                    builder.reuse_candidate([root / "missing", prior], output, core, arch)
 
     def test_sdk_probe_is_read_only(self):
         with tempfile.TemporaryDirectory() as work:

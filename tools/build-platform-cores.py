@@ -33,6 +33,22 @@ CORES = {
 
 
 REUSE_PINS = {
+    ("ng", "picodrive"): (
+        "89c9f2b88fe44e12dc43473249829fc92f394c9307903d33b934e7832c9f4f0d",
+        "c0f5a3ca8346a5d12bc1a66214ff208aadc0abc0",
+        {"libm.so.6", "libc.so.6"}),
+    ("ne", "picodrive"): (
+        "53c5d1476dff4ec8d72dc78880f65197251efb2cdfb7b99f26864f06107a9f35",
+        "c0f5a3ca8346a5d12bc1a66214ff208aadc0abc0",
+        {"libm.so.6", "libc.so.6"}),
+    ("ng", "melonds"): (
+        "8dfea14ac9dbd6ebc91752f4184cf2a5f25116ee91e77e7573ba4a8f8e550c05",
+        "94a9ed024d3859793618152ea559a168bbcbb5e2",
+        {"libstdc++.so.6", "libm.so.6", "libgcc_s.so.1", "libc.so.6"}),
+    ("ne", "mupen64plus-next"): (
+        "27c4ecf37e651154abdc18c3303c1ad3a458a685b843e2a225584ac73e47dd80",
+        "d159169d1050894d3ea3b98e1c965c4058208fe1",
+        {"libMali.so", "libstdc++.so.6", "libm.so.6", "libgcc_s.so.1", "libc.so.6"}),
     ("ng", "mupen64plus-next"): (
         "c1b83e60be6bbcd8bc513b1471c22a8a469253b8eb25ba6365688b520ac4311f",
         "d159169d1050894d3ea3b98e1c965c4058208fe1",
@@ -40,10 +56,14 @@ REUSE_PINS = {
 }
 
 
+def retry_paths(retry):
+    return () if retry is None else (retry,) if isinstance(retry, Path) else tuple(retry)
+
+
 def archive_for(work, roots, core, retry=None):
     repo, revision, digest, _, _, package = CORES[core]
-    if retry is not None:
-        prior = retry / f"{core}-{revision}.tar.gz"
+    for directory in retry_paths(retry):
+        prior = directory / f"{core}-{revision}.tar.gz"
         if prior.is_file():
             if common.sha(prior) != digest:
                 raise ValueError(f"Prior archive SHA-256 mismatch: {prior}")
@@ -68,7 +88,7 @@ def command_for(core, arch, tools, sysroot, jobs):
     ng = arch == "ng"
     cc, cxx = (f'{tools[name]} --sysroot={sysroot}' for name in ("gcc", "g++"))
     flags = "-march=armv8-a" + (" -mfpu=neon-fp-armv8 -mfloat-abi=hard" if ng else "")
-    if core == "mupen64plus-next" and not ng:
+    if core in {"mupen64plus-next", "melonds"} and not ng:
         # GCC 13 outlined atomics were unresolved at NE link time.
         # Emit baseline ARMv8 atomics directly; do not add a runtime libgcc variant.
         flags += " -mno-outline-atomics"
@@ -140,11 +160,14 @@ def build(work, core, arch, source, tools, sysroot, jobs):
 def reuse_candidate(retry, work, core, arch):
     """Reuse only a previously reported, pinned successful binary (never arbitrary receipts)."""
     pin = REUSE_PINS.get((arch, core))
-    if retry is None or pin is None:
+    if not retry_paths(retry) or pin is None:
         return False
     expected, license_blob, needed = pin
     repo, revision, archive, license_name, binary_name, _ = CORES[core]
-    source = retry / arch / core / "artifact"
+    source = next((directory / arch / core / "artifact" for directory in retry_paths(retry)
+                   if (directory / arch / core / "artifact").is_dir()), None)
+    if source is None:
+        return False
     receipt = json.loads((source / "core-build.json").read_bytes())
     binary = source / binary_name
     license_path = source / Path(license_name).name
@@ -188,7 +211,8 @@ def main():
     parser.add_argument("--kodi-root", required=True, type=Path)
     parser.add_argument("--lab-root", required=True, type=Path)
     parser.add_argument("--reference-root", type=Path)
-    parser.add_argument("--retry-from", type=Path, help="reuse verified archives and pinned successful cores from a prior audit")
+    parser.add_argument("--retry-from", type=Path, action="append", default=[],
+                        help="reuse verified archives and pinned successful cores; repeat for prior audits")
     parser.add_argument("--core", action="append", choices=tuple(CORES), help="select one or more; default all")
     parser.add_argument("--arch", choices=(*common.ARCHES, "both"), default="both")
     parser.add_argument("--jobs", type=int, default=4, choices=range(1, 7))
@@ -197,15 +221,15 @@ def main():
     audit = args.lab_root.resolve(strict=True) / "audit"
     if not audit.is_dir() or shutil.disk_usage(audit).free < 15 * 1024**3:
         parser.error("Existing audit directory and at least 15 GiB free required")
-    retry = args.retry_from.resolve(strict=True) if args.retry_from else None
-    if retry is not None and (not retry.is_dir() or not retry.is_relative_to(audit) or retry == audit):
+    retry = [path.resolve(strict=True) for path in args.retry_from]
+    if any(not path.is_dir() or not path.is_relative_to(audit) or path == audit for path in retry):
         parser.error("Retry source must be a prior directory within the laboratory audit")
     roots = [kodi]
     if args.reference_root:
         roots.append(args.reference_root.resolve(strict=True))
     arches = list(common.ARCHES) if args.arch == "both" else [args.arch]
     sdks = {arch: common.sdk(kodi, arch) for arch in arches}
-    if retry is None:
+    if not retry:
         for arch, (_, sysroot) in sdks.items():
             probe_sdk(arch, sysroot)
     work = Path(tempfile.mkdtemp(prefix="platform-cores-", dir=audit))
