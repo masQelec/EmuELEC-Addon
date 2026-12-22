@@ -26,7 +26,9 @@ REQUIRED = {
     'gaming-mixed/1': {'capabilities', 'open', 'view', 'image', 'prepare', 'status', 'handoff', 'attach', 'cancel', 'release', 'reconcile'},
     'gaming-navigation/1': {'editorial-capabilities', 'view', 'image', 'resolve'},
 }
+OPTIONAL = {'gaming-media-ro/1': {'pin', 'release'}}
 READ_ONLY = {
+    'gaming-media-ro/1': set(),
     'transport/1': {'capabilities', 'role'},
     'gaming/1': {'capabilities', 'status'},
     'gaming-mixed/1': {'capabilities', 'open', 'view', 'image', 'status'},
@@ -149,9 +151,16 @@ class Lane:
             self.close()
             raise
 
+    def supports(self, protocol):
+        caps = self.capabilities or {}
+        operations = caps.get('protocols', {}).get(protocol)
+        return (protocol in OPTIONAL and protocol in caps.get('features', ())
+                and isinstance(operations, list)
+                and OPTIONAL[protocol] <= set(operations))
+
     def request(self, protocol, request, timeout):
         operation = request.get('operation')
-        if protocol not in REQUIRED or operation not in REQUIRED[protocol]:
+        if operation not in REQUIRED.get(protocol, OPTIONAL.get(protocol, ())):
             raise ProtocolError('Unsupported Cloud IPC operation', code='PROTOCOL_UNAVAILABLE')
         # A long-lived bulk transfer cannot delay CONTROL. Each lane is serialized.
         with self.lock:
@@ -159,6 +168,8 @@ class Lane:
             for attempt in range(2 if readonly else 1):
                 if self.socket is None or time.monotonic() - self.last >= 50:
                     self._connect()  # No mutation sent: connecting is safe.
+                if protocol in OPTIONAL and not self.supports(protocol):
+                    raise ProtocolError('Optional Cloud IPC protocol unavailable', code='PROTOCOL_UNAVAILABLE')
                 started = time.monotonic()
                 try:
                     result = self._roundtrip(protocol, request, timeout)
@@ -223,6 +234,15 @@ class Gateway:
         lane = self.bulk if operation in ('view', 'image') else self.control
         timeout = 30 if operation in ('view', 'image') else (5 if operation == 'resolve' else 2)
         return _bytes(lane.request('gaming-navigation/1', request, timeout))
+
+    def supports_media_ro(self):
+        return self.control.supports('gaming-media-ro/1')
+
+    def media_ro(self, operation, **fields):
+        if operation not in OPTIONAL['gaming-media-ro/1']:
+            raise ValueError('Invalid editorial media operation')
+        return self.control.request('gaming-media-ro/1',
+                                    {'operation': operation, **fields}, 5)
 
     def role(self):
         result = self.control.request('transport/1', {'operation': 'role'}, 2)
