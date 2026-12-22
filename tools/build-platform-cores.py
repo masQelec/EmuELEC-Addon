@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a batch of pinned platform cores without changing the existing SDK."""
 import argparse
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -31,8 +32,23 @@ CORES = {
 }
 
 
-def archive_for(work, roots, core):
+REUSE_PINS = {
+    ("ng", "mupen64plus-next"): (
+        "c1b83e60be6bbcd8bc513b1471c22a8a469253b8eb25ba6365688b520ac4311f",
+        "d159169d1050894d3ea3b98e1c965c4058208fe1",
+        {"libEGL.so", "libGLESv2.so", "libstdc++.so.6", "libm.so.6", "libgcc_s.so.1", "libc.so.6"}),
+}
+
+
+def archive_for(work, roots, core, retry=None):
     repo, revision, digest, _, _, package = CORES[core]
+    if retry is not None:
+        prior = retry / f"{core}-{revision}.tar.gz"
+        if prior.is_file():
+            if common.sha(prior) != digest:
+                raise ValueError(f"Prior archive SHA-256 mismatch: {prior}")
+            print(f"ARCHIVE_REUSED={prior}", flush=True)
+            return prior
     for root in roots:
         for folder in (root / "sources" / package, root / "sources" / f"libretro-{core}"):
             for path in sorted(folder.glob("*.tar.gz")):
@@ -52,7 +68,12 @@ def command_for(core, arch, tools, sysroot, jobs):
     ng = arch == "ng"
     cc, cxx = (f'{tools[name]} --sysroot={sysroot}' for name in ("gcc", "g++"))
     flags = "-march=armv8-a" + (" -mfpu=neon-fp-armv8 -mfloat-abi=hard" if ng else "")
-    command = ["env", f"CFLAGS={flags}", f"CXXFLAGS={flags}", "make", f"-j{jobs}",
+    if core == "mupen64plus-next" and not ng:
+        # GCC 13 outlined atomics were unresolved at NE link time.
+        # Emit baseline ARMv8 atomics directly; do not add a runtime libgcc variant.
+        flags += " -mno-outline-atomics"
+    cxx_flags = flags + (" -include functional" if core == "melonds" else "")
+    command = ["env", f"CFLAGS={flags}", f"CXXFLAGS={cxx_flags}", "make", f"-j{jobs}",
                f"CC={cc}", f"CXX={cxx}", f"AR={tools['ar']}", f"RANLIB={tools['ranlib']}",
                f"NM={tools['nm']}"]
     if core == "picodrive":
@@ -61,9 +82,12 @@ def command_for(core, arch, tools, sysroot, jobs):
         command += ["-f", "Makefile.libretro",
                     "platform=armv8-neon-hardfloat" if ng else "platform=arm64",
                     "ARCH=arm" if ng else "ARCH=aarch64", "NO_ARM_ASM=1",
+                    # The upstream fallback ??? expands to filenames (e.g. jni) in a tarball.
+                    f"GIT_REVISION=-{CORES[core][1][:7]}",
                     f"AS={Path(tools['gcc']).with_name(Path(tools['gcc']).name.removesuffix('gcc') + 'as')}"]
     elif core == "melonds":
         # Prevent host uname from selecting x86 OpenGL or x86 JIT.
+        # Preinclude C++ <functional> before the old core's bind macro can shadow std::bind.
         command += ["platform=unix", "ARCH=arm" if ng else "ARCH=arm64",
                     "HAVE_NEON=1", "HAVE_OPENGL=0", "HAVE_OPENGLES3=0", "HAVE_WIFI=0"]
     elif core == "mupen64plus-next":
@@ -113,6 +137,38 @@ def build(work, core, arch, source, tools, sysroot, jobs):
     print(f"CORE_OK={arch}/{core} SHA256={receipt['sha256']} NEEDED={','.join(needed)}", flush=True)
 
 
+def reuse_candidate(retry, work, core, arch):
+    """Reuse only a previously reported, pinned successful binary (never arbitrary receipts)."""
+    pin = REUSE_PINS.get((arch, core))
+    if retry is None or pin is None:
+        return False
+    expected, license_blob, needed = pin
+    repo, revision, archive, license_name, binary_name, _ = CORES[core]
+    source = retry / arch / core / "artifact"
+    receipt = json.loads((source / "core-build.json").read_bytes())
+    binary = source / binary_name
+    license_path = source / Path(license_name).name
+    license_data = license_path.read_bytes()
+    blob = hashlib.sha1(f"blob {len(license_data)}\0".encode() + license_data).hexdigest()
+    if (receipt.get("arch") != arch or receipt.get("core") != core
+            or receipt.get("source") != repo or receipt.get("revision") != revision
+            or receipt.get("archive_sha256") != archive
+            or receipt.get("sha256") != expected or common.sha(binary) != expected
+            or receipt.get("bytes") != binary.stat().st_size
+            or set(receipt.get("needed", ())) != needed
+            or receipt.get("license_sha256") != common.sha(license_path)
+            or blob != license_blob):
+        raise ValueError(f"Prior core does not match the reviewed pin: {arch}/{core}")
+    common.verify_elf(binary, arch)
+    output = work / arch / core / "artifact"
+    output.mkdir(parents=True)
+    for name in (binary_name, Path(license_name).name, "core-build.json"):
+        shutil.copyfile(source / name, output / name)
+    (output.parent / "reuse.json").write_text(json.dumps({"source": str(source), "sha256": expected}) + "\n")
+    print(f"CORE_REUSED={arch}/{core} SHA256={expected} NEEDED={','.join(sorted(needed))}", flush=True)
+    return True
+
+
 def probe_sdk(arch, sysroot):
     """Report likely inputs for PSP/Flycast; presence is not ABI/runtime accreditation."""
     libraries = ("GLESv2", "EGL", "SDL2", "avcodec", "avformat", "avutil",
@@ -132,6 +188,7 @@ def main():
     parser.add_argument("--kodi-root", required=True, type=Path)
     parser.add_argument("--lab-root", required=True, type=Path)
     parser.add_argument("--reference-root", type=Path)
+    parser.add_argument("--retry-from", type=Path, help="reuse verified archives and pinned successful cores from a prior audit")
     parser.add_argument("--core", action="append", choices=tuple(CORES), help="select one or more; default all")
     parser.add_argument("--arch", choices=(*common.ARCHES, "both"), default="both")
     parser.add_argument("--jobs", type=int, default=4, choices=range(1, 7))
@@ -140,26 +197,31 @@ def main():
     audit = args.lab_root.resolve(strict=True) / "audit"
     if not audit.is_dir() or shutil.disk_usage(audit).free < 15 * 1024**3:
         parser.error("Existing audit directory and at least 15 GiB free required")
+    retry = args.retry_from.resolve(strict=True) if args.retry_from else None
+    if retry is not None and (not retry.is_dir() or not retry.is_relative_to(audit) or retry == audit):
+        parser.error("Retry source must be a prior directory within the laboratory audit")
     roots = [kodi]
     if args.reference_root:
         roots.append(args.reference_root.resolve(strict=True))
     arches = list(common.ARCHES) if args.arch == "both" else [args.arch]
     sdks = {arch: common.sdk(kodi, arch) for arch in arches}
-    for arch, (_, sysroot) in sdks.items():
-        probe_sdk(arch, sysroot)
+    if retry is None:
+        for arch, (_, sysroot) in sdks.items():
+            probe_sdk(arch, sysroot)
     work = Path(tempfile.mkdtemp(prefix="platform-cores-", dir=audit))
     print(f"OUTPUT={work}", flush=True)
     failures = []
     for core in dict.fromkeys(args.core or CORES):
         try:
-            source = archive_for(work, roots, core)
+            source = archive_for(work, roots, core, retry)
         except (OSError, ValueError) as error:
             print(f"SOURCE_FAILED={core} {error}", flush=True)
             failures.append(core)
             continue
         for arch in arches:
             try:
-                build(work, core, arch, source, *sdks[arch], args.jobs)
+                if not reuse_candidate(retry, work, core, arch):
+                    build(work, core, arch, source, *sdks[arch], args.jobs)
             except (OSError, RuntimeError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
                 print(f"CORE_FAILED={arch}/{core} {error}", flush=True)
                 failures.append(f"{arch}/{core}")
