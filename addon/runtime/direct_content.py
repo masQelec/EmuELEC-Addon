@@ -138,6 +138,8 @@ def validate_offer(offer, *, system, fmt, romset, prepared_bytes, content_digest
         suffix = relative.suffix.lower().lstrip(".")
         if item["kind"] == "bios":
             if (relative.parts[0] != "bios" or item["strategy"] != "LOCAL_TECHNICAL"
+                    or suffix not in {"bin", "rom", "dat", "bios", "zip", "img",
+                                      "nds", "fd", "nes", "fds", "pce", "gg", "sms"}
                     or not valid_hash(item["sha256"])):
                 raise ProtocolError("BIOS Cloud no autorizada")
             technical += item["bytes"]
