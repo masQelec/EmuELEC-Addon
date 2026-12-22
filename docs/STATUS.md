@@ -499,3 +499,8 @@ Cloud RC7 b1007044169920a1864684bbbffdf21b84436a79. EmuELEC transport, superviso
 ### RC7 Ubuntu regression
 
 Operator result for 890299353a9e9081fac431023e98e6b780dcd081: 210 tests, 196 passed, 14 skipped, zero failures/errors, exit 0. Pinned ES ImageIO.cpp uses FreeImage_GetFileTypeFromMemory and FreeImage_GetFileType; extensionless decoding is supported by the source design, actual NG/NE decoding and sandbox visibility remain unverified. Supervisor executable mode restored. Crash ordering remains open; no physical release approval.
+
+
+### RC7 editorial preparation regression
+
+Operator validation at 692ab692ad7b435343a1d6ce8996b46c84c3fe8e: 213 tests, 199 passed, 14 skipped, zero failures/errors, exit 0 (6.017 s). Separate root test_gaming_ipc.py: 11/11 passed (0.713 s). Synthetic editorial preparation tests pass; actual producer mapping, import, extensionless texture/size decoding and physical sandbox/pin lifecycle remain pending. No physical release approval.
