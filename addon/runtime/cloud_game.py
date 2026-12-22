@@ -102,6 +102,8 @@ def launch(root):
                     descriptions.append((record["path"], content_bytes))
         for path, data in descriptions:
             verify_descriptor(path, bare, data)
+        if sum(len(data) for _, data in approved_bios) > MAX_TECHNICAL:
+            raise ValueError("Presupuesto global BIOS superado")
         content = lane / detail["entrypoint"]
     elif remote:
         extension = ticket.get("extension")
