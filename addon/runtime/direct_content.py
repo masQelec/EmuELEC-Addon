@@ -173,6 +173,8 @@ def validate_offer(offer, *, system, fmt, romset, prepared_bytes, content_digest
                 raise ProtocolError("CHD fuera de la biblioteca arcade")
     elif kinds - {"track", "bios"}:
         raise ProtocolError("Tipo de dependencia no admitido")
+    elif kinds & {"track"} and fmt not in {"cue", "gdi"}:
+        raise ProtocolError("Pistas ajenas a un descriptor firmado")
     if system in REQUIRED_BIOS and "bios" not in kinds or (
             system in {"nes", "fds", "famicom"} and fmt == "fds" and "bios" not in kinds):
         raise ProtocolError("Falta firmware obligatorio para el juego Cloud")

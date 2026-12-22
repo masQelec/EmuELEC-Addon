@@ -50,6 +50,10 @@ class DirectContent(unittest.TestCase):
                  revision=REV, sha256=D, strategy="LOCAL_TECHNICAL"),
         ])
         self.assertEqual(len(self.validate(data)["files"]), 4)
+        wrong = json.loads(json.dumps(data))
+        wrong["files"][1]["kind"] = "track"
+        with self.assertRaises(ProtocolError):
+            self.validate(wrong)
         for change in (
                 ("path", "roms/mame2010/../steal.zip"),
                 ("path", "roms/psx/steal.zip"),
