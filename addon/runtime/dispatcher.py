@@ -221,7 +221,7 @@ def launch_game(entry, source, home, root, engine_plan, profile, run, native, wo
         return run(command, cwd=workspace, env=environment, check=False).returncode
     return retroarch(command, entry.path if content is None else content, workspace, home, environment, engine, profile, run,
                      library=(source.library or source.volume) if source.identity.startswith("usb-") else home,
-                     workspace_root=boundary, portable=boundary != home)
+                     workspace_root=boundary, portable=boundary != home, asset_root=root, asset_records=records)
 
 
 # Known retail BIOS fingerprints from the Libretro core documentation.
@@ -295,7 +295,7 @@ def select_bios(engine, profile, library):
 
 
 def retroarch(command, content, workspace, home, environment, engine, profile, run, *, library=None,
-              workspace_root=None, portable=False):
+              workspace_root=None, portable=False, asset_root=None, asset_records=None):
     """Give the core only the BIOS admitted for this game, never stale copies."""
     selected = select_bios(engine, profile, library)
     directory(workspace, workspace_root or home)
@@ -306,6 +306,19 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
             durable_replace(bios / name, data)
             if hashlib.sha256((bios / name).read_bytes()).digest() != hashlib.sha256(data).digest():
                 raise ValueError("Falló la copia de la BIOS")
+        if engine == "ppsspp":
+            prefix = "system/PPSSPP/"
+            records = asset_records or {}
+            if asset_root is None or prefix + "compat.ini" not in records:
+                raise ValueError("Faltan los recursos PPSSPP verificados")
+            for name in sorted(records):
+                if name.startswith(prefix):
+                    relative = Path(name).relative_to("system")
+                    if ".." in relative.parts:
+                        raise ValueError("Ruta de recurso PPSSPP inválida")
+                    target = bios / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    durable_replace(target, artifacts(asset_root, records, name).read_bytes())
         return run_retroarch(command, content, workspace, environment, run, bios,
                              workspace_root or home, portable, home=home)
 

@@ -11,6 +11,8 @@ LIBRETRO = {
     "fbneo": ("fbneo", (".zip",)),
     "mame2003-plus": ("mame2003_plus", (".zip",)),
     "mame2010": ("mame2010", (".zip",)),
+    "flycast": ("flycast", (".chd",)),
+    "ppsspp": ("ppsspp", (".iso", ".cso")),
     "picodrive": ("picodrive", (".32x", ".bin")),
     "melonds": ("melonds", (".nds",)),
     "mupen64plus-next": ("mupen64plus_next", (".n64", ".z64", ".v64")),
@@ -21,11 +23,12 @@ SYSTEM_ENGINES = {
     "megadrive": ("genesis-plus-gx",), "mastersystem": ("genesis-plus-gx",),
     "gamegear": ("genesis-plus-gx",), "gba": ("mgba", "gpsp"), "arcade": ("fbneo",),
     "fbneo": ("fbneo",), "mame": ("mame2003-plus",), "mame2010": ("mame2010",),
+    "dreamcast": ("flycast",), "psp": ("ppsspp",),
     "sega32x": ("picodrive",), "nds": ("melonds",), "n64": ("mupen64plus-next",),
 }
-STANDALONE = {"psp": (".iso", ".cso")}
+STANDALONE = {}
 GATED = {system: options[0] for system, options in SYSTEM_ENGINES.items()}
-GATED.update({"psp": "standalone", "ports": "native"})
+GATED.update({"ports": "native"})
 SYSTEM_FORMATS = {system: set(LIBRETRO[options[0]][1]) for system, options in SYSTEM_ENGINES.items()}
 SYSTEM_FORMATS.update({"ports": {".native"}, **STANDALONE})
 
@@ -42,7 +45,7 @@ REMOTE_SINGLE_FORMATS = {
              if ext not in REMOTE_SINGLE_EXCLUDED
              and ext in REMOTE_PLATFORM_FORMATS.get(system, LIBRETRO[options[0]][1])}
     for system, options in SYSTEM_ENGINES.items()
-    if system not in {"arcade", "fbneo", "mame", "mame2010", "sega32x", "nds", "n64"}
+    if system not in {"arcade", "fbneo", "mame", "mame2010", "sega32x", "nds", "n64", "dreamcast", "psp"}
 }
 REMOTE_SINGLE_FORMATS = {system: formats for system, formats in REMOTE_SINGLE_FORMATS.items() if formats}
 
@@ -53,7 +56,8 @@ MAME_SYSTEMS = {"mame": "cores/mame2003_plus_libretro.so",
 PLATFORM_SYSTEMS = {"sega32x": "cores/picodrive_libretro.so",
                     "nds": "cores/melonds_libretro.so",
                     "n64": "cores/mupen64plus_next_libretro.so"}
-OPTIONAL_SYSTEMS = {**MAME_SYSTEMS, **PLATFORM_SYSTEMS}
+DISC_SYSTEMS = {"dreamcast": "cores/flycast_libretro.so", "psp": "cores/ppsspp_libretro.so"}
+OPTIONAL_SYSTEMS = {**MAME_SYSTEMS, **PLATFORM_SYSTEMS, **DISC_SYSTEMS}
 
 
 def installed_entries(entries, records):
