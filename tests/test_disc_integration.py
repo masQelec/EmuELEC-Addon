@@ -21,12 +21,17 @@ class DiscIntegration(unittest.TestCase):
                 (root / folder).mkdir()
                 for name in names:
                     (root / folder / name).touch()
+            (root / "dc/game.gdi").write_text("3\n1 0 4 2352 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.bin 0\n")
+            for name, size in (("track01.bin", 2352), ("track02.raw", 2352), ("track03.bin", 2048)):
+                (root / "dc" / name).write_bytes(b"x" * size)
+            (root / "dc/invalid.gdi").touch()
             source = Source("usb-a", root, True)
             self.assertEqual(catalog_entries((source,), {}, engine_records={}), ())
             records = {name: "pinned" for name in DISC_SYSTEMS.values()}
             entries = catalog_entries((source,), {}, engine_records=records)
             self.assertEqual({(entry.system, entry.path.suffix) for entry in entries},
                              {("dreamcast", ".chd"), ("dreamcast", ".gdi"), ("psp", ".iso"), ("psp", ".cso")})
+            self.assertNotIn("invalid.gdi", {entry.path.name for entry in entries})
             for system in DISC_SYSTEMS:
                 self.assertNotIn(system, REMOTE_SINGLE_FORMATS)
 
