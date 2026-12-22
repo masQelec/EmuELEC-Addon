@@ -257,6 +257,8 @@ class Session:
             return False
         source = self.client.offered(offer, selection, expected, CACHE_OBJECT.parent,
                                      row=self.pinned.platforms.get(system, {}).get(game))
+        if self.remote and not isinstance(source, dict) and system not in FORMATS:
+            raise ProtocolError("El formato Cloud requiere un conjunto firmado")
         if not self.remote:
             snapshot = TrustedTree(source.parent, (source.name,)).verify()
             if stat.S_IMODE(snapshot[source][2]) != 0o444 or stat.S_IMODE(snapshot[source.parent][2]) != 0o700:
