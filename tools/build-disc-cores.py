@@ -97,12 +97,16 @@ def git(source, *arguments):
 def checkout(work, core):
     spec = CORES[core]
     source = work / "sources" / core
-    source.mkdir(parents=True)
+    existing = source.exists()
+    source.mkdir(parents=True, exist_ok=True)
     log = source.parent / f"{core}.log"
-    run(["git", "init", "--quiet"], source, log)
-    run(["git", "remote", "add", "origin", f"https://github.com/{spec['repo']}.git"], source, log)
-    run(["git", "fetch", "--depth", "1", "origin", spec["revision"]], source, log)
-    run(["git", "checkout", "--detach", spec["revision"]], source, log)
+    if not existing:
+        run(["git", "init", "--quiet"], source, log)
+        run(["git", "remote", "add", "origin", f"https://github.com/{spec['repo']}.git"], source, log)
+        run(["git", "fetch", "--depth", "1", "origin", spec["revision"]], source, log)
+        run(["git", "checkout", "--detach", spec["revision"]], source, log)
+    elif git(source, "status", "--porcelain", "--untracked-files=no"):
+        raise ValueError("Existing source has tracked changes")
     if git(source, "rev-parse", "HEAD") != spec["revision"]:
         raise ValueError("Source revision mismatch")
     # Only the submodules used by these Libretro configurations, not the standalone SDL/Vulkan trees.
@@ -117,10 +121,14 @@ def checkout(work, core):
     return source, status
 
 
+def shared_libraries(dynamic):
+    return re.findall(r"Shared library: \[([^\]]+)\]", dynamic)
+
+
 def build(work, core, arch, source, modules, tools, sysroot, jobs, configure_only):
     spec = CORES[core]
     area = work / arch / core
-    area.mkdir(parents=True)
+    area.mkdir(parents=True, exist_ok=True)
     builddir = area / "cmake"
     log = area / "build.log"
     env = sdk_environment(sysroot)
@@ -145,11 +153,11 @@ def build(work, core, arch, source, modules, tools, sysroot, jobs, configure_onl
     if not {"retro_init", "retro_load_game", "retro_run", "retro_deinit"} <= exports:
         raise ValueError("Libretro exports missing")
     dynamic = subprocess.check_output([tools["readelf"], "-d", str(binary)], text=True)
-    needed = re.findall(r"Shared library: \\[([^\\]]+)\\]", dynamic)
+    needed = shared_libraries(dynamic)
     if not needed or "(RPATH)" in dynamic or "(RUNPATH)" in dynamic:
         raise ValueError("Unexpected dynamic dependencies or runtime search path")
     output = area / "artifact"
-    output.mkdir()
+    output.mkdir(exist_ok=True)
     target = output / binary.name
     shutil.copyfile(binary, target)
     shutil.copyfile(source / spec["license"], output / spec["license"])
@@ -170,6 +178,7 @@ def main():
     parser.add_argument("--arch", choices=(*common.ARCHES, "both"), default="both")
     parser.add_argument("--jobs", type=int, choices=range(1, 7), default=4)
     parser.add_argument("--configure-only", action="store_true")
+    parser.add_argument("--resume", type=Path, help="Resume an existing disc-cores audit in place")
     args = parser.parse_args()
     audit = args.lab_root.resolve(strict=True) / "audit"
     kodi = args.kodi_root.resolve(strict=True)
@@ -179,7 +188,12 @@ def main():
         parser.error("Host git, cmake, ninja and pkg-config required")
     arches = list(common.ARCHES) if args.arch == "both" else [args.arch]
     sdks = {arch: common.sdk(kodi, arch) for arch in arches}
-    work = Path(tempfile.mkdtemp(prefix="disc-cores-", dir=audit))
+    if args.resume:
+        work = args.resume.resolve(strict=True)
+        if work.parent != audit.resolve() or not work.name.startswith("disc-cores-") or not work.is_dir():
+            parser.error("Resume must identify an existing disc-cores audit")
+    else:
+        work = Path(tempfile.mkdtemp(prefix="disc-cores-", dir=audit))
     print(f"OUTPUT={work}", flush=True)
     failures = []
     for core in dict.fromkeys(args.core or CORES):

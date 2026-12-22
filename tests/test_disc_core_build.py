@@ -17,6 +17,10 @@ class DiscBuild(unittest.TestCase):
         tools = {name: "/sdk/" + name for name in ("gcc", "g++", "ar", "ranlib")}
         return dict(arg[2:].split("=", 1) for arg in builder.cmake_options(core, arch, tools, Path("/sysroot")))
 
+    def test_shared_libraries(self):
+        dynamic = " 0x00000001 (NEEDED) Shared library: [libc.so.6]\n 0x00000001 (NEEDED) Shared library: [libm.so.6]"
+        self.assertEqual(builder.shared_libraries(dynamic), ["libc.so.6", "libm.so.6"])
+
     def test_explicit_target_and_search_boundaries(self):
         for core in builder.CORES:
             for arch in ("ng", "ne"):
