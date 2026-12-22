@@ -174,7 +174,10 @@ def main():
     parser.add_argument("--frontend-build", required=True, type=Path, help="catalog frontend build directory for this ABI")
     parser.add_argument("--es-source", required=True, type=Path,
                         help="repository containing the pinned EmulationStation source and Spanish PO")
+    parser.add_argument("--mame-build", type=Path, help="explicit non-commercial MAME lab build directory")
     args = parser.parse_args()
+    from mame_overlay import verified_files
+    mame = verified_files(args.mame_build, args.arch) if args.mame_build else {}
     base, out = args.runtime.resolve(strict=True), args.output.resolve()
     identity = XML.parse(ADDON / "addon.xml").getroot()
     if out.name != identity.get("id") or out.is_relative_to(base) or out.is_relative_to(ADDON):
@@ -217,6 +220,15 @@ def main():
             if name != "bin/emulationstation" and (name not in {"config/nes.cfg", "config/pcsx.cfg"} or not (ADDON / name).is_file()):
                 raise ValueError(f"Unexpected engine overlay: {name}")
             registry["sha256"][name] = records[name]
+    for name, data in mame.items():
+        if name in records or name in registry["sha256"]:
+            raise ValueError(f"Unexpected MAME overlay collision: {name}")
+        install_data(out, records, name, data)
+        if name.startswith("cores/"):
+            (out / name).chmod(0o644)
+            registry["sha256"][name] = records[name]
+    if mame:
+        print("MAME_LAB_OVERLAY=PASS", flush=True)
     install_data(out, records, registry_name,
                  (json.dumps(registry, indent=2, sort_keys=True) + "\n").encode())
     with Image.open(out / "resources/fanart.jpg") as fanart, Image.open(out / "resources/icon.png") as icon:

@@ -28,7 +28,7 @@ MAX_XML = 2 * 1024 * 1024
 MAX_IMAGE = 8 * 1024 * 1024
 TOKEN = re.compile(r"[a-f0-9]{64}")
 PLATFORMS = {"nes": 3, "snes": 4, "gb": 9, "gbc": 10, "gba": 12, "megadrive": 1,
-             "mastersystem": 2, "gamegear": 21, "psx": 57, "psp": 61, "arcade": 75}
+             "mastersystem": 2, "gamegear": 21, "psx": 57, "psp": 61, "arcade": 75, "fbneo": 75, "mame": 75, "mame2010": 75}
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 
 

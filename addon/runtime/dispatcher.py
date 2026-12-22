@@ -21,7 +21,7 @@ from storage import (SOURCE_PREFERENCES, USB_PROTECTION, local_source, observed_
                          observed_mounts, resolve_usb, validate_source_preferences)
 from library import combine, file_under, references
 from profiles import directory, read_profile, state_directory
-from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES, REMOTE_SINGLE_FORMATS
+from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES, REMOTE_SINGLE_FORMATS, MAME_SYSTEMS, installed_entries
 
 TOKEN = re.compile(r"[a-f0-9]{64}")
 ABI = {"Amlogic-ng.arm": (1, 40), "Amlogic-ne.aarch64": (2, 183)}
@@ -441,11 +441,19 @@ def native_launcher(root, home, source, plan, *, run=subprocess.run):
     return launch
 
 
-def catalog_entries(available, settings, *, c13_view=None):
+def catalog_entries(available, settings, *, c13_view=None, engine_records=None):
     """Combine the admitted local snapshot and an already verified C13 view."""
     identities = {(row["source"], row["path"]): row["identity"]
                   for row in settings.get("identity_proofs", [])}
-    return combine(available, cloud=c13_view, identity_proofs=identities)
+    entries = combine(available, cloud=c13_view, identity_proofs=identities)
+    if any(entry.source != "cloud" and entry.system in MAME_SYSTEMS for entry in entries):
+        if engine_records is None:
+            try:
+                engine_records = json.loads((Path(__file__).absolute().parents[1] / "engines.json").read_bytes())["sha256"]
+            except FileNotFoundError:
+                engine_records = {}
+        entries = installed_entries(entries, engine_records)
+    return entries
 
 
 def projection(entries, run_dir, home):
@@ -493,7 +501,8 @@ def projection(entries, run_dir, home):
         item = XML.SubElement(systems, "system")
         for key, value in {"name": system, "fullname": system.upper(), "path": str(section),
                            "extension": ".game", "command": "/bin/false",
-                           "platform": "ignore" if system == "ports" else system,
+                           "platform": "ignore" if system == "ports" else
+                           "arcade" if system in {"mame", "mame2010", "fbneo"} else system,
                            "theme": system}.items():
             XML.SubElement(item, key).text = value
     durable_replace(run_dir / "catalog-systems.cfg", XML.tostring(systems, encoding="utf-8"))
@@ -532,10 +541,10 @@ def main():
         from gaming_catalog import load_view
 
         mixed = load_view()
-    entries = catalog_entries(available, settings, c13_view=mixed)
+    engine_plan = json.loads((root / "engines.json").read_bytes())
+    entries = catalog_entries(available, settings, c13_view=mixed, engine_records=engine_plan["sha256"])
     if admitted == "USB" and not entries and action == "preflight":
         raise ValueError("No matching admitted library")
-    engine_plan = json.loads((root / "engines.json").read_bytes())
     if (root / "platform.txt").read_text().strip() != engine_plan["platform"]:
         raise ValueError("Engine registry differs from the runtime platform")
     if action == "preflight":

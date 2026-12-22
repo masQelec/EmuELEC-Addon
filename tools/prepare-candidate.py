@@ -63,6 +63,7 @@ def main():
     parser.add_argument("--runtime", type=Path, help="override discovery with the exact pinned runtime")
     parser.add_argument("--frontend-build", type=Path, help="override discovery with an existing build receipt")
     parser.add_argument("--build-frontend", action="store_true", help="relink only if no matching receipt exists")
+    parser.add_argument("--mame-build", type=Path, help="explicit non-commercial MAME lab build directory")
     args = parser.parse_args()
     lab = args.lab_root.resolve(strict=True)
     if not (lab / "audit").is_dir():
@@ -92,9 +93,12 @@ def main():
         print("FRONTEND_REUSED=YES", flush=True)
     print(f"FRONTEND={frontend}", flush=True)
     destination = output / "script.emuelec.masqelec"
-    subprocess.run([sys.executable, str(TOOLS / "package.py"), args.arch, str(runtime),
-                    str(destination), "--frontend-build", str(frontend),
-                    "--es-source", str(lab / "build/r13-es")], check=True)
+    command = [sys.executable, str(TOOLS / "package.py"), args.arch, str(runtime),
+               str(destination), "--frontend-build", str(frontend),
+               "--es-source", str(lab / "build/r13-es")]
+    if args.mame_build:
+        command.extend(["--mame-build", str(args.mame_build.resolve(strict=True))])
+    subprocess.run(command, check=True)
     archives = list(output.glob("script.emuelec.masqelec-*.zip"))
     if len(archives) != 1:
         raise RuntimeError("Expected exactly one verified Kodi ZIP")
@@ -103,7 +107,8 @@ def main():
                "runtime_manifest": package.RUNTIME_MANIFEST[args.arch],
                "frontend_receipt": json.loads((frontend / "frontend-build.json").read_bytes()),
                "package_sha256": package.sha(archive),
-               "package_manifest": package.sha(destination / "SHA256SUMS")}
+               "package_manifest": package.sha(destination / "SHA256SUMS"),
+               "mame_lab_overlay": bool(args.mame_build)}
     (output / "candidate.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
     print(f"ZIP={archive}\nBUILD_COMPLETE=1", flush=True)
 

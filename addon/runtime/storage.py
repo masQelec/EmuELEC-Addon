@@ -22,7 +22,8 @@ IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")
 USB_ALIASES = {"megadrive": ("genesis",), "psx": ("ps1", "playstation"),
                "mastersystem": ("sms",), "gamegear": ("gg",),
                "gba": ("gameboyadvance",), "gb": ("gameboy",), "gbc": ("gameboycolor",),
-               "nes": ("famicom",), "snes": ("sfc", "superfamicom")}
+               "nes": ("famicom",), "snes": ("sfc", "superfamicom"),
+               "mame": ("mame2003-plus", "mame2003_plus")}
 
 
 @dataclass(frozen=True)

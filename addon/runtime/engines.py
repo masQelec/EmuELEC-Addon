@@ -9,12 +9,15 @@ LIBRETRO = {
     "mgba": ("mgba", (".gba",)),
     "gpsp": ("gpsp", (".gba",)),
     "fbneo": ("fbneo", (".zip",)),
+    "mame2003-plus": ("mame2003_plus", (".zip",)),
+    "mame2010": ("mame2010", (".zip",)),
 }
 SYSTEM_ENGINES = {
     "nes": ("fceumm",), "psx": ("pcsx",), "snes": ("snes9x",),
     "gb": ("gambatte",), "gbc": ("gambatte",),
     "megadrive": ("genesis-plus-gx",), "mastersystem": ("genesis-plus-gx",),
     "gamegear": ("genesis-plus-gx",), "gba": ("mgba", "gpsp"), "arcade": ("fbneo",),
+    "fbneo": ("fbneo",), "mame": ("mame2003-plus",), "mame2010": ("mame2010",),
 }
 STANDALONE = {"psp": (".iso", ".cso")}
 GATED = {system: options[0] for system, options in SYSTEM_ENGINES.items()}
@@ -35,6 +38,15 @@ REMOTE_SINGLE_FORMATS = {
              if ext not in REMOTE_SINGLE_EXCLUDED
              and ext in REMOTE_PLATFORM_FORMATS.get(system, LIBRETRO[options[0]][1])}
     for system, options in SYSTEM_ENGINES.items()
-    if system != "arcade"
+    if system not in {"arcade", "fbneo", "mame", "mame2010"}
 }
 REMOTE_SINGLE_FORMATS = {system: formats for system, formats in REMOTE_SINGLE_FORMATS.items() if formats}
+
+# Optional non-commercial development cores are visible to USB only when packaged.
+MAME_SYSTEMS = {"mame": "cores/mame2003_plus_libretro.so",
+                "mame2010": "cores/mame2010_libretro.so"}
+
+
+def installed_entries(entries, records):
+    return tuple(entry for entry in entries if entry.source == "cloud"
+                 or entry.system not in MAME_SYSTEMS or MAME_SYSTEMS[entry.system] in records)
