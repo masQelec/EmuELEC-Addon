@@ -78,6 +78,21 @@ class Consumer(unittest.TestCase):
         with self.assertRaises(ProtocolError):
             parse_view(tampered, 100, extended=True)
 
+    def test_rc4_ignores_unknown_extension_and_falls_back(self):
+        requests = []
+        def exchange(payload, timeout):
+            request = json.loads(payload)
+            requests.append(request)
+            return json.dumps(response(False) if request["operation"] == "capabilities"
+                              else mixed_view(False)).encode()
+        client = Mixed(exchange, BOOT, SESSION, clock=lambda: 100)
+        self.assertTrue(client.enabled())
+        self.assertFalse(client.direct_content)
+        self.assertFalse(client.open().direct)
+        self.assertEqual(len(requests), 3)
+        self.assertNotIn("extensions", requests[1])
+        self.assertNotIn("extensions", requests[2])
+
     def test_rc4_falls_back_to_unextended_open(self):
         client, calls = self.make_client(extended=False)
         self.assertTrue(client.enabled())

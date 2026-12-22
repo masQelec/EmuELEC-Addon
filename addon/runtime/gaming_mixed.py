@@ -141,6 +141,14 @@ class Mixed:
                      and isinstance(response.get("preparation"), list)
                      and any(x in response["preparation"] for x in
                              ("REMOTE_READ", "LOCAL_PREPARATION")))
+        elif valid and response.get("extensions") != [EXTENSION]:
+            # An old provider may ignore unknown fields. Reopen without extension.
+            response = self.call("capabilities")
+            valid = (response["result"] == "OK" and type(response.get("gaming")) is int
+                     and response["gaming"] == 1 and response.get("capabilities") == [VERSION]
+                     and isinstance(response.get("preparation"), list)
+                     and any(x in response["preparation"] for x in
+                             ("REMOTE_READ", "LOCAL_PREPARATION")))
         if valid and "extensions" in response:
             limits = response.get("limits")
             if (response["extensions"] != [EXTENSION] or not isinstance(limits, dict)
