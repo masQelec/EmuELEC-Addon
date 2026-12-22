@@ -882,7 +882,8 @@ def verify_trusted_install(root, *, pilot=False):
         if (root / "runtime/gaming_session.py").is_file():
             paths.extend(("runtime/gaming_mixed.py",
                           "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
-                          "runtime/cloud_pilot.py", "runtime/cloud_navigation.py", "runtime/remote_content.py"))
+                          "runtime/cloud_pilot.py", "runtime/cloud_navigation.py", "runtime/remote_content.py",
+                          "runtime/direct_content.py"))
     if pilot:
         paths.extend(("runtime/cloud_pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
     tree = TrustedTree(root, paths)

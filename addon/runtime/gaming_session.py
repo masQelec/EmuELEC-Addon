@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 import secrets
 import socket
@@ -21,7 +22,8 @@ from usb_persistence import frame
 from cloud_pilot import CACHE_OBJECT
 from gaming_catalog import frontend_view, image_index, publish_images
 from cloud_game import HANDOFF, UNIT
-from remote_content import FORMATS, open_remote, snapshot as remote_snapshot
+from remote_content import FORMATS, open_remote, open_declared, snapshot as remote_snapshot
+from direct_content import revision as signed_revision, engine as direct_engine
 from direct_content import engine as direct_engine
 
 FRONTEND_GROUP = "/system.slice/masqelec-retro-frontend.service"
@@ -67,7 +69,14 @@ def clear(journal, reservation):
     for name in ("attachment", *sorted({"content." + fmt for formats in FORMATS.values() for fmt in formats})):
         (lane / name).unlink(missing_ok=True)
     if lane.exists():
-        lane.rmdir()
+        info = lane.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
+                or stat.S_IMODE(info.st_mode) != 0o755):
+            raise PermissionError("Directorio de sesión Cloud no verificable")
+        if (lane / "roms").exists() or (lane / "bios").exists():
+            shutil.rmtree(lane)
+        else:
+            lane.rmdir()
     journal.write(journal.state["phase"], mixed_reservation=None)
 
 
@@ -86,7 +95,7 @@ class Session:
                        for system, games in frontend_view(pinned)["systems"].items()
                        for game, row in games.items()
                        if system == "gba" and row["strategy"] == "LOCAL_PREPARATION"}
-        if navigation is not None and getattr(client, "direct_content", False):
+        if navigation is not None and getattr(client, "direct_content", False) is True:
             self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
                            for game, row in navigation.games.items()
                            if (self.remote and pinned.platforms.get(row["platform"], {}).get(game, {}).get("format")
@@ -233,10 +242,28 @@ class Session:
             raise PermissionError("Directorio de traspaso Cloud no verificado")
         lane = HANDOFF / reservation
         lane.mkdir(mode=0o755)
-        target = lane / ("content" + (source.suffix.lower() if self.remote else ".gba"))
-        target.touch(mode=0o400, exist_ok=False)
+        direct = isinstance(source, dict) and "content_digest" in source
+        target = lane / source["entrypoint"] if direct else lane / (
+            "content" + (source.suffix.lower() if self.remote else ".gba"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not direct:
+            target.touch(mode=0o400, exist_ok=False)
         try:
-            if self.remote:
+            if direct:
+                from contextlib import ExitStack
+                with ExitStack() as stack:
+                    binds, signed_files = [], []
+                    for item in source["files"]:
+                        fd = stack.enter_context(open_declared(item))
+                        identity = remote_snapshot(fd)
+                        destination = lane / item["path"]
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        destination.touch(mode=0o400, exist_ok=False)
+                        binds.append((Path(f"/proc/{os.getpid()}/fd/{fd}"), destination))
+                        signed_files.append({**item, "identity": identity})
+                    self.attach(platform, lane, binds[0][0], target, selection, expected,
+                                direct={**source, "files": signed_files}, binds=binds)
+            elif self.remote:
                 with open_remote(source, system, expected[0]) as fd:
                     self.attach(platform, lane, Path(f"/proc/{os.getpid()}/fd/{fd}"), target,
                                 selection, expected, identity=remote_snapshot(fd))
@@ -282,13 +309,15 @@ class Session:
             raise ProtocolError("Reserva Cloud pendiente: recuperación obligatoria")
         clear(self.journal, reservation)
 
-    def attach(self, platform, lane, source, target, selection, expected, *, identity=None):
+    def attach(self, platform, lane, source, target, selection, expected, *, identity=None,
+               direct=None, binds=None):
         with socket.socket(socket.AF_UNIX) as listener:
             path = lane / "attachment"
             listener.bind(str(path))
             path.chmod(0o666)
             listener.listen(1)
-            self.start(platform, lane, source, target, selection, expected, identity=identity)
+            self.start(platform, lane, source, target, selection, expected,
+                       identity=identity, direct=direct, binds=binds)
             listener.settimeout(10)
             worker, _ = listener.accept()
             with worker:
@@ -302,10 +331,15 @@ class Session:
                     raise ProtocolError("Cloud acreditó una unidad con otro recurso")
                 worker.sendall(b"R")
 
-    def start(self, platform, lane, source, target, selection, expected, *, identity=None):
+    def start(self, platform, lane, source, target, selection, expected, *, identity=None,
+              direct=None, binds=None):
         ticket = {**selection, "boot": self.client.boot, "bytes": expected[0], "sha256": expected[1]}
         if identity is not None:
             ticket.update(strategy="REMOTE_READ", identity=identity, extension=target.suffix)
+        if direct is not None:
+            ticket.update(strategy="DIRECT_CONTENT", content_set=True,
+                          content_digest=expected[2], entrypoint=direct["entrypoint"],
+                          romset=direct["romset"], files=direct["files"])
         with tempfile.NamedTemporaryFile(mode="w", dir=lane) as credential:
             json.dump(ticket, credential)
             credential.flush()
@@ -314,6 +348,7 @@ class Session:
                           "--property=BindsTo=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
                           "--property=After=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
                           "--property=StandardOutput=journal", "--property=StandardError=journal",
-                          f"--property=BindReadOnlyPaths={source}:{target}:norbind",
+                          *(f"--property=BindReadOnlyPaths={src}:{dst}:norbind" for src, dst in
+                            (binds if binds is not None else [(source, target)])),
                           f"--property=LoadCredential=mixed-game:{credential.name}",
                           str(platform.root / "runtime/seccomp-launch"), "--frontend-diagnostic")

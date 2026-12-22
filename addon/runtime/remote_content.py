@@ -8,6 +8,7 @@ from path_trust import descriptor_mount, read_mounts
 
 ROOT = Path("/storage/emulators")
 from engines import REMOTE_SINGLE_FORMATS as FORMATS
+from direct_content import path as declared_path, revision as signed_revision
 
 
 def remote_path(value, system):
@@ -39,6 +40,22 @@ def check(fd, mount, length):
 @contextmanager
 def open_remote(path, system, length):
     path = remote_path(str(path), system)
+    with _opened(path, length) as fd:
+        yield fd
+
+
+@contextmanager
+def open_declared(item):
+    relative = declared_path(item["path"])
+    with _opened(ROOT / str(relative), item["bytes"]) as fd:
+        stamp = snapshot(fd)
+        if signed_revision(str(relative), stamp[2], stamp[3]) != item["revision"]:
+            raise PermissionError("La revisión del recurso Cloud cambió")
+        yield fd
+
+
+@contextmanager
+def _opened(path, length):
     mounts = read_mounts()
     rows = [m for m in mounts if m.target == ROOT]
     if len(rows) != 1 or rows[0].root != "/" or rows[0].fs != "fuse.rclone" or not rows[0].readonly:

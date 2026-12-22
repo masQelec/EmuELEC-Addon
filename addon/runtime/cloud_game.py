@@ -18,7 +18,9 @@ from path_trust import descriptor_mount, read_mounts
 from profiles import state_directory
 from dispatcher import ABI, artifacts, private_workspace, retroarch
 from engines import GATED, LIBRETRO
-from remote_content import FORMATS, verify_bound
+from remote_content import FORMATS, verify_bound, snapshot as bound_snapshot
+from direct_content import (engine as direct_engine, validate_offer, verify_descriptor,
+                            revision as signed_revision, MAX_TECHNICAL, MAX_DESCRIPTOR)
 
 UNIT = "masqelec-retro-game.service"
 HANDOFF = Path("/run/masqelec-mixed-game")
@@ -39,18 +41,68 @@ def verify_content(path, length, digest):
 
 def launch(root):
     with CREDENTIAL.open("rb") as stream:
-        ticket = json.loads(stream.read(4097))
+        raw = stream.read(32769)
+        if len(raw) > 32768:
+            raise ValueError("Credencial de GamingCloud demasiado grande")
+        ticket = json.loads(raw)
+    direct = ticket.get("strategy") == "DIRECT_CONTENT"
     remote = ticket.get("strategy") == "REMOTE_READ"
     system = ticket.get("system")
     if (ticket.get("boot") != Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-            or system not in (FORMATS if remote else {"gba"}) or not uuid_text(ticket.get("reservation"))
+            or (not direct and system not in (FORMATS if remote else {"gba"}))
+            or not uuid_text(ticket.get("reservation"))
             or not uuid_text(ticket.get("library")) or not matches(IDENTIFIER, ticket.get("game"))
             or not matches(SHA256, ticket.get("generation"))
             or type(ticket.get("bytes")) is not int or ticket["bytes"] <= 0
             or (not remote and (ticket["bytes"] > MAX_ROM or not matches(SHA256, ticket.get("sha256"))))):
         raise ValueError("Credencial de GamingCloud inválida")
     lane = HANDOFF / ticket["reservation"]
-    if remote:
+    approved_bios = None
+    if direct:
+        if ticket.get("content_set") is not True:
+            raise ValueError("Oferta directa sin autorización")
+        signed_files = ticket.get("files")
+        if not isinstance(signed_files, list):
+            raise ValueError("Recursos Cloud inválidos")
+        bare = [{key: value for key, value in item.items() if key != "identity"}
+                for item in signed_files if isinstance(item, dict)]
+        if len(bare) != len(signed_files):
+            raise ValueError("Recurso Cloud mal formado")
+        detail = validate_offer(
+            dict(mode="DIRECT_CONTENT", content_set=True,
+                 content_digest=ticket.get("content_digest"), romset=ticket.get("romset"),
+                 files=bare, entrypoint=ticket.get("entrypoint"),
+                 source=str(Path("/storage/emulators") / str(ticket.get("entrypoint")))),
+            system=system, fmt=Path(str(ticket.get("entrypoint"))).suffix.lower().lstrip("."),
+            romset=ticket.get("romset"), prepared_bytes=ticket["bytes"],
+            content_digest=ticket.get("content_digest"))
+        approved_bios, descriptions = [], []
+        for record in signed_files:
+            if set(record) != {"path", "kind", "bytes", "revision", "sha256", "strategy", "identity"}:
+                raise ValueError("Recurso Cloud sin identidad verificada")
+            bound = lane / record["path"]
+            verify_bound(bound, record["bytes"], record["identity"])
+            if signed_revision(record["path"], record["bytes"], record["identity"][3]) != record["revision"]:
+                raise PermissionError("Revisión de recurso Cloud alterada")
+            if record["kind"] == "bios" or (record["kind"] == "primary"
+                                           and bound.suffix.lower() in {".cue", ".gdi"}):
+                limit = MAX_TECHNICAL if record["kind"] == "bios" else MAX_DESCRIPTOR
+                if record["bytes"] > limit:
+                    raise ValueError("Recurso técnico Cloud demasiado grande")
+                with bound.open("rb") as stream:
+                    content_bytes = stream.read(limit + 1)
+                verify_bound(bound, record["bytes"], record["identity"])
+                if (len(content_bytes) != record["bytes"]
+                        or hashlib.sha256(content_bytes).hexdigest() != record["sha256"]):
+                    raise PermissionError("Hash del recurso técnico Cloud inválido")
+                if record["kind"] == "bios":
+                    approved_bios.append((record["path"].removeprefix("bios/"), content_bytes))
+                else:
+                    descriptions.append((record["path"], content_bytes))
+        for path, data in descriptions:
+            verify_descriptor(path, bare, data)
+        content = lane / detail["entrypoint"]
+    elif remote:
         extension = ticket.get("extension")
         if extension not in {"." + fmt for fmt in FORMATS[system]}:
             raise ValueError("Formato Cloud inválido")
@@ -64,7 +116,7 @@ def launch(root):
         raise ValueError("GamingCloud de laboratorio requiere NG")
     abi, records = ABI[plan["platform"]], plan["sha256"]
     binary = artifacts(root, records, "bin/retroarch", abi)
-    engine = GATED[system]
+    engine = detail["engine"] if direct else GATED[system]
     core = artifacts(root, records, "cores/" + LIBRETRO[engine][0] + "_libretro.so", abi)
     conf = artifacts(root, records, "config/pcsx.cfg" if engine == "pcsx" else "config/nes.cfg")
     home = state_directory(os.environ["MASQELEC_DATA"])
@@ -79,7 +131,9 @@ def launch(root):
     environment = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
                    "XDG_CONFIG_HOME": str(workspace), "LD_LIBRARY_PATH": str(root / "lib")}
     return retroarch([str(binary), "--config", str(conf), "-L", str(core)], content,
-                     workspace, home, environment, engine, {}, subprocess.run, library=home)
+                     workspace, home, environment, engine, {}, subprocess.run,
+                     library=None if direct else home, asset_root=root, asset_records=records,
+                     approved_bios=approved_bios)
 
 
 if __name__ == "__main__":

@@ -340,11 +340,16 @@ def select_bios_files(engine, profile, library):
 
 
 def retroarch(command, content, workspace, home, environment, engine, profile, run, *, library=None,
-              workspace_root=None, portable=False, asset_root=None, asset_records=None):
+              workspace_root=None, portable=False, asset_root=None, asset_records=None,
+              approved_bios=None):
     """Give the core only the BIOS admitted for this game, never stale copies."""
     is_fds = engine == "fceumm" and content is not None and Path(content).suffix.lower() == ".fds"
     is_segacd = engine == "genesis-plus-gx" and content is not None and Path(content).suffix.lower() in {".cue", ".chd"}
-    if is_segacd:
+    if approved_bios is not None:
+        if library is not None:
+            raise ValueError("Las BIOS técnicas Cloud no pueden mezclarse con la biblioteca")
+        selected = approved_bios
+    elif is_segacd:
         selected = select_bios_files("segacd", profile, library)
         if not selected:
             raise ValueError("Faltan las BIOS regionales de Mega CD")
