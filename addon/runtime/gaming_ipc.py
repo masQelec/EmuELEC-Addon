@@ -154,8 +154,7 @@ class Lane:
     def supports(self, protocol):
         caps = self.capabilities or {}
         operations = caps.get('protocols', {}).get(protocol)
-        return (protocol in OPTIONAL and protocol in caps.get('features', ())
-                and isinstance(operations, list)
+        return (protocol in OPTIONAL and isinstance(operations, list)
                 and OPTIONAL[protocol] <= set(operations))
 
     def request(self, protocol, request, timeout):
@@ -241,8 +240,11 @@ class Gateway:
     def media_ro(self, operation, **fields):
         if operation not in OPTIONAL['gaming-media-ro/1']:
             raise ValueError('Invalid editorial media operation')
+        if 'operation' in fields or 'version' in fields:
+            raise ValueError('Reserved editorial media field')
         return self.control.request('gaming-media-ro/1',
-                                    {'operation': operation, **fields}, 5)
+                                    {'version': 'gaming-media-ro/1',
+                                     'operation': operation, **fields}, 5)
 
     def role(self):
         result = self.control.request('transport/1', {'operation': 'role'}, 2)
