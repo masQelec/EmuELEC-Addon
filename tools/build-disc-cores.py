@@ -27,7 +27,7 @@ CORES = {
         "license": "LICENSE.TXT", "license_blob": "1c3210d9d1eaf47cc33a1e0c451f4704a765852d",
         "modules": ["libretro/libretro-common", "ext/SPIRV-Cross", "ext/cpu_features", "ext/glslang",
                     "ext/libchdr", "ext/lua", "ext/naett", "ext/rapidjson", "ext/rcheevos",
-                    "ext/zstd", "ext/native/tools/prebuilt"],
+                    "ext/zstd", "ext/native/tools/prebuilt", "ext/OpenXR-SDK"],
         "target": "ppsspp_libretro",
     },
 }
@@ -64,7 +64,7 @@ def cmake_options(core, arch, tools, sysroot):
                       USE_SYSTEM_FFMPEG="ON", USE_FFMPEG="ON", USE_SYSTEM_LIBZIP="OFF",
                       USE_SYSTEM_LIBPNG="OFF", USE_SYSTEM_ZSTD="OFF", USE_SYSTEM_LIBSDL2="OFF",
                       USE_DISCORD="OFF", USE_MINIUPNPC="OFF", USE_ARMIPS="OFF",
-                      HEADLESS="OFF", UNITTEST="OFF")
+                      HEADLESS="OFF", UNITTEST="OFF", OPENXR="OFF")
     else:
         raise ValueError(f"Unknown core: {core}")
     return [f"-D{key}={value}" for key, value in result.items()]
@@ -117,6 +117,8 @@ def checkout(work, core):
         raise ValueError("Submodule checkout is not the pinned gitlink")
     if git(source, "hash-object", spec["license"]) != spec["license_blob"]:
         raise ValueError("License blob mismatch")
+    if core == "ppsspp" and not (source / "ext/OpenXR-SDK/include/openxr/openxr.h").is_file():
+        raise ValueError("Pinned OpenXR headers missing")
     print(f"SOURCE_OK={core} REVISION={spec['revision']} SUBMODULES={len(status.splitlines())}", flush=True)
     return source, status
 
