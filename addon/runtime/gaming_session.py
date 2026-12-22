@@ -23,7 +23,8 @@ from cloud_pilot import CACHE_OBJECT
 from gaming_catalog import frontend_view, image_index, publish_images
 from cloud_game import HANDOFF, UNIT
 from remote_content import FORMATS, open_remote, open_declared, snapshot as remote_snapshot
-from direct_content import revision as signed_revision, engine as direct_engine
+from direct_content import engine as direct_engine, OPTIONAL_CORES
+from engines import LIBRETRO
 from direct_content import engine as direct_engine
 
 FRONTEND_GROUP = "/system.slice/masqelec-retro-frontend.service"
@@ -47,6 +48,12 @@ def bind_property(source, target):
 
 def token_for(library, system, game):
     return hashlib.sha256(f"{library}:{system}:{game}".encode()).hexdigest()
+
+
+def direct_installed(system, fmt, romset, content_set, records):
+    core = direct_engine(system, fmt, romset, content_set=content_set)
+    return (core is not None and (core not in OPTIONAL_CORES or
+            "cores/" + LIBRETRO[core][0] + "_libretro.so" in records))
 
 
 def exited(platform):
@@ -90,11 +97,19 @@ def clear(journal, reservation):
 
 
 class Session:
-    def __init__(self, client, pinned, journal, *, navigation=None):
+    def __init__(self, client, pinned, journal, *, navigation=None, engine_records=None):
         self.client = client
         self.pinned = pinned
         self.journal = journal
         self.navigation = navigation
+        if engine_records is None:
+            try:
+                engine_records = json.loads(
+                    (Path(__file__).absolute().parents[1] / "engines.json").read_bytes()
+                )["sha256"]
+            except (OSError, ValueError, KeyError, TypeError):
+                engine_records = {}
+        self.engine_records = engine_records
         self.remote = (navigation is not None and "REMOTE_READ" in client.preparation
                        and navigation.library == pinned.library
                        and navigation.generation == pinned.generation)
@@ -111,10 +126,11 @@ class Session:
                                == row["format"] and
                                pinned.platforms[row["platform"]][game].get("availability") == "UNVERIFIED"
                                and pinned.platforms[row["platform"]][game].get("strategy") == "REMOTE_READ"
-                               and direct_engine(row["platform"], row["format"],
+                               and direct_installed(
+                                   row["platform"], row["format"],
                                    pinned.platforms[row["platform"]][game].get("romset"),
-                                   content_set=pinned.platforms[row["platform"]][game].get("content_set") is True)
-                               is not None)}
+                                   pinned.platforms[row["platform"]][game].get("content_set") is True,
+                                   self.engine_records))}
         elif navigation is not None:
             self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
                            for game, row in navigation.games.items()
