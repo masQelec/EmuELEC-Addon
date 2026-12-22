@@ -1,7 +1,7 @@
 """Reviewed system-to-engine rules. A catalogue never names executable paths."""
 
 LIBRETRO = {
-    "fceumm": ("fceumm", (".nes",)),
+    "fceumm": ("fceumm", (".nes", ".fds")),
     "pcsx": ("pcsx_rearmed", (".cue", ".chd", ".m3u", ".pbp")),
     "snes9x": ("snes9x", (".sfc", ".smc")),
     "gambatte": ("gambatte", (".gb", ".gbc")),
@@ -34,7 +34,7 @@ SYSTEM_FORMATS.update({"ports": {".native"}, **STANDALONE})
 
 # Direct single-file content is a separate capability from engine availability.
 # Dependency-bearing descriptors and arcade sets require a future closure contract.
-REMOTE_SINGLE_EXCLUDED = {".cue", ".m3u", ".zip", ".pbp"}
+REMOTE_SINGLE_EXCLUDED = {".fds", ".cue", ".m3u", ".zip", ".pbp"}
 REMOTE_PLATFORM_FORMATS = {
     "gb": {".gb"}, "gbc": {".gbc"},
     "megadrive": {".md", ".gen", ".smd", ".bin"},

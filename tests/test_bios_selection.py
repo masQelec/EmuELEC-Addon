@@ -120,3 +120,24 @@ class BiosSelectionTests(unittest.TestCase):
             (self.library / "bios" / names[1]).write_bytes(b"x" * len(self.data))
             with self.assertRaisesRegex(ValueError, "BIOS no válida"):
                 select_bios_files("melonds", {}, self.library)
+
+    def test_fds_requires_bios_but_nes_does_not(self):
+        name = "disksys.rom"
+        rules = {name: (len(self.data), hashlib.md5(self.data).hexdigest())}
+        with patch.dict(BIOS_RULES, {"fceumm": rules}):
+            def run(command, **_):
+                settings = Path(command[command.index("--appendconfig") + 1]).read_text()
+                path = Path(settings.split('system_directory = "')[1].split('"')[0])
+                self.assertEqual((path / name).exists(), command[-1].endswith(".fds"))
+                return SimpleNamespace(returncode=0)
+            for ext in (".nes", ".fds"):
+                (self.library / ("game" + ext)).touch()
+            def launch(ext):
+                return retroarch(["retroarch"], self.library / ("game" + ext),
+                                 self.home, self.home, {}, "fceumm", {}, run, library=self.library)
+            with self.assertRaisesRegex(ValueError, "disksys.rom"):
+                launch(".fds")
+            self.assertEqual(launch(".nes"), 0)
+            (self.library / "bios" / name).write_bytes(self.data)
+            self.assertEqual(launch(".fds"), 0)
+            self.assertEqual(launch(".nes"), 0)

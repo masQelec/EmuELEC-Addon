@@ -230,6 +230,7 @@ def launch_game(entry, source, home, root, engine_plan, profile, run, native, wo
 GBA_BIOS = {"gba_bios.bin": (16384, "a860e8c0b6d573d191e4ec7db1b1e4f6")}
 BIOS_RULES = {
     "mgba": GBA_BIOS, "gpsp": GBA_BIOS,
+    "fceumm": {"disksys.rom": (8192, "ca30b50f880eb660a320674ed365ef7a")},
     "flycast": {"dc/dc_boot.bin": (2097152, "e10c53c2f8b90bab96ead2d368858623")},
     "pcsx": {
         "scph5501.bin": (524288, "490f666e1afb15b7362b406ed1cea246"),
@@ -335,7 +336,13 @@ def select_bios_files(engine, profile, library):
 def retroarch(command, content, workspace, home, environment, engine, profile, run, *, library=None,
               workspace_root=None, portable=False, asset_root=None, asset_records=None):
     """Give the core only the BIOS admitted for this game, never stale copies."""
-    selected = select_bios_files(engine, profile, library)
+    is_fds = engine == "fceumm" and content is not None and Path(content).suffix.lower() == ".fds"
+    if engine == "fceumm" and not is_fds and not profile.get("bios") and not profile.get("bios_sha256"):
+        selected = ()
+    else:
+        selected = select_bios_files(engine, profile, library)
+    if is_fds and not selected:
+        raise ValueError("Falta la BIOS disksys.rom para Famicom Disk System")
     directory(workspace, workspace_root or home)
     with tempfile.TemporaryDirectory(dir=workspace, prefix="bios-") as temporary:
         bios = Path(temporary)
