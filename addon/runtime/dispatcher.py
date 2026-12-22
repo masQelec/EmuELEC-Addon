@@ -299,7 +299,13 @@ def select_bios(engine, profile, library):
 
 
 # Each group is optional as a whole; partial sets must not reach a core.
-BIOS_GROUPS = {}
+BIOS_GROUPS = {
+    "melonds": {
+        "bios7.bin": (16384, "df692a80a5b1bc90728bc3dfc76cd948"),
+        "bios9.bin": (4096, "a392174eb3e572fed6447e956bde4b25"),
+        "firmware.bin": (262144, "e45033d9b0fa6b0de071292bba7c9d13"),
+    },
+}
 
 
 def select_bios_files(engine, profile, library):
