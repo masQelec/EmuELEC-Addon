@@ -13,8 +13,8 @@ class EditorialPinTests(unittest.TestCase):
     def test_receipt_confines_root_and_generation(self):
         request = {"generation": "a"*64, "session": "session"}
         response = {"result": "OK", "generation": "a"*64,
-                    "pin_id": "opaque", "media_root": str(TARGET)}
-        self.assertEqual(receipt(response, request), {"session": "session", "pin_id": "opaque"})
+                    "pin_id": "b"*64, "media_root": str(TARGET)}
+        self.assertEqual(receipt(response, request), {"session": "session", "pin_id": "b"*64})
         for changes in ({"media_root": "/storage"}, {"generation": "b"*64},
                         {"pin_id": ""}, {"result": "STALE"}):
             with self.assertRaises(ProtocolError):
@@ -30,7 +30,7 @@ class EditorialPinTests(unittest.TestCase):
         from unittest.mock import Mock
         gateway = Mock()
         gateway.media_ro.side_effect = [
-            {"result": "OK", "generation": "a"*64, "pin_id": "opaque",
+            {"result": "OK", "generation": "a"*64, "pin_id": "b"*64,
              "media_root": str(TARGET)}, {"result": "RELEASED"}]
         with patch("media_ro.bind_option", return_value="bind"):
             pin = MediaPin(gateway, "a"*64, "12345678-1234-1234-1234-123456789abc")

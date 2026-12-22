@@ -489,3 +489,8 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
 - Evidencia del mantenedor: `retrobat-stage-20261222-182813`, STAGE_COMPLETE=1, CLOUD_UNCHANGED=YES, SOURCE_UNCHANGED=YES. 2685 ROM (6.650.471.565 bytes), 10 BIOS, 2685 fichas editoriales, 2676 con imágenes aceptadas por guardas de cabecera y 2651 objetos únicos (194.665.396 bytes). Manifest SHA-256 por recurso preparado, no se ha probado ejecución.
 - Primer intento bloqueado por espacio; comprobación posterior sobre el mismo directorio audit: 50,96 GiB libres, 6,19 GiB de ROM. Reintento completado sin modificaciones del importador.
 - Ceder coordinación de la transferencia al proyecto Cloud RC6 (cuenta empresarial 5 TB); preservar separación: library contiene ROM/BIOS; editorial es privado y se enlazará al inventario autenticado mediante C13/2 tras confirmar derechos. No enviar el JSON local o archivos editoriales a GitHub directamente. Los 728 ZIP arcade siguen retenidos hasta identificar ROMset/dependencias. Sin nueva instalación, pruebas físicas ni compilaciones.
+
+
+## RC7 editorial media consumer — development
+
+Cloud RC7 b1007044169920a1864684bbbffdf21b84436a79. EmuELEC transport, supervisor pin and RO projection implemented; receipt pin IDs must be 64 lowercase hexadecimal characters as in Cloud Pins.release. No disk quota. Legacy IPC projection retained. Physical sandbox visibility, extensionless PNG/JPEG/WebP decoding, and crash ordering (Cloud reconciliation versus frontend cgroup termination) are not yet accredited. Do not distribute or install as a validated RC7 release until these checks pass. No changes to Cloud.

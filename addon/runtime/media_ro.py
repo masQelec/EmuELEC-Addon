@@ -36,8 +36,7 @@ def receipt(response, request):
     pin = response.get("pin_id")
     if (response.get("generation") != request["generation"]
             or response.get("media_root") != str(TARGET)
-            or not isinstance(pin, str) or not 1 <= len(pin) <= 256
-            or not pin.isascii() or any(not 33 <= ord(c) <= 126 for c in pin)):
+            or not isinstance(pin, str) or not SHA.fullmatch(pin)):
         raise ProtocolError("Invalid editorial pin receipt")
     return {"session": request["session"], "pin_id": pin}
 
