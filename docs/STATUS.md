@@ -494,3 +494,8 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
 ## RC7 editorial media consumer — development
 
 Cloud RC7 b1007044169920a1864684bbbffdf21b84436a79. EmuELEC transport, supervisor pin and RO projection implemented; receipt pin IDs must be 64 lowercase hexadecimal characters as in Cloud Pins.release. No disk quota. Legacy IPC projection retained. Physical sandbox visibility, extensionless PNG/JPEG/WebP decoding, and crash ordering (Cloud reconciliation versus frontend cgroup termination) are not yet accredited. Do not distribute or install as a validated RC7 release until these checks pass. No changes to Cloud.
+
+
+### RC7 Ubuntu regression
+
+Operator result for 890299353a9e9081fac431023e98e6b780dcd081: 210 tests, 196 passed, 14 skipped, zero failures/errors, exit 0. Pinned ES ImageIO.cpp uses FreeImage_GetFileTypeFromMemory and FreeImage_GetFileType; extensionless decoding is supported by the source design, actual NG/NE decoding and sandbox visibility remain unverified. Supervisor executable mode restored. Crash ordering remains open; no physical release approval.
