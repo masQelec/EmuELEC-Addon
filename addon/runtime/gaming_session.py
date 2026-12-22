@@ -36,6 +36,15 @@ def connection(gateway, boot, session):
     return client
 
 
+def bind_property(source, target):
+    """Quote one systemd BindReadOnlyPaths tuple, including game names with spaces."""
+    pair = f"{source}:{target}:norbind"
+    if any(char in pair for char in '\\\"\'\r\n\t'):
+        raise ValueError("Nombre de recurso incompatible con el montaje aislado")
+    return ('--property=BindReadOnlyPaths="' + pair + '"' if ' ' in pair
+            else '--property=BindReadOnlyPaths=' + pair)
+
+
 def token_for(library, system, game):
     return hashlib.sha256(f"{library}:{system}:{game}".encode()).hexdigest()
 
@@ -348,7 +357,7 @@ class Session:
                           "--property=BindsTo=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
                           "--property=After=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
                           "--property=StandardOutput=journal", "--property=StandardError=journal",
-                          *(f"--property=BindReadOnlyPaths={src}:{dst}:norbind" for src, dst in
+                          *(bind_property(src, dst) for src, dst in
                             (binds if binds is not None else [(source, target)])),
                           f"--property=LoadCredential=mixed-game:{credential.name}",
                           str(platform.root / "runtime/seccomp-launch"), "--frontend-diagnostic")

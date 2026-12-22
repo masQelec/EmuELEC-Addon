@@ -54,7 +54,8 @@ def launch(root):
             or not uuid_text(ticket.get("library")) or not matches(IDENTIFIER, ticket.get("game"))
             or not matches(SHA256, ticket.get("generation"))
             or type(ticket.get("bytes")) is not int or ticket["bytes"] <= 0
-            or (not remote and (ticket["bytes"] > MAX_ROM or not matches(SHA256, ticket.get("sha256"))))):
+            or (not remote and not direct and
+                    (ticket["bytes"] > MAX_ROM or not matches(SHA256, ticket.get("sha256"))))):
         raise ValueError("Credencial de GamingCloud inválida")
     lane = HANDOFF / ticket["reservation"]
     approved_bios = None
@@ -139,6 +140,6 @@ def launch(root):
 if __name__ == "__main__":
     try:
         sys.exit(launch(Path(__file__).absolute().parents[1]))
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, RuntimeError) as error:
         print(f"EmuELEC GamingCloud: {error}", flush=True)
         sys.exit(2)
