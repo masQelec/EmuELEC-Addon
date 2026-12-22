@@ -10,6 +10,7 @@ import time
 from uuid import uuid4
 
 from gaming_v1 import ProtocolError, unique_object, uuid_text
+from direct_content import EXTENSION, validate_offer, valid_hash
 
 VERSION = "gaming-mixed/1"
 MAX_ROM = 64 * 1024 * 1024
@@ -41,7 +42,7 @@ def canonical(value):
                        separators=(",", ":")) + "\n").encode()
 
 
-def parse_view(response, now):
+def parse_view(response, now, *, extended=False):
     if (response.get("result") != "OK" or not uuid_text(response.get("library"))
             or not matches(SHA256, response.get("generation")) or not matches(SHA256, response.get("digest"))
             or response.get("storage") not in STORAGE or not expires(response.get("expires_at"), now, 43200)
@@ -55,14 +56,20 @@ def parse_view(response, now):
             raise ProtocolError("Plataforma Cloud inválida")
         for game, row in games.items():
             if (not matches(IDENTIFIER, game) or not isinstance(row, dict)
-                    or set(row) != {"metadata", "images", "strategy", "availability"}
+                    or set(row) != ({"metadata", "images", "strategy", "availability",
+                                    "format", "romset", "content_set"} if extended else
+                                   {"metadata", "images", "strategy", "availability"})
+                    or (extended and (not isinstance(row["format"], str)
+                        or not matches(IDENTIFIER, row["format"])
+                        or (row["romset"] is not None and not matches(IDENTIFIER, row["romset"]))
+                        or type(row["content_set"]) is not bool))
                     or not isinstance(row["metadata"], dict) or not isinstance(row["images"], dict)
                     or not isinstance(row["metadata"].get("title"), str) or not row["metadata"]["title"].strip()
                     or not any(row["strategy"] == strategy and row["availability"] == state
                                for strategy, state in STRATEGIES)):
                 raise ProtocolError("Entrada Cloud inválida")
     return PinnedView(body["library"], body["generation"], response["expires_at"], body["platforms"],
-                      response["storage"])
+                      response["storage"], extended)
 
 
 @dataclass(frozen=True)
@@ -72,6 +79,7 @@ class PinnedView:
     expires_at: float
     platforms: dict
     storage: str
+    direct: bool = False
 
     def selection(self, system, game, now):
         if now >= self.expires_at:
@@ -92,6 +100,8 @@ class Mixed:
         self.session = session
         self.clock = clock
         self.preparation = ()
+        self.direct_content = False
+        self.direct_limits = None
 
     def call(self, operation, *, timeout=None, **fields):
         if timeout is None:
@@ -99,6 +109,8 @@ class Mixed:
                        20 if operation in {"prepare", "handoff", "attach", "release",
                                            "cancel", "reconcile"} else 2)
         identity = {} if operation == "capabilities" else {"boot": self.boot, "session": self.session}
+        if operation in {"open", "view"} and self.direct_content:
+            fields["extensions"] = [EXTENSION]
         request = {"version": VERSION, "operation": operation, **identity, **fields}
         try:
             raw = self.exchange(canonical(request), timeout)
@@ -115,17 +127,34 @@ class Mixed:
         return data
 
     def enabled(self):
-        response = self.call("capabilities")
+        response = self.call("capabilities", extensions=[EXTENSION])
         valid = (response["result"] == "OK" and type(response.get("gaming")) is int
                 and response["gaming"] == 1 and response.get("capabilities") == [VERSION]
                 and isinstance(response.get("preparation"), list)
                 and any(s in response["preparation"] for s in ("REMOTE_READ", "LOCAL_PREPARATION")))
+        if response.get("result") == "BLOCKED":
+            response = self.call("capabilities")
+            valid = (response["result"] == "OK" and type(response.get("gaming")) is int
+                     and response["gaming"] == 1 and response.get("capabilities") == [VERSION]
+                     and isinstance(response.get("preparation"), list)
+                     and any(x in response["preparation"] for x in
+                             ("REMOTE_READ", "LOCAL_PREPARATION")))
+        if valid and "extensions" in response:
+            limits = response.get("limits")
+            if (response["extensions"] != [EXTENSION] or not isinstance(limits, dict)
+                    or set(limits) != {"resources", "technical_bytes", "descriptor_bytes"}
+                    or any(type(limits[k]) is not int or limits[k] != expected
+                           for k, expected in (("resources", 32),
+                                               ("technical_bytes", 33554432),
+                                               ("descriptor_bytes", 262144)))):
+                raise ProtocolError("Capacidad direct-content/1 no acreditada")
+            self.direct_content, self.direct_limits = True, limits
         self.preparation = tuple(response["preparation"]) if valid else ()
         return valid
 
     def open(self):
         try:
-            return parse_view(self.call("open"), self.clock())
+            return parse_view(self.call("open"), self.clock(), extended=self.direct_content)
         except (TypeError, ValueError, OverflowError, RecursionError) as error:
             raise ProtocolError("Vista Cloud inválida") from error
 
@@ -139,11 +168,26 @@ class Mixed:
                 or (response["strategy"] == "LOCAL_PREPARATION" and
                     (response["bytes"] > MAX_ROM or not matches(SHA256, response.get("sha256"))))):
             raise ProtocolError("Reserva Cloud no acreditada")
+        if response.get("content_set") is True:
+            if (not self.direct_content or response["strategy"] != "REMOTE_READ"
+                    or not valid_hash(response.get("content_digest"))):
+                raise ProtocolError("Conjunto Cloud sin negociación")
+            return response["bytes"], None, response["content_digest"]
+        if "content_set" in response or "content_digest" in response:
+            raise ProtocolError("Respuesta Cloud con extensión inesperada")
         return response["bytes"], response["sha256"] if response["strategy"] == "LOCAL_PREPARATION" else None
 
-    def offered(self, response, selection, expected, cache):
+    def offered(self, response, selection, expected, cache, *, row=None):
         if self.prepared(response, selection, "OFFERED") != expected:
             raise ProtocolError("La oferta cambió el contenido preparado")
+        if len(expected) == 3:
+            if (not self.direct_content or row is None or
+                    row.get("content_set") is not True):
+                raise ProtocolError("Oferta Cloud no vinculada a vista RC5")
+            return validate_offer(response, system=selection["system"],
+                                  fmt=row["format"], romset=row["romset"],
+                                  prepared_bytes=expected[0], content_digest=expected[2],
+                                  limits=self.direct_limits)
         if expected[1] is None:
             from remote_content import remote_path
             return remote_path(response.get("source"), selection["system"])

@@ -22,6 +22,7 @@ from cloud_pilot import CACHE_OBJECT
 from gaming_catalog import frontend_view, image_index, publish_images
 from cloud_game import HANDOFF, UNIT
 from remote_content import FORMATS, open_remote, snapshot as remote_snapshot
+from direct_content import engine as direct_engine
 
 FRONTEND_GROUP = "/system.slice/masqelec-retro-frontend.service"
 GAME_GROUP = "/system.slice/" + UNIT
@@ -85,7 +86,18 @@ class Session:
                        for system, games in frontend_view(pinned)["systems"].items()
                        for game, row in games.items()
                        if system == "gba" and row["strategy"] == "LOCAL_PREPARATION"}
-        if navigation is not None:
+        if navigation is not None and getattr(client, "direct_content", False):
+            self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
+                           for game, row in navigation.games.items()
+                           if (self.remote and pinned.platforms.get(row["platform"], {}).get(game, {}).get("format")
+                               == row["format"] and
+                               pinned.platforms[row["platform"]][game].get("availability") == "UNVERIFIED"
+                               and pinned.platforms[row["platform"]][game].get("strategy") == "REMOTE_READ"
+                               and direct_engine(row["platform"], row["format"],
+                                   pinned.platforms[row["platform"]][game].get("romset"),
+                                   content_set=pinned.platforms[row["platform"]][game].get("content_set") is True)
+                               is not None)}
+        elif navigation is not None:
             self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
                            for game, row in navigation.games.items()
                            if ((row["format"] in FORMATS.get(row["platform"], ())
@@ -100,7 +112,7 @@ class Session:
     def projection(self):
         if self.navigation is not None:
             with self.navigation.projection(can_resolve=True, remote=self.remote, allowed=set(self.tokens) if self.remote else None,
-                                            paused=self.artwork_paused) as catalog:
+                                            paused=self.artwork_paused, pinned=self.pinned) as catalog:
                 yield catalog
             return
         with tempfile.TemporaryDirectory(prefix="masqelec-cloud-view-", dir="/run") as temporary:
@@ -165,7 +177,7 @@ class Session:
     def play(self, platform, system, game):
         if self.journal.state.get("mixed_reservation"):
             raise ProtocolError("Hay una reserva Cloud pendiente")
-        if system not in (FORMATS if self.remote else {"gba"}):
+        if system not in (set(FORMATS) | set(self.pinned.platforms) if self.remote else {"gba"}):
             return False
         try:
             if (self.navigation is not None and
@@ -209,7 +221,8 @@ class Session:
             print(f"EmuELEC: handoff Cloud rechazado: {offer.get('reason', 'BLOCKED')}", flush=True)
             self.cancel_pending(platform, reservation)
             return False
-        source = self.client.offered(offer, selection, expected, CACHE_OBJECT.parent)
+        source = self.client.offered(offer, selection, expected, CACHE_OBJECT.parent,
+                                     row=self.pinned.platforms.get(system, {}).get(game))
         if not self.remote:
             snapshot = TrustedTree(source.parent, (source.name,)).verify()
             if stat.S_IMODE(snapshot[source][2]) != 0o444 or stat.S_IMODE(snapshot[source.parent][2]) != 0o700:

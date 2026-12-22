@@ -48,7 +48,7 @@ REMOTE_SINGLE_FORMATS = {
              if ext not in REMOTE_SINGLE_EXCLUDED
              and ext in REMOTE_PLATFORM_FORMATS.get(system, LIBRETRO[options[0]][1])}
     for system, options in SYSTEM_ENGINES.items()
-    if system not in {"arcade", "fbneo", "mame", "mame2010", "sega32x", "nds", "n64", "dreamcast", "psp", "segacd"}
+    if system not in {"arcade", "fbneo", "mame", "mame2010", "dreamcast", "segacd"}
 }
 REMOTE_SINGLE_FORMATS = {system: formats for system, formats in REMOTE_SINGLE_FORMATS.items() if formats}
 

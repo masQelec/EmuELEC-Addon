@@ -13,6 +13,7 @@ from gaming_mixed import MAX_IMAGE, SHA256, canonical, matches
 from gaming_v1 import ProtocolError, unique_object, uuid_text
 from library import SYSTEM
 from remote_content import FORMATS
+from direct_content import engine as direct_engine
 from gaming_catalog import ART, EXTENSION, EDITORIAL, editorial, xml_text, artwork_ready
 
 VERSION = "gaming-navigation/1"
@@ -88,7 +89,8 @@ class Navigation:
             return None
         return response["game"]
 
-    def document(self, directory, *, can_resolve=False, remote=False, allowed=None):
+    def document(self, directory, *, can_resolve=False, remote=False, allowed=None,
+                 pinned=None):
         systems, assets = {}, {}
         label = {"OFFLINE": "sin conexión", "MOUNT_UNAVAILABLE": "montaje no disponible",
                  "UNVERIFIED": "GamingCloud"}[self.storage]
@@ -101,16 +103,29 @@ class Navigation:
                 path = directory / (image["sha256"] + EXTENSION[image["type"]])
                 metadata[ART[name]] = str(path)
                 assets[path] = image
-            strategy = ("REMOTE_READ" if remote and row["format"] in FORMATS.get(system, ()) else
+            signed = pinned.platforms.get(system, {}).get(game, {}) if pinned else {}
+            direct = bool(pinned is not None and pinned.direct)
+            direct_ok = (direct and signed.get("format") == row["format"]
+                         and signed.get("strategy") == "REMOTE_READ"
+                         and signed.get("availability") == "UNVERIFIED"
+                         and direct_engine(system, row["format"], signed.get("romset"),
+                                           content_set=signed.get("content_set") is True) is not None)
+            strategy = ("REMOTE_READ" if remote and
+                        (direct_ok or not direct and row["format"] in FORMATS.get(system, ())) else
                         "LOCAL_PREPARATION" if not remote and system == "gba" and row["format"] == "gba" else None)
             token = hashlib.sha256(f"{self.library}:{system}:{game}".encode()).hexdigest()
             if not can_resolve or (allowed is not None and token not in allowed):
                 strategy = None
             status = "GamingCloud" if self.storage == "UNVERIFIED" else "GamingCloud · " + label
             if strategy is None and self.storage == "UNVERIFIED":
-                if system not in FORMATS:
+                if direct and signed.get("availability") == "PREPARATION_UNSUPPORTED":
+                    reason = "faltan dependencias o política firmada de Cloud"
+                elif direct and direct_engine(system, row["format"], signed.get("romset"),
+                                              content_set=signed.get("content_set") is True) is None:
+                    reason = "núcleo o ROMset no habilitado en EmuELEC"
+                elif system not in FORMATS and not direct:
                     reason = "plataforma no habilitada en Cloud"
-                elif row["format"] not in FORMATS[system]:
+                elif row["format"] not in FORMATS.get(system, ()) and not direct:
                     reason = f'formato .{row["format"]} no habilitado en Cloud'
                 elif not can_resolve:
                     reason = "sesión sin admisión Cloud"
@@ -153,11 +168,13 @@ class Navigation:
                 continue
 
     @contextlib.contextmanager
-    def projection(self, *, can_resolve=False, remote=False, allowed=None, paused=None):
+    def projection(self, *, can_resolve=False, remote=False, allowed=None, paused=None,
+                   pinned=None):
         with tempfile.TemporaryDirectory(prefix="masqelec-cloud-view-", dir="/run") as tmp:
             directory = Path(tmp)
             directory.chmod(0o755)
-            doc, assets = self.document(directory, can_resolve=can_resolve, remote=remote, allowed=allowed)
+            doc, assets = self.document(directory, can_resolve=can_resolve, remote=remote, allowed=allowed,
+                                        pinned=pinned)
             catalog = directory / "catalog.json"
             catalog.write_text(json.dumps(doc, ensure_ascii=False))
             catalog.chmod(0o444)
