@@ -437,3 +437,16 @@ de 64 hex. Gaming v1 y el exportador legacy no cambian.
 - Catálogo local/USB: `sega32x` (alias `32x`, `.32x/.bin`), `nds` (alias `nintendods`, `.nds`), `n64` (alias `nintendo64`, `.n64/.z64/.v64`). Visible solo si el núcleo exacto está registrado; Cloud puede mostrar entradas pero no adquiere autoridad REMOTE_READ. Sin nuevos formatos de disco, 64DD ni DSi.
 - melonDS usa el fallback FreeBIOS descrito por el código libretro de la revisión fijada; incorporación de BIOS/firmware particulares, controles táctiles y compatibilidad real pendientes. N64 GLES y rendimiento/JIT, PicoDrive SH2 y guardados deben comprobarse en destino. No se alteran seccomp ni montajes; scraping automático para nuevos sistemas pendiente.
 - Validación host: 7 pruebas constructor, 3 overlay, 3 MAME y 2 preparación de candidato PASS. No se han ejecutado juegos ni generado ZIP en este entorno. Siguiente: empaquetar ambas ABI reutilizando frontend y runtime existentes, comprobar en MASTER NG coordinado y luego NE. Sin cambios Cloud, firmware o publicación para clientes.
+
+### ZIP de desarrollo con 15 núcleos — confirmación del mantenedor
+
+- Fuente `109d7fc6374ffb774c1d134d229922620101dc24`. Ambas ABI `BUILD_COMPLETE=1`, `MAME_LAB_OVERLAY=PASS`, `PLATFORM_LAB_OVERLAY=PASS`, frontend reutilizado, catálogo español PASS. Sin nueva compilación de los 15 núcleos.
+- NG: `audit/emuelec-1.0.13-109d7fc6374f-ng-lsg31ky5/script.emuelec.masqelec-1.0.13.zip`, SHA-256 `0be0dbcb224056a89faed1b678871027e6d8b53c04642a7b400aba576820bf6b`, manifiesto `3cafd2e44028b097b59d908b4937003be32d23326b8adf6cb75d20538b74db10`.
+- NE: `audit/emuelec-1.0.13-109d7fc6374f-ne-us3qmguy/script.emuelec.masqelec-1.0.13.zip`, SHA-256 `025d44c5c80012dcc8384d35c7ad1018075cd75fc610fc3251ed87e4aaaa9aeb`, manifiesto `1bee9373a055c2036c6c3e10ea07edf80b47cb39776e50cba718503891cf16cc`.
+- Paquetes de laboratorio no comerciales; no instalados ni homologados físicamente por este hito.
+
+### Siguiente lote: Dreamcast / PSP
+
+- Constructor independiente `tools/build-disc-cores.py`, revisiones fijadas por las recetas EmuELEC `flycastsa` (`bf2bd7efed41e9f3367a764c2d90fcaa9c38a1f9`) y `PPSSPPSDL` (`f8261ae7ff93baa30f94214965547ed0f124da14`), contrastadas con sus CMakeLists y gitmodules. Checkout Git por commit y submódulos selectivos por gitlink, no HEAD flotante; licencia principal verificada por blob. Nuevo directorio de auditoría, no modifica firmware ni los lotes previos.
+- Flycast Libretro GLES3, libzip/libchdr/zlib/zstd incluidos, sin SDL standalone ni Vulkan. PPSSPP Libretro GLES, FFmpeg del SDK (probe previo positivo para sus cabeceras/bibliotecas, versión/API aún por comprobar en CMake), libpng/libzip incluidos, no SDL standalone ni Vulkan. CMake aislado al sysroot, flags ARM32 hard-float y NE sin outlined atomics. Mantener distintas configuraciones y builds por ABI, exportaciones Libretro/ELF/NEEDED/recibos verificados al terminar.
+- Cinco pruebas host dirigidas PASS. Configuración y compilación cruzada pendientes en Ubuntu; no se amplía aún el catálogo, no se incorporan assets/BIOS ni se concede acceso GamingCloud. Si faltan dependencias o patches, examinar logs antes de ampliar el SDK. Ningún cambio Cloud o deployment.
