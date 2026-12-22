@@ -133,6 +133,7 @@ class EntrypointTrustTests(unittest.TestCase):
     def test_shared_prefix_and_required_scan_are_checked_once(self):
         extra = self.lib / "extra.py"
         extra.write_text("pass")
+        extra.chmod(0o644)
         tree = trust.TrustedTree(self.controller, ("addon.xml", "lib/gaming.py", "lib/extra.py"),
                                  scan=("lib",))
         seen = []

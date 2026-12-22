@@ -67,6 +67,7 @@ class Migration(unittest.TestCase):
         old_unit = new_unit.replace(str(self.parent).encode(), str(self.old.parent).encode())
         path = units / storage.MOUNT_UNIT
         path.write_bytes(old_unit)
+        path.chmod(0o644)
         calls = []
 
         def call(*args, **kwargs):

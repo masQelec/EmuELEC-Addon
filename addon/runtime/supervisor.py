@@ -1010,7 +1010,7 @@ def main():
         if exchange is not None:
             # The legacy diagnostic pilot is separate from the GamingCloud mixed hot path.
             pilot_command = installed_command(args.gaming_cloud_addon, pilot=True) if cloud_pilot else None
-            gaming = lambda boot, session: Gaming(exchange, boot, session=session, pilot=pilot_command)
+            gaming = lambda boot, session: Gaming(exchange, boot, session=session, pilot=pilot_command, ipc=gateway is not None)
         if (gateway is not None and (root / "platform.txt").read_text().strip() == "Amlogic-ng.arm"
                 and (root / "runtime/gaming_session.py").is_file()):
             from gaming_session import connection
@@ -1033,7 +1033,7 @@ def main():
                 gateways.append(Gateway())
             return gateways[0]
 
-        gaming = lambda boot, session: Gaming(recovery_gateway().gaming, boot, session=session)
+        gaming = lambda boot, session: Gaming(recovery_gateway().gaming, boot, session=session, ipc=True)
         if ((root / "platform.txt").read_text().strip() == "Amlogic-ng.arm"
                 and (root / "runtime/gaming_session.py").is_file()):
             from gaming_session import connection

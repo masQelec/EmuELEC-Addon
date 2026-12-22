@@ -128,8 +128,9 @@ def unique_object(fields):
 
 
 class Gaming:
-    def __init__(self, exchange, boot_id, *, session=None, timeout=3, pilot=None):
+    def __init__(self, exchange, boot_id, *, session=None, timeout=3, pilot=None, ipc=False):
         self.exchange = exchange
+        self.ipc = ipc
         self.boot = boot_id
         self.session = str(uuid4()) if session is None else session
         self.timeout = timeout
@@ -191,9 +192,11 @@ class Gaming:
                    "session_id": self.session}
         try:
             raw = self.exchange(json.dumps(request).encode(), self.timeout)
+            if not self.ipc:
+                raise ProtocolError("Historical CLI status must exit 2")
         except subprocess.CalledProcessError as error:
             # The emergency CLI exits nonzero for native ERROR responses.
-            if error.returncode != 2:
+            if self.ipc or error.returncode != 2:
                 raise ProtocolError("Historical Cloud status unavailable") from error
             raw = error.stdout
         if not isinstance(raw, bytes) or not 0 < len(raw) <= 16384:

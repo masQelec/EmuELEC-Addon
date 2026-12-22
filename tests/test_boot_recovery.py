@@ -47,6 +47,15 @@ class BootRecovery(unittest.TestCase):
                 Gaming(self.exchange(changes, status_code=code), BOOT,
                        session=SESSION).historical_session_absent("USB")
 
+    def test_ipc_historical_absence_requires_exact_native_response(self):
+        Gaming(self.exchange(status_code=0), BOOT, session=SESSION, ipc=True).historical_session_absent("USB")
+        for changes, code in (({}, 2), ({"boot_id": OLD}, 0),
+                              ({"session_id": OLD}, 0), ({"mode": "GAMING"}, 0),
+                              ({"reason": "RETIREMENT_PENDING"}, 0)):
+            with self.subTest(changes=changes, code=code), self.assertRaises(ProtocolError):
+                Gaming(self.exchange(changes, status_code=code), BOOT,
+                       session=SESSION, ipc=True).historical_session_absent("USB")
+
     def test_local_journal_reconciled_without_release_or_kodi_stop(self):
         with tempfile.TemporaryDirectory() as work:
             journal = Journal(Path(work), boot_id=BOOT)
