@@ -25,7 +25,6 @@ from cloud_game import HANDOFF, UNIT
 from remote_content import FORMATS, open_remote, open_declared, snapshot as remote_snapshot
 from direct_content import engine as direct_engine, OPTIONAL_CORES
 from engines import LIBRETRO
-from direct_content import engine as direct_engine
 
 FRONTEND_GROUP = "/system.slice/masqelec-retro-frontend.service"
 GAME_GROUP = "/system.slice/" + UNIT
@@ -81,18 +80,23 @@ def recover(client, journal, platform):
 
 
 def clear(journal, reservation):
+    if not uuid_text(reservation):
+        raise ProtocolError("Reserva Cloud inválida para limpieza")
     lane = HANDOFF / reservation
-    for name in ("attachment", *sorted({"content." + fmt for formats in FORMATS.values() for fmt in formats})):
-        (lane / name).unlink(missing_ok=True)
-    if lane.exists():
+    try:
         info = lane.lstat()
+    except FileNotFoundError:
+        pass
+    else:
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
                 or stat.S_IMODE(info.st_mode) != 0o755):
             raise PermissionError("Directorio de sesión Cloud no verificable")
-        if (lane / "roms").exists() or (lane / "bios").exists():
-            shutil.rmtree(lane)
-        else:
-            lane.rmdir()
+        # No worker remains alive when recovery/clear is called. Refuse any
+        # unexpected mount under the lane before removing staged placeholders.
+        from path_trust import read_mounts
+        if any(m.target.is_relative_to(lane) for m in read_mounts()):
+            raise PermissionError("Montaje Cloud todavía activo en el traspaso")
+        shutil.rmtree(lane)
     journal.write(journal.state["phase"], mixed_reservation=None)
 
 
@@ -232,6 +236,9 @@ class Session:
         try:
             response = self.client.call("prepare", timeout=20, **selection)
             expected = self.client.prepared(response, selection)
+            row = self.pinned.platforms.get(system, {}).get(game, {})
+            if getattr(self.client, "direct_content", False) is True and (row.get("content_set") is True) != (len(expected) == 3):
+                raise ProtocolError("Tipo de recurso distinto de la vista Cloud fijada")
             if (expected[1] is None) != self.remote:
                 raise ProtocolError("Estrategia Cloud distinta de la negociada")
         except (ProtocolError, OSError, ValueError, subprocess.SubprocessError) as error:
@@ -257,8 +264,8 @@ class Session:
             return False
         source = self.client.offered(offer, selection, expected, CACHE_OBJECT.parent,
                                      row=self.pinned.platforms.get(system, {}).get(game))
-        if self.remote and not isinstance(source, dict) and system not in FORMATS:
-            raise ProtocolError("El formato Cloud requiere un conjunto firmado")
+        extended_format = (row["format"] if self.remote and not isinstance(source, dict)
+                           and getattr(self.client, "direct_content", False) is True else None)
         if not self.remote:
             snapshot = TrustedTree(source.parent, (source.name,)).verify()
             if stat.S_IMODE(snapshot[source][2]) != 0o444 or stat.S_IMODE(snapshot[source.parent][2]) != 0o700:
@@ -291,7 +298,7 @@ class Session:
                     self.attach(platform, lane, binds[0][0], target, selection, expected,
                                 direct={**source, "files": signed_files}, binds=binds)
             elif self.remote:
-                with open_remote(source, system, expected[0]) as fd:
+                with open_remote(source, system, expected[0], extended_format=extended_format) as fd:
                     self.attach(platform, lane, Path(f"/proc/{os.getpid()}/fd/{fd}"), target,
                                 selection, expected, identity=remote_snapshot(fd))
             else:
@@ -363,6 +370,8 @@ class Session:
         ticket = {**selection, "boot": self.client.boot, "bytes": expected[0], "sha256": expected[1]}
         if identity is not None:
             ticket.update(strategy="REMOTE_READ", identity=identity, extension=target.suffix)
+            if getattr(self.client, "direct_content", False) is True:
+                ticket["extended_format"] = self.pinned.platforms[selection["system"]][selection["game"]]["format"]
         if direct is not None:
             ticket.update(strategy="DIRECT_CONTENT", content_set=True,
                           content_digest=expected[2], entrypoint=direct["entrypoint"],

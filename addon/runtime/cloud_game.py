@@ -19,7 +19,7 @@ from profiles import state_directory
 from dispatcher import ABI, artifacts, private_workspace, retroarch
 from engines import GATED, LIBRETRO
 from remote_content import FORMATS, verify_bound, snapshot as bound_snapshot
-from direct_content import (engine as direct_engine, validate_offer, verify_descriptor,
+from direct_content import (SINGLE, engine as direct_engine, validate_offer, verify_descriptor,
                             revision as signed_revision, MAX_TECHNICAL, MAX_DESCRIPTOR)
 
 UNIT = "masqelec-retro-game.service"
@@ -41,15 +41,18 @@ def verify_content(path, length, digest):
 
 def launch(root):
     with CREDENTIAL.open("rb") as stream:
-        raw = stream.read(32769)
-        if len(raw) > 32768:
+        raw = stream.read(65537)
+        if len(raw) > 65536:
             raise ValueError("Credencial de GamingCloud demasiado grande")
         ticket = json.loads(raw)
     direct = ticket.get("strategy") == "DIRECT_CONTENT"
     remote = ticket.get("strategy") == "REMOTE_READ"
     system = ticket.get("system")
+    extended = ticket.get("extended_format")
+    remote_formats = (FORMATS.get(system, ()) if extended is None else
+                      (extended,) if extended in SINGLE.get(system, (None, ()))[1] else ())
     if (ticket.get("boot") != Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-            or (not direct and system not in (FORMATS if remote else {"gba"}))
+            or (not direct and (not remote_formats if remote else system != "gba"))
             or not uuid_text(ticket.get("reservation"))
             or not uuid_text(ticket.get("library")) or not matches(IDENTIFIER, ticket.get("game"))
             or not matches(SHA256, ticket.get("generation"))
@@ -107,7 +110,7 @@ def launch(root):
         content = lane / detail["entrypoint"]
     elif remote:
         extension = ticket.get("extension")
-        if extension not in {"." + fmt for fmt in FORMATS[system]}:
+        if extension not in {"." + fmt for fmt in remote_formats}:
             raise ValueError("Formato Cloud inválido")
         content = lane / ("content" + extension)
         verify_bound(content, ticket["bytes"], ticket["identity"])
@@ -119,7 +122,8 @@ def launch(root):
         raise ValueError("GamingCloud de laboratorio requiere NG")
     abi, records = ABI[plan["platform"]], plan["sha256"]
     binary = artifacts(root, records, "bin/retroarch", abi)
-    engine = detail["engine"] if direct else GATED[system]
+    engine = (detail["engine"] if direct else
+              direct_engine(system, extended) if remote and extended is not None else GATED[system])
     core = artifacts(root, records, "cores/" + LIBRETRO[engine][0] + "_libretro.so", abi)
     conf = artifacts(root, records, "config/pcsx.cfg" if engine == "pcsx" else "config/nes.cfg")
     home = state_directory(os.environ["MASQELEC_DATA"])

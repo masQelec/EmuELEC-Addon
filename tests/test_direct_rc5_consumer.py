@@ -144,6 +144,45 @@ class Consumer(unittest.TestCase):
                         engine_records={"cores/mame2010_libretro.so": "signed"})
         self.assertEqual(len(valid.tokens), 1)
 
+    def test_extended_single_file_is_only_admitted_after_negotiation(self):
+        from remote_content import remote_path
+        client, _ = self.make_client()
+        self.assertTrue(client.enabled())
+        for system, fmt, core in (("psp", "iso", "ppsspp"),
+                                  ("n64", "z64", "mupen64plus-next"),
+                                  ("genesis", "md", "genesis-plus-gx")):
+            with self.subTest(system=system):
+                selected = dict(library=LIBRARY, generation=GENERATION,
+                                system=system, game="gc-" + "0" * 32,
+                                reservation=str(uuid4()))
+                base = dict(version="gaming-mixed/1", boot=BOOT, session=SESSION,
+                            **selected, strategy="REMOTE_READ", bytes=512, expires_at=180)
+                expected = client.prepared(dict(base, result="PREPARED"), selected)
+                path = str(ROOT / "roms" / system / ("demo." + fmt))
+                offer = dict(base, result="OFFERED", source=path)
+                row = dict(content_set=False, format=fmt, strategy="REMOTE_READ", romset=None)
+                self.assertEqual(client.offered(offer, selected, expected, ROOT, row=row),
+                                 Path(path))
+                self.assertEqual(engine(system, fmt), core)
+                with self.assertRaises(ValueError):
+                    remote_path(path, system)
+                with self.assertRaises(ProtocolError):
+                    client.offered(offer, selected, expected, ROOT,
+                                   row={**row, "content_set": True})
+                with self.assertRaises(ValueError):
+                    client.offered(dict(offer, source=path + ".cue"), selected,
+                                   expected, ROOT, row=row)
+
+    def test_frontend_passes_admitted_closure_to_root_bridge(self):
+        from dispatcher import cloud_launchable
+        for system in ("mame2010", "dreamcast", "fds", "segacd", "psp"):
+            self.assertTrue(cloud_launchable(SimpleNamespace(
+                source="cloud", strategy="REMOTE_READ", system=system)))
+            self.assertFalse(cloud_launchable(SimpleNamespace(
+                source="cloud", strategy="CLOUD_RESOURCE_UNVERIFIED", system=system)))
+        self.assertFalse(cloud_launchable(SimpleNamespace(
+            source="usb", strategy="REMOTE_READ", system="dreamcast")))
+
     def test_bind_paths_quote_spaces_and_reject_quotes(self):
         self.assertIn('"', bind_property("/proc/42/fd/8",
                     "/run/masqelec-mixed-game/x/roms/mame/Test Collection.zip"))

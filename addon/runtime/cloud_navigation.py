@@ -130,7 +130,7 @@ class Navigation:
                 elif not can_resolve:
                     reason = "sesión sin admisión Cloud"
                 elif allowed is not None and token not in allowed:
-                    reason = "núcleo no instalado o juego sin autorización"
+                    reason = "juego no habilitado: núcleo no instalado o sin autorización"
                 elif not remote and (system != "gba" or row["format"] != "gba"):
                     reason = "lectura remota no habilitada"
                 else:

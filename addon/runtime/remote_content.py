@@ -8,16 +8,18 @@ from path_trust import descriptor_mount, read_mounts
 
 ROOT = Path("/storage/emulators")
 from engines import REMOTE_SINGLE_FORMATS as FORMATS
-from direct_content import path as declared_path, revision as signed_revision
+from direct_content import path as declared_path, revision as signed_revision, SINGLE
 
 
-def remote_path(value, system):
+def remote_path(value, system, *, extended_format=None):
     if not isinstance(value, str) or any(ord(c) < 32 for c in value):
         raise ValueError("Ruta Cloud inválida")
     path = Path(value)
     base = ROOT / "roms" / system
-    if (system not in FORMATS or not path.is_relative_to(base)
-            or ".." in path.parts or path.suffix.lower()[1:] not in FORMATS[system]
+    formats = FORMATS.get(system, ()) if extended_format is None else (
+        (extended_format,) if extended_format in SINGLE.get(system, (None, ()))[1] else ())
+    if (not path.is_relative_to(base)
+            or ".." in path.parts or path.suffix.lower()[1:] not in formats
             or str(path) != value):
         raise ValueError("Ruta Cloud fuera del sistema autorizado")
     return path
@@ -38,8 +40,8 @@ def check(fd, mount, length):
 
 
 @contextmanager
-def open_remote(path, system, length):
-    path = remote_path(str(path), system)
+def open_remote(path, system, length, *, extended_format=None):
+    path = remote_path(str(path), system, extended_format=extended_format)
     with _opened(path, length) as fd:
         yield fd
 

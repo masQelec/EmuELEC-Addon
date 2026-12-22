@@ -117,7 +117,7 @@ class Mixed:
         try:
             raw = self.exchange(canonical(request), timeout)
             limit = {"open": MAX_VIEW, "view": MAX_VIEW,
-                     "image": (MAX_IMAGE + 2) // 3 * 4 + 16384}.get(operation, 16384)
+                     "image": (MAX_IMAGE + 2) // 3 * 4 + 16384}.get(operation, 65536 if self.direct_content and operation == "handoff" else 16384)
             if not isinstance(raw, bytes) or not 0 < len(raw) <= limit:
                 raise ValueError("Invalid mixed response size")
             data = json.loads(raw, object_pairs_hook=unique_object)
@@ -200,6 +200,12 @@ class Mixed:
                                   limits=self.direct_limits)
         if expected[1] is None:
             from remote_content import remote_path
+            if self.direct_content:
+                if (row is None or row.get("content_set") is not False
+                        or row.get("strategy") != "REMOTE_READ" or not row.get("format")):
+                    raise ProtocolError("Oferta simple no vinculada a vista RC5")
+                return remote_path(response.get("source"), selection["system"],
+                                   extended_format=row["format"])
             return remote_path(response.get("source"), selection["system"])
         source = cache / expected[1]
         if response.get("source") != str(source):

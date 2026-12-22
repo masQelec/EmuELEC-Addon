@@ -22,7 +22,7 @@ from storage import (SOURCE_PREFERENCES, USB_PROTECTION, local_source, observed_
                          observed_mounts, resolve_usb, validate_source_preferences)
 from library import combine, file_under, references
 from profiles import directory, read_profile, state_directory
-from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES, SYSTEM_FORMATS, REMOTE_SINGLE_FORMATS, OPTIONAL_SYSTEMS, installed_entries
+from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES, SYSTEM_FORMATS, OPTIONAL_SYSTEMS, installed_entries
 
 TOKEN = re.compile(r"[a-f0-9]{64}")
 ABI = {"Amlogic-ng.arm": (1, 40), "Amlogic-ne.aarch64": (2, 183)}
@@ -89,6 +89,13 @@ def select(entries, token, *, mixed=False):
         if entry.available:
             return entry
     raise ValueError("Game or source unavailable")
+
+
+def cloud_launchable(entry):
+    # The root-owned session projection and token bridge determine the
+    # actual eligible format, engine, ROMset and reservation, not the UI.
+    return entry.source == "cloud" and (entry.strategy == "REMOTE_READ" or
+            (entry.system == "gba" and entry.strategy == "LOCAL_PREPARATION"))
 
 
 def private_workspace(home, token):
@@ -663,8 +670,7 @@ def main():
     token = consume_marker(Path(options[0]))
     entry = select(entries, token, mixed=mixed is not None)
     if entry.source == "cloud":
-        if not ((entry.system == "gba" and entry.strategy == "LOCAL_PREPARATION") or
-                (entry.system in REMOTE_SINGLE_FORMATS and entry.strategy == "REMOTE_READ")):
+        if not cloud_launchable(entry):
             raise ValueError("Este juego Cloud aún no está disponible para ejecución")
         from gaming_catalog import launch_selection
 
