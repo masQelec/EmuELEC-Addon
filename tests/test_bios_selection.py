@@ -75,3 +75,24 @@ class BiosSelectionTests(unittest.TestCase):
             select_bios("mgba", {}, self.library)
         with self.assertRaises(ValueError):
             select_bios("mgba", {"bios": "../" + self.name, "bios_sha256": "0"*64}, self.library)
+
+    def test_nested_flycast_bios_and_symlink_rejection(self):
+        name = "dc/dc_boot.bin"
+        rules = {name: (len(self.data), hashlib.md5(self.data).hexdigest())}
+        with patch.dict(BIOS_RULES, {"flycast": rules}):
+            folder = self.library / "bios/dc"
+            folder.mkdir()
+            (folder / "dc_boot.bin").write_bytes(self.data)
+            self.assertEqual(select_bios("flycast", {}, self.library), (name, self.data))
+            def run(command, **_):
+                settings = Path(command[command.index("--appendconfig") + 1]).read_text()
+                path = Path(settings.split('system_directory = "')[1].split('"')[0])
+                self.assertEqual((path / name).read_bytes(), self.data)
+                return SimpleNamespace(returncode=0)
+            self.assertEqual(retroarch(["retroarch"], None, self.home, self.home, {},
+                                       "flycast", {}, run, library=self.library), 0)
+            folder.rename(folder.with_name("outside"))
+            folder.symlink_to(folder.with_name("outside"), target_is_directory=True)
+            with self.assertRaises(OSError):
+                select_bios("flycast", {}, self.library)
+            self.assertIsNone(select_bios("flycast", {}, None))

@@ -1,5 +1,6 @@
 """Resolve an opaque ES selection within the existing R09 handoff."""
 from dataclasses import replace
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -229,6 +230,7 @@ def launch_game(entry, source, home, root, engine_plan, profile, run, native, wo
 GBA_BIOS = {"gba_bios.bin": (16384, "a860e8c0b6d573d191e4ec7db1b1e4f6")}
 BIOS_RULES = {
     "mgba": GBA_BIOS, "gpsp": GBA_BIOS,
+    "flycast": {"dc/dc_boot.bin": (2097152, "e10c53c2f8b90bab96ead2d368858623")},
     "pcsx": {
         "scph5501.bin": (524288, "490f666e1afb15b7362b406ed1cea246"),
         "scph5502.bin": (524288, "32736f17079d0b2b7024407c39bd3050"),
@@ -240,28 +242,30 @@ BIOS_RULES = {
 
 def read_bios(root, name, size):
     """Read only from the selected library, without following links or submounts."""
+    parts = name.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError("Ruta de BIOS inválida")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    root_fd = os.open(root, flags)
-    try:
-        bios_fd = os.open("bios", flags, dir_fd=root_fd)
-        try:
-            mount = descriptor_mount(root_fd)
-            if descriptor_mount(bios_fd) != mount:
+    with ExitStack() as stack:
+        root_fd = os.open(root, flags)
+        stack.callback(os.close, root_fd)
+        mount = descriptor_mount(root_fd)
+        parent = root_fd
+        for part in ("bios", *parts[:-1]):
+            parent = os.open(part, flags, dir_fd=parent)
+            stack.callback(os.close, parent)
+            if descriptor_mount(parent) != mount:
                 raise ValueError("La BIOS está fuera de la biblioteca seleccionada")
-            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=bios_fd)
-            with os.fdopen(fd, "rb") as stream:
-                info = os.fstat(stream.fileno())
-                if (descriptor_mount(stream.fileno()) != mount or not stat.S_ISREG(info.st_mode)
-                        or info.st_size != size):
-                    raise ValueError(f"BIOS inválida: {name}")
-                data = stream.read(size + 1)
-                if len(data) != size:
-                    raise ValueError(f"BIOS incompleta: {name}")
-                return data
-        finally:
-            os.close(bios_fd)
-    finally:
-        os.close(root_fd)
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (descriptor_mount(stream.fileno()) != mount or not stat.S_ISREG(info.st_mode)
+                    or info.st_size != size):
+                raise ValueError(f"BIOS inválida: {name}")
+            data = stream.read(size + 1)
+            if len(data) != size:
+                raise ValueError(f"BIOS incompleta: {name}")
+            return data
 
 
 def select_bios(engine, profile, library):
@@ -303,6 +307,7 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
         bios = Path(temporary)
         if selected is not None:
             name, data = selected
+            (bios / name).parent.mkdir(parents=True, exist_ok=True)
             durable_replace(bios / name, data)
             if hashlib.sha256((bios / name).read_bytes()).digest() != hashlib.sha256(data).digest():
                 raise ValueError("Falló la copia de la BIOS")
