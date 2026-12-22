@@ -50,8 +50,12 @@ def verified_files(work, arch):
         mode, kind, oid = meta.split()
         name = raw_name.decode("utf-8")
         path = Path(name)
+        # The pinned web debugger is an optional gitlink, not a Libretro asset.
+        if (name, mode, kind, oid) == ("assets/debugger", b"160000", b"commit",
+                                      b"9776332f720c854ef26f325a0cf9e32c02115a9c"):
+            continue
         if mode not in {b"100644", b"100755"} or kind != b"blob" or path.parts[0] != "assets" or ".." in path.parts:
-            raise ValueError("Unexpected PPSSPP asset")
+            raise ValueError(f"Unexpected PPSSPP asset: {name} ({mode!r}, {kind!r})")
         data = subprocess.check_output(["git", "-C", str(source), "cat-file", "blob", oid.decode()])
         if hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest() != oid.decode():
             raise ValueError("PPSSPP asset blob mismatch")
