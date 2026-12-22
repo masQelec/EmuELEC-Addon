@@ -62,7 +62,9 @@ def parse_view(response, now, *, extended=False):
                     or (extended and (not isinstance(row["format"], str)
                         or not matches(IDENTIFIER, row["format"])
                         or (row["romset"] is not None and not matches(IDENTIFIER, row["romset"]))
-                        or type(row["content_set"]) is not bool))
+                        or type(row["content_set"]) is not bool
+                        or (row["content_set"] and row["romset"] is not None
+                            and row["strategy"] not in (None, "REMOTE_READ"))))
                     or not isinstance(row["metadata"], dict) or not isinstance(row["images"], dict)
                     or not isinstance(row["metadata"].get("title"), str) or not row["metadata"]["title"].strip()
                     or not any(row["strategy"] == strategy and row["availability"] == state
