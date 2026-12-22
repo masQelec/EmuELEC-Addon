@@ -21,7 +21,7 @@ from storage import (SOURCE_PREFERENCES, USB_PROTECTION, local_source, observed_
                          observed_mounts, resolve_usb, validate_source_preferences)
 from library import combine, file_under, references
 from profiles import directory, read_profile, state_directory
-from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES, REMOTE_SINGLE_FORMATS, MAME_SYSTEMS, installed_entries
+from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES, REMOTE_SINGLE_FORMATS, OPTIONAL_SYSTEMS, installed_entries
 
 TOKEN = re.compile(r"[a-f0-9]{64}")
 ABI = {"Amlogic-ng.arm": (1, 40), "Amlogic-ne.aarch64": (2, 183)}
@@ -446,7 +446,7 @@ def catalog_entries(available, settings, *, c13_view=None, engine_records=None):
     identities = {(row["source"], row["path"]): row["identity"]
                   for row in settings.get("identity_proofs", [])}
     entries = combine(available, cloud=c13_view, identity_proofs=identities)
-    if any(entry.source != "cloud" and entry.system in MAME_SYSTEMS for entry in entries):
+    if any(entry.source != "cloud" and entry.system in OPTIONAL_SYSTEMS for entry in entries):
         if engine_records is None:
             try:
                 engine_records = json.loads((Path(__file__).absolute().parents[1] / "engines.json").read_bytes())["sha256"]

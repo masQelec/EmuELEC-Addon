@@ -33,6 +33,10 @@ CORES = {
 
 
 REUSE_PINS = {
+    ("ne", "melonds"): (
+        "316a08d0ae3412e4f70199f73afa82369a3a5b7a06b08f0221bac84735ad7ce9",
+        "94a9ed024d3859793618152ea559a168bbcbb5e2",
+        {"libstdc++.so.6", "libm.so.6", "libgcc_s.so.1", "libc.so.6"}),
     ("ng", "picodrive"): (
         "89c9f2b88fe44e12dc43473249829fc92f394c9307903d33b934e7832c9f4f0d",
         "c0f5a3ca8346a5d12bc1a66214ff208aadc0abc0",
@@ -157,36 +161,45 @@ def build(work, core, arch, source, tools, sysroot, jobs):
     print(f"CORE_OK={arch}/{core} SHA256={receipt['sha256']} NEEDED={','.join(needed)}", flush=True)
 
 
-def reuse_candidate(retry, work, core, arch):
-    """Reuse only a previously reported, pinned successful binary (never arbitrary receipts)."""
-    pin = REUSE_PINS.get((arch, core))
-    if not retry_paths(retry) or pin is None:
-        return False
-    expected, license_blob, needed = pin
+def verified_artifact(source, core, arch):
+    """Check exact reported binaries, upstream notice and ABI before reuse or packaging."""
+    expected, license_blob, needed = REUSE_PINS[(arch, core)]
     repo, revision, archive, license_name, binary_name, _ = CORES[core]
-    source = next((directory / arch / core / "artifact" for directory in retry_paths(retry)
-                   if (directory / arch / core / "artifact").is_dir()), None)
-    if source is None:
-        return False
-    receipt = json.loads((source / "core-build.json").read_bytes())
+    raw = (source / "core-build.json").read_bytes()
+    receipt = json.loads(raw)
     binary = source / binary_name
     license_path = source / Path(license_name).name
+    data = binary.read_bytes()
     license_data = license_path.read_bytes()
     blob = hashlib.sha1(f"blob {len(license_data)}\0".encode() + license_data).hexdigest()
     if (receipt.get("arch") != arch or receipt.get("core") != core
             or receipt.get("source") != repo or receipt.get("revision") != revision
             or receipt.get("archive_sha256") != archive
-            or receipt.get("sha256") != expected or common.sha(binary) != expected
-            or receipt.get("bytes") != binary.stat().st_size
+            or receipt.get("sha256") != expected or hashlib.sha256(data).hexdigest() != expected
+            or receipt.get("bytes") != len(data)
             or set(receipt.get("needed", ())) != needed
-            or receipt.get("license_sha256") != common.sha(license_path)
+            or receipt.get("license_sha256") != hashlib.sha256(license_data).hexdigest()
             or blob != license_blob):
         raise ValueError(f"Prior core does not match the reviewed pin: {arch}/{core}")
     common.verify_elf(binary, arch)
+    return {binary_name: data, Path(license_name).name: license_data, "core-build.json": raw}
+
+
+def reuse_candidate(retry, work, core, arch):
+    """Reuse only previously reported, pinned successful binaries."""
+    pin = REUSE_PINS.get((arch, core))
+    if not retry_paths(retry) or pin is None:
+        return False
+    expected, _, needed = pin
+    source = next((directory / arch / core / "artifact" for directory in retry_paths(retry)
+                   if (directory / arch / core / "artifact").is_dir()), None)
+    if source is None:
+        return False
+    files = verified_artifact(source, core, arch)
     output = work / arch / core / "artifact"
     output.mkdir(parents=True)
-    for name in (binary_name, Path(license_name).name, "core-build.json"):
-        shutil.copyfile(source / name, output / name)
+    for name, data in files.items():
+        (output / name).write_bytes(data)
     (output.parent / "reuse.json").write_text(json.dumps({"source": str(source), "sha256": expected}) + "\n")
     print(f"CORE_REUSED={arch}/{core} SHA256={expected} NEEDED={','.join(sorted(needed))}", flush=True)
     return True

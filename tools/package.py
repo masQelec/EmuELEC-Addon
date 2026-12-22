@@ -175,9 +175,12 @@ def main():
     parser.add_argument("--es-source", required=True, type=Path,
                         help="repository containing the pinned EmulationStation source and Spanish PO")
     parser.add_argument("--mame-build", type=Path, help="explicit non-commercial MAME lab build directory")
+    parser.add_argument("--platform-build", type=Path, help="explicit platform lot for non-commercial lab use")
     args = parser.parse_args()
     from mame_overlay import verified_files
     mame = verified_files(args.mame_build, args.arch) if args.mame_build else {}
+    from platform_overlay import verified_files as platform_files
+    platforms = platform_files(args.platform_build, args.arch) if args.platform_build else {}
     base, out = args.runtime.resolve(strict=True), args.output.resolve()
     identity = XML.parse(ADDON / "addon.xml").getroot()
     if out.name != identity.get("id") or out.is_relative_to(base) or out.is_relative_to(ADDON):
@@ -220,15 +223,19 @@ def main():
             if name != "bin/emulationstation" and (name not in {"config/nes.cfg", "config/pcsx.cfg"} or not (ADDON / name).is_file()):
                 raise ValueError(f"Unexpected engine overlay: {name}")
             registry["sha256"][name] = records[name]
-    for name, data in mame.items():
+    if mame.keys() & platforms.keys():
+        raise ValueError("Overlapping core overlays")
+    for name, data in {**mame, **platforms}.items():
         if name in records or name in registry["sha256"]:
-            raise ValueError(f"Unexpected MAME overlay collision: {name}")
+            raise ValueError(f"Unexpected core overlay collision: {name}")
         install_data(out, records, name, data)
         if name.startswith("cores/"):
             (out / name).chmod(0o644)
             registry["sha256"][name] = records[name]
     if mame:
         print("MAME_LAB_OVERLAY=PASS", flush=True)
+    if platforms:
+        print("PLATFORM_LAB_OVERLAY=PASS", flush=True)
     install_data(out, records, registry_name,
                  (json.dumps(registry, indent=2, sort_keys=True) + "\n").encode())
     with Image.open(out / "resources/fanart.jpg") as fanart, Image.open(out / "resources/icon.png") as icon:

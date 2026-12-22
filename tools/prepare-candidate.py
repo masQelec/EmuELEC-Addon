@@ -64,6 +64,7 @@ def main():
     parser.add_argument("--frontend-build", type=Path, help="override discovery with an existing build receipt")
     parser.add_argument("--build-frontend", action="store_true", help="relink only if no matching receipt exists")
     parser.add_argument("--mame-build", type=Path, help="explicit non-commercial MAME lab build directory")
+    parser.add_argument("--platform-build", type=Path, help="explicit platform lot for non-commercial lab use")
     args = parser.parse_args()
     lab = args.lab_root.resolve(strict=True)
     if not (lab / "audit").is_dir():
@@ -98,6 +99,8 @@ def main():
                "--es-source", str(lab / "build/r13-es")]
     if args.mame_build:
         command.extend(["--mame-build", str(args.mame_build.resolve(strict=True))])
+    if args.platform_build:
+        command.extend(["--platform-build", str(args.platform_build.resolve(strict=True))])
     subprocess.run(command, check=True)
     archives = list(output.glob("script.emuelec.masqelec-*.zip"))
     if len(archives) != 1:
@@ -108,7 +111,8 @@ def main():
                "frontend_receipt": json.loads((frontend / "frontend-build.json").read_bytes()),
                "package_sha256": package.sha(archive),
                "package_manifest": package.sha(destination / "SHA256SUMS"),
-               "mame_lab_overlay": bool(args.mame_build)}
+               "mame_lab_overlay": bool(args.mame_build),
+               "platform_lab_overlay": bool(args.platform_build)}
     (output / "candidate.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
     print(f"ZIP={archive}\nBUILD_COMPLETE=1", flush=True)
 

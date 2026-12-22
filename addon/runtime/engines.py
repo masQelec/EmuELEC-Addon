@@ -11,6 +11,9 @@ LIBRETRO = {
     "fbneo": ("fbneo", (".zip",)),
     "mame2003-plus": ("mame2003_plus", (".zip",)),
     "mame2010": ("mame2010", (".zip",)),
+    "picodrive": ("picodrive", (".32x", ".bin")),
+    "melonds": ("melonds", (".nds",)),
+    "mupen64plus-next": ("mupen64plus_next", (".n64", ".z64", ".v64")),
 }
 SYSTEM_ENGINES = {
     "nes": ("fceumm",), "psx": ("pcsx",), "snes": ("snes9x",),
@@ -18,6 +21,7 @@ SYSTEM_ENGINES = {
     "megadrive": ("genesis-plus-gx",), "mastersystem": ("genesis-plus-gx",),
     "gamegear": ("genesis-plus-gx",), "gba": ("mgba", "gpsp"), "arcade": ("fbneo",),
     "fbneo": ("fbneo",), "mame": ("mame2003-plus",), "mame2010": ("mame2010",),
+    "sega32x": ("picodrive",), "nds": ("melonds",), "n64": ("mupen64plus-next",),
 }
 STANDALONE = {"psp": (".iso", ".cso")}
 GATED = {system: options[0] for system, options in SYSTEM_ENGINES.items()}
@@ -38,7 +42,7 @@ REMOTE_SINGLE_FORMATS = {
              if ext not in REMOTE_SINGLE_EXCLUDED
              and ext in REMOTE_PLATFORM_FORMATS.get(system, LIBRETRO[options[0]][1])}
     for system, options in SYSTEM_ENGINES.items()
-    if system not in {"arcade", "fbneo", "mame", "mame2010"}
+    if system not in {"arcade", "fbneo", "mame", "mame2010", "sega32x", "nds", "n64"}
 }
 REMOTE_SINGLE_FORMATS = {system: formats for system, formats in REMOTE_SINGLE_FORMATS.items() if formats}
 
@@ -46,7 +50,12 @@ REMOTE_SINGLE_FORMATS = {system: formats for system, formats in REMOTE_SINGLE_FO
 MAME_SYSTEMS = {"mame": "cores/mame2003_plus_libretro.so",
                 "mame2010": "cores/mame2010_libretro.so"}
 
+PLATFORM_SYSTEMS = {"sega32x": "cores/picodrive_libretro.so",
+                    "nds": "cores/melonds_libretro.so",
+                    "n64": "cores/mupen64plus_next_libretro.so"}
+OPTIONAL_SYSTEMS = {**MAME_SYSTEMS, **PLATFORM_SYSTEMS}
+
 
 def installed_entries(entries, records):
     return tuple(entry for entry in entries if entry.source == "cloud"
-                 or entry.system not in MAME_SYSTEMS or MAME_SYSTEMS[entry.system] in records)
+                 or entry.system not in OPTIONAL_SYSTEMS or OPTIONAL_SYSTEMS[entry.system] in records)
