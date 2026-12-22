@@ -27,7 +27,7 @@ CORES = {
         "license": "LICENSE.TXT", "license_blob": "1c3210d9d1eaf47cc33a1e0c451f4704a765852d",
         "modules": ["libretro/libretro-common", "ext/SPIRV-Cross", "ext/cpu_features", "ext/glslang",
                     "ext/libchdr", "ext/lua", "ext/naett", "ext/rapidjson", "ext/rcheevos",
-                    "ext/zstd", "ext/native/tools/prebuilt", "ext/OpenXR-SDK"],
+                    "ext/zstd", "ext/native/tools/prebuilt", "ext/OpenXR-SDK", "ext/miniupnp"],
         "target": "ppsspp_libretro",
     },
 }
@@ -119,6 +119,9 @@ def checkout(work, core):
         raise ValueError("License blob mismatch")
     if core == "ppsspp" and not (source / "ext/OpenXR-SDK/include/openxr/openxr.h").is_file():
         raise ValueError("Pinned OpenXR headers missing")
+    if core == "ppsspp" and not all((source / "ext/miniupnp/miniupnpc/include" / name).is_file()
+                                    for name in ("miniwget.h", "miniupnpc.h", "upnpcommands.h")):
+        raise ValueError("Pinned MiniUPnP headers missing")
     print(f"SOURCE_OK={core} REVISION={spec['revision']} SUBMODULES={len(status.splitlines())}", flush=True)
     return source, status
 

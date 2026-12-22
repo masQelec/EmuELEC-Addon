@@ -55,9 +55,10 @@ class DiscBuild(unittest.TestCase):
             self.assertEqual(opts["ARMV7"], "ON" if arch == "ng" else "OFF")
             self.assertEqual(opts["ARM64"], "OFF" if arch == "ng" else "ON")
             for key in ("USE_SYSTEM_LIBPNG", "USE_SYSTEM_LIBZIP", "USING_X11_VULKAN", "VULKAN",
-                        "HEADLESS", "UNITTEST", "OPENXR"):
+                        "HEADLESS", "UNITTEST", "OPENXR", "USE_MINIUPNPC"):
                 self.assertEqual(opts[key], "OFF")
         self.assertIn("ext/OpenXR-SDK", builder.CORES["ppsspp"]["modules"])
+        self.assertIn("ext/miniupnp", builder.CORES["ppsspp"]["modules"])
         self.assertNotIn("ffmpeg", builder.CORES["ppsspp"]["modules"])
         self.assertIn("libretro/libretro-common", builder.CORES["ppsspp"]["modules"])
 
