@@ -1,0 +1,2485 @@
+{
+  "schema_version": 1,
+  "revision": "bf2bd7efed41e9f3367a764c2d90fcaa9c38a1f9",
+  "source_blob": "7b12c1bbbea51fd6f71bf83a05e74159cb74bb19",
+  "games": [
+    {
+      "name": "gram2000",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "kick4csh",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "mvsc2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "mushike",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "qmegamis",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "shootopl",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "shootpl",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "shootplm",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "shootplmp",
+      "parent": "shootplm",
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "tduno2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "vtenis2c",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "shors2k2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "anpanman2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "anpanman2a",
+      "parent": "anpanman2",
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "mushikeo",
+      "parent": "mushike",
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "mushikk",
+      "parent": "mushike",
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "mushikc",
+      "parent": "mushik2e",
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "mushi2k3",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "mushik2k",
+      "parent": "mushik2e",
+      "bios": "naomi-ko-h",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "18wheelr",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "18wheelro",
+      "parent": "18wheelr",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "18wheelrt",
+      "parent": "18wheelr",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "18wheels",
+      "parent": "18wheelr",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "18wheelu",
+      "parent": "18wheelr",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "alpilot",
+      "parent": null,
+      "bios": "airlbios",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "alpilotj",
+      "parent": null,
+      "bios": "airlbios",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "alienfnt",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "alienfnta",
+      "parent": "alienfnt",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "capsnk",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "capsnka",
+      "parent": "capsnk",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "capsnkb",
+      "parent": "capsnk",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "crackndj",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "crakndj2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "crzytaxi",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "csmash",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "csmasho",
+      "parent": "csmash",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "cspike",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "deathcoxj",
+      "parent": "deathcox",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "deathcox",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "deathcoxo",
+      "parent": "deathcox",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "derbyo2k",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "derbyoc",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "derbyoc2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "derbyocw",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "drbyocwa",
+      "parent": "derbyocw",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "drbyocwb",
+      "parent": "derbyocw",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "drbyocwc",
+      "parent": "derbyocw",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "drbyocwt",
+      "parent": "derbyocw",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "doa2",
+      "parent": "doa2m",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "doa2a",
+      "parent": "doa2m",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "doa2m",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "dybb99",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "dybbnao",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "f355",
+      "parent": null,
+      "bios": "f355dlx",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "f355twin",
+      "parent": null,
+      "bios": "f355bios",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "f355twinp",
+      "parent": "f355twin",
+      "bios": "f355bios",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "f355twn2",
+      "parent": null,
+      "bios": "f355bios",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "ggram2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "ggx",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "gundmct",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "gunsur2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "gunsur2j",
+      "parent": "gunsur2",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "gwing2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "hmgeo",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "hotd2",
+      "parent": null,
+      "bios": "hod2bios",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "hotd2o",
+      "parent": "hotd2",
+      "bios": "hod2bios",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "hotd2e",
+      "parent": "hotd2",
+      "bios": "hod2bios",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "hotd2p",
+      "parent": "hotd2",
+      "bios": "hod2bios",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "inunoos",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "jambo",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "marstv",
+      "parent": null,
+      "bios": "naomi-jp-d",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "mazan",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "mazanu",
+      "parent": "mazan",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "mazanj",
+      "parent": "mazan",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "mushi2k4",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "mushi2k5",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "mushikep",
+      "parent": "mushike",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "mvsc2u",
+      "parent": "mvsc2",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "ninjaslt",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "ninjaslta",
+      "parent": "ninjaslt",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "ninjasltj",
+      "parent": "ninjaslt",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "ninjasltu",
+      "parent": "ninjaslt",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "oinori",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "otrigger",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "pjustica",
+      "parent": "pjustic",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "pjustic",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "pstone",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "pstone2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "pstone2b",
+      "parent": "pstone2",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "puyoda",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "ringout",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "ringouto",
+      "parent": "ringout",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "samba",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "sambaa",
+      "parent": "samba",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "sambap",
+      "parent": "samba",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "samba2k",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "sgtetris",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shangril",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shorse",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shorsel",
+      "parent": "shorse",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shorsem",
+      "parent": "shorse",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shorsep",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shorsepb",
+      "parent": "shorsep",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shorsepl",
+      "parent": "shorsep",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shorsepm",
+      "parent": "shorsep",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shorseps",
+      "parent": "shorsep",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shors2k1",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shors2k2m",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shors2k2s",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shors2k2l",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "shors2k2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "smlg99",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "slasho",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "smarinef",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "spawn",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "sstrkfgt",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "sstrkfgta",
+      "parent": "sstrkfgt",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "suchie3",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "tduno",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "tokyobus",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "totd",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "totdo",
+      "parent": "totd",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "toukon4",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "toyfight",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "virnba",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "virnbao",
+      "parent": "virnba",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "virnbap",
+      "parent": "virnba",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "virnbapa",
+      "parent": "virnba",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "vonot",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "vs2_2k",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "vs2_2ko",
+      "parent": "vs2_2k",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "vtennis",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "wrungp",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "wrungpo",
+      "parent": "wrungp",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "wldkicks",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "wldkicksj",
+      "parent": "wldkicks",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "wldkicksu",
+      "parent": "wldkicks",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "wldkickspj",
+      "parent": "wldkicks",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "wldkickspw",
+      "parent": "wldkicks",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "wwfroyal",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "zerogu2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "zombrvn",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "zombrvno",
+      "parent": "zombrvn",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "zombrvne",
+      "parent": "zombrvn",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "hopper",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "dygolfp",
+      "parent": "dygolf",
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "ntvmys",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "ausfache",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "asndynmt",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "asndynmto",
+      "parent": "asndynmt",
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "illvelo",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "manicpnc",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "mamonoro",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "mbaa",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "mbaao",
+      "parent": "mbaa",
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "mushi2eo",
+      "parent": "mushik2e",
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "mushik2e",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "mushik4e",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "mushik4t",
+      "parent": "mushik4e",
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "mushi2k61",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "mushi2k62",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "pokasuka",
+      "parent": "manicpnc",
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "radirgyn",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "rhytngk",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "sl2007",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "zunou",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "shorsepr",
+      "parent": null,
+      "bios": "naomi",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "azumanga",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0018"
+    },
+    {
+      "name": "bdrdown",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0023a"
+    },
+    {
+      "name": "cfield",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0025"
+    },
+    {
+      "name": "chocomk",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0014a"
+    },
+    {
+      "name": "cleoftp",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0012"
+    },
+    {
+      "name": "confmiss",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0001"
+    },
+    {
+      "name": "cvsgd",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0004"
+    },
+    {
+      "name": "cvs2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0008"
+    },
+    {
+      "name": "cvs2mf",
+      "parent": "cvs2",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0007a"
+    },
+    {
+      "name": "dragntr",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0030b"
+    },
+    {
+      "name": "dragntra",
+      "parent": "dragntr",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0030a"
+    },
+    {
+      "name": "dragntr2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0037a"
+    },
+    {
+      "name": "dragntr3",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0041a"
+    },
+    {
+      "name": "dygolf",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0009a"
+    },
+    {
+      "name": "ggxx",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0011"
+    },
+    {
+      "name": "ggxxac",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0041"
+    },
+    {
+      "name": "ggxxrl",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0019a"
+    },
+    {
+      "name": "ggxxrlo",
+      "parent": "ggxxrl",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0019"
+    },
+    {
+      "name": "ggxxsla",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0033a"
+    },
+    {
+      "name": "gundmgd",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0001"
+    },
+    {
+      "name": "gundmxgd",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0006"
+    },
+    {
+      "name": "ikaruga",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0010"
+    },
+    {
+      "name": "jingystm",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0037"
+    },
+    {
+      "name": "karous",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0040"
+    },
+    {
+      "name": "keyboard",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0017"
+    },
+    {
+      "name": "kurucham",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0034"
+    },
+    {
+      "name": "lupinsho",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0018a"
+    },
+    {
+      "name": "lupinshoo",
+      "parent": "lupinsho",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0018"
+    },
+    {
+      "name": "luptype",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0021a"
+    },
+    {
+      "name": "meltyb",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0039a"
+    },
+    {
+      "name": "meltybld",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0028c"
+    },
+    {
+      "name": "meltyblo",
+      "parent": "meltybld",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0028"
+    },
+    {
+      "name": "meltybo",
+      "parent": "meltyb",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0039"
+    },
+    {
+      "name": "moeru",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0013"
+    },
+    {
+      "name": "mok",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0022"
+    },
+    {
+      "name": "monkeyba",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0008"
+    },
+    {
+      "name": "psyvar2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0024"
+    },
+    {
+      "name": "puyofev",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0034"
+    },
+    {
+      "name": "puyofevj",
+      "parent": "puyofev",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0031"
+    },
+    {
+      "name": "puyofevp",
+      "parent": "puyofev",
+      "bios": "naomi",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "quizqgd",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0017"
+    },
+    {
+      "name": "radirgy",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0032a"
+    },
+    {
+      "name": "radirgyo",
+      "parent": "radirgy",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0032"
+    },
+    {
+      "name": "senko",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0030a"
+    },
+    {
+      "name": "senkoo",
+      "parent": "senko",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0030"
+    },
+    {
+      "name": "senkosp",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0038"
+    },
+    {
+      "name": "sfz3ugd",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0002"
+    },
+    {
+      "name": "shaktam",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0002b"
+    },
+    {
+      "name": "shaktamb",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0016"
+    },
+    {
+      "name": "shaktmsp",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0013"
+    },
+    {
+      "name": "shikgam2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0021"
+    },
+    {
+      "name": "slashout",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0004"
+    },
+    {
+      "name": "spkrbtl",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0005"
+    },
+    {
+      "name": "sprtjam",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0003"
+    },
+    {
+      "name": "ss2005",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0031a"
+    },
+    {
+      "name": "ss2005o",
+      "parent": "ss2005",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0031"
+    },
+    {
+      "name": "starseek",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0005"
+    },
+    {
+      "name": "takoron",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0042"
+    },
+    {
+      "name": "tetkiwam",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0020"
+    },
+    {
+      "name": "trgheart",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0036a"
+    },
+    {
+      "name": "trghearto",
+      "parent": "trgheart",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0036"
+    },
+    {
+      "name": "trizeal",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0026"
+    },
+    {
+      "name": "undefeat",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0035"
+    },
+    {
+      "name": "usagiym",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gdl-0022"
+    },
+    {
+      "name": "vathlete",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0019"
+    },
+    {
+      "name": "vtennis2",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0015a"
+    },
+    {
+      "name": "vtennisg",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0011"
+    },
+    {
+      "name": "wsbbgd",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "gds-0010"
+    },
+    {
+      "name": "mj1",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdp-10002b"
+    },
+    {
+      "name": "wccf116",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdp-10001c"
+    },
+    {
+      "name": "wccf1dup",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdp-10003"
+    },
+    {
+      "name": "wccf212e",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdv-10002"
+    },
+    {
+      "name": "wccf234j",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdv-10008"
+    },
+    {
+      "name": "wccf310j",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdv-10013"
+    },
+    {
+      "name": "wccf331e",
+      "parent": "wccf322e",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdv-10015"
+    },
+    {
+      "name": "wccf322e",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdv-10015p"
+    },
+    {
+      "name": "wccf331j",
+      "parent": "wccf341j",
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdv-10020"
+    },
+    {
+      "name": "wccf341j",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdv-10021"
+    },
+    {
+      "name": "wccf400j",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdv-10025"
+    },
+    {
+      "name": "wccf420e",
+      "parent": null,
+      "bios": "naomi",
+      "type": "GD",
+      "disk": "cdv-10027"
+    },
+    {
+      "name": "anmlbskt",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "anmlbskta",
+      "parent": "anmlbskt",
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "basschal",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "basschalo",
+      "parent": "basschal",
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "blokpong",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "claychal",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "demofist",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "dirtypig",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "dolphin",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "fotns",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "ftspeed",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "ggisuka",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "ggx15",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "kofnw",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "kofnwj",
+      "parent": "kofnw",
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "kofxi",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "kov7sprt",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "maxspeed",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "mslug6",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "ngbc",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "ngbcj",
+      "parent": "ngbc",
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "rangrmsn",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "rumblef",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "rumblefp",
+      "parent": "rumblef",
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "rumblef2",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "rumblf2p",
+      "parent": "rumblef2",
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "salmankt",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "samsptk",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "sprtshot",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "sushibar",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "vfurlong",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "waidrive",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "xtrmhunt",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "xtrmhnt2",
+      "parent": null,
+      "bios": "awbios",
+      "type": "AW",
+      "disk": null
+    },
+    {
+      "name": "vstrik3co",
+      "parent": "vstrik3c",
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "vstrik3c",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "wldrider",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "vf4cart",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "kingrt66",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "kingrt66p",
+      "parent": "kingrt66",
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "soulsurf",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "vf4evoct",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "clubkrto",
+      "parent": "clubkrt",
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "clubkrta",
+      "parent": "clubkrt",
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "clubkrtc",
+      "parent": "clubkrt",
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "clubkrt",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "clubkprz",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "clubkpzb",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "clubkpzbp",
+      "parent": "clubkpzb",
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "clubk2k3",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M1",
+      "disk": null
+    },
+    {
+      "name": "clubk2kp",
+      "parent": "clubk2k3",
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "clubk2kpa",
+      "parent": "clubk2k3",
+      "bios": "naomi2",
+      "type": "M2",
+      "disk": null
+    },
+    {
+      "name": "sgdrvsim",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "vstrik3",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0006"
+    },
+    {
+      "name": "vf4o",
+      "parent": "vf4",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0012"
+    },
+    {
+      "name": "vf4b",
+      "parent": "vf4",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0012b"
+    },
+    {
+      "name": "vf4",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0012c"
+    },
+    {
+      "name": "beachspi",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0014"
+    },
+    {
+      "name": "initd",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0020b"
+    },
+    {
+      "name": "initdo",
+      "parent": "initd",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0020"
+    },
+    {
+      "name": "vf4evo",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0024c"
+    },
+    {
+      "name": "vf4evob",
+      "parent": "vf4evo",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0024b"
+    },
+    {
+      "name": "vf4evoa",
+      "parent": "vf4evo",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0024a"
+    },
+    {
+      "name": "initdexp",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0025a"
+    },
+    {
+      "name": "initdexpo",
+      "parent": "initdexp",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0025"
+    },
+    {
+      "name": "initdv2j",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0026b"
+    },
+    {
+      "name": "initdv2jo",
+      "parent": "initdv2j",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0026"
+    },
+    {
+      "name": "initdv2ja",
+      "parent": "initdv2j",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0026a"
+    },
+    {
+      "name": "initdv2e",
+      "parent": "initdv2j",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0027"
+    },
+    {
+      "name": "clubkcyco",
+      "parent": "clubkcyc",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0029"
+    },
+    {
+      "name": "clubkcyc",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0029a"
+    },
+    {
+      "name": "initdv3j",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0032c"
+    },
+    {
+      "name": "initdv3jb",
+      "parent": "initdv3j",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0032b"
+    },
+    {
+      "name": "initdv3e",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0033"
+    },
+    {
+      "name": "vf4tuned",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0036f"
+    },
+    {
+      "name": "vf4tunedd",
+      "parent": "vf4tuned",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0036d"
+    },
+    {
+      "name": "vf4tuneda",
+      "parent": "vf4tuned",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0036a"
+    },
+    {
+      "name": "inidv3cy",
+      "parent": null,
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0039b"
+    },
+    {
+      "name": "inidv3ca",
+      "parent": "inidv3cy",
+      "bios": "naomi2",
+      "type": "GD",
+      "disk": "gds-0039a"
+    },
+    {
+      "name": "brickppl",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "bingogal",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "bingogals",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "dinoking",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "galilfac",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "isshoni",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "kingyo",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "lovebery",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "lovebero",
+      "parent": "lovebery",
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "magicpop",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "manpuku",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "ochaken",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "puyomedal",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "shateki",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "tetgiant",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "unomedal",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "westdrmg",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "dinokior",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": "mda-c0021"
+    },
+    {
+      "name": "dinoki25",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": "mda-c0047"
+    },
+    {
+      "name": "dinokich",
+      "parent": "dinoki25",
+      "bios": "segasp",
+      "type": "M4",
+      "disk": "mda-c0081"
+    },
+    {
+      "name": "dinoki4",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": "mda-c0061"
+    },
+    {
+      "name": "huhimage",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": "tsb0-sega00001"
+    },
+    {
+      "name": "kingyoch",
+      "parent": "kingyo",
+      "bios": "segasp",
+      "type": "M4",
+      "disk": "kingyo"
+    },
+    {
+      "name": "loveber3",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": "mda-c0042"
+    },
+    {
+      "name": "loveber3cn",
+      "parent": "loveber3",
+      "bios": "segasp",
+      "type": "M4",
+      "disk": "mda-c0071"
+    },
+    {
+      "name": "tetgiano",
+      "parent": "tetgiant",
+      "bios": "segasp",
+      "type": "M4",
+      "disk": "mda-c0076"
+    },
+    {
+      "name": "btlracer",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": null
+    },
+    {
+      "name": "monomedal",
+      "parent": null,
+      "bios": "segasp",
+      "type": "M4",
+      "disk": "mda-c0056a"
+    }
+  ]
+}
