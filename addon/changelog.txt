@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.14 · Candidato de desarrollo (no homologado)
+
+- Incorporado Beetle PCE Fast para NG y NE.
+- Soporte PC Engine mediante ROMs PCE.
+- Selección de núcleo arcade según romset.
+- MAME: FBNeo, MAME 2003 Plus y MAME 2010.
+- Neo Geo: FBNeo y MAME 2010.
+- Conservación del contrato Gaming v1.
+- Compatibilidad con Iconic ES original.
+- 18 núcleos Libretro por arquitectura.
+- Pendiente de homologación física NG y NE.
+
 ## 1.0.13 · Candidato de desarrollo (no homologado)
 
 - Alinea SRAM y slots del GBA USB preparado por broker con el nombre observado content.gba. Conserva los archivos legacy; pendiente carga física desde el menú del juego.

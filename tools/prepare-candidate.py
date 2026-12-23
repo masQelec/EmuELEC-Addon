@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 import package
 
@@ -85,7 +86,8 @@ def main():
     frontend = frontend_candidate(lab, args.arch, args.frontend_build)
     if frontend is None and not args.build_frontend:
         parser.error("No compatible frontend receipt; retry with --build-frontend to relink the pinned inputs")
-    output = Path(tempfile.mkdtemp(prefix=f"emuelec-1.0.13-{head[:12]}-{args.arch}-",
+    version = ET.parse(REPO / "addon/addon.xml").getroot().attrib["version"]
+    output = Path(tempfile.mkdtemp(prefix=f"emuelec-{version}-{head[:12]}-{args.arch}-",
                                   dir=lab / "audit"))
     print(f"SOURCE_HEAD={head}\nRUNTIME={runtime}\nOUTPUT={output}", flush=True)
     if frontend is None:
@@ -115,7 +117,10 @@ def main():
     if len(archives) != 1:
         raise RuntimeError("Expected exactly one verified Kodi ZIP")
     archive = archives[0]
+    if archive.name != f"script.emuelec.masqelec-{version}.zip":
+        raise RuntimeError("Package version mismatch")
     receipt = {"source_head": head, "architecture": args.arch,
+               "addon_version": version,
                "runtime_manifest": package.RUNTIME_MANIFEST[args.arch],
                "frontend_receipt": json.loads((frontend / "frontend-build.json").read_bytes()),
                "package_sha256": package.sha(archive),
