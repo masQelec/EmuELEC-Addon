@@ -177,6 +177,7 @@ def main():
     parser.add_argument("--mame-build", type=Path, help="explicit non-commercial MAME lab build directory")
     parser.add_argument("--platform-build", type=Path, help="explicit platform lot for non-commercial lab use")
     parser.add_argument("--disc-build", type=Path, help="explicit disc core development overlay")
+    parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
     args = parser.parse_args()
     from mame_overlay import verified_files
     mame = verified_files(args.mame_build, args.arch) if args.mame_build else {}
@@ -197,6 +198,8 @@ def main():
     records = {name: digest for name, digest in records.items()
                if name not in REMOVED and not name.startswith(LEGACY_PREFIXES)
                and not (args.arch == "ne" and name in NG_ONLY)}
+    if args.iconic_theme:
+        records = {name: digest for name, digest in records.items() if not name.startswith("bin/themes/")}
     out.mkdir(parents=True, mode=0o755)
     for name in records:
         target = out / name
@@ -205,6 +208,8 @@ def main():
     for source in sorted(ADDON.rglob("*")):
         name = source.relative_to(ADDON).as_posix()
         if not source.is_file() or "__pycache__" in source.parts or source.suffix == ".pyc":
+            continue
+        if args.iconic_theme and name.startswith("bin/themes/"):
             continue
         if args.arch == "ne" and name in NG_ONLY:
             continue
@@ -258,7 +263,12 @@ def main():
                 install_data(out, records, f"resources/{name}-{width}x{height}.bgra",
                              frame.tobytes("raw", "BGRA"))
     # Each bundled theme is self-contained when copied into userdata.
-    for name in ("emuelec-ligero", "emuelec-contraste"):
+    if args.iconic_theme:
+        from iconic_theme import assets
+        for name, data in assets(args.iconic_theme):
+            install_data(out, records, name, data)
+        print("ICONIC_ES=PASS", flush=True)
+    for name in (() if args.iconic_theme else ("emuelec-ligero", "emuelec-contraste")):
         image = BytesIO()
         Image.new("RGBA", (1, 1), (255, 255, 255, 255)).save(image, format="PNG")
         install_data(out, records, f"bin/themes/{name}/white.png", image.getvalue())

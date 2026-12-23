@@ -42,7 +42,8 @@ def selected_language(home):
 
 def defaults(home, root):
     themes = root / "bin/themes"
-    if not (themes / THEME / "theme.xml").is_file():
+    theme = "iconic-es" if (themes / "iconic-es/theme.xml").is_file() else THEME
+    if not (themes / theme / "theme.xml").is_file():
         return
     profile = home / ".emulationstation"
     profile.mkdir(mode=0o700, exist_ok=True)
@@ -87,7 +88,7 @@ def defaults(home, root):
         node = next((node for node in tree.findall("string") if node.get("name") == "ThemeSet"), None)
         if node is None:
             node = XML.SubElement(tree, "string", name="ThemeSet")
-        node.set("value", THEME)
+        node.set("value", theme)
         durable_replace(settings, XML.tostring(tree, encoding="utf-8"))
 
 if __name__ == "__main__":

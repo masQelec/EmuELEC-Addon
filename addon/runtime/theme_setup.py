@@ -15,6 +15,9 @@ DEFAULTS = ("emuelec-ligero", "emuelec-contraste")
 
 def seed(source, home):
     target = directory(home / "themes", home)
+    if (source / "iconic-es/theme.xml").is_file():
+        # The complete immutable theme is available through system.themes.
+        return
     for name in DEFAULTS:
         destination = target / name
         if os.path.lexists(destination):

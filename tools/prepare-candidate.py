@@ -66,6 +66,7 @@ def main():
     parser.add_argument("--mame-build", type=Path, help="explicit non-commercial MAME lab build directory")
     parser.add_argument("--platform-build", type=Path, help="explicit platform lot for non-commercial lab use")
     parser.add_argument("--disc-build", type=Path, help="explicit disc core development overlay")
+    parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
     args = parser.parse_args()
     lab = args.lab_root.resolve(strict=True)
     if not (lab / "audit").is_dir():
@@ -104,6 +105,8 @@ def main():
         command.extend(["--platform-build", str(args.platform_build.resolve(strict=True))])
     if args.disc_build:
         command.extend(["--disc-build", str(args.disc_build.resolve(strict=True))])
+    if args.iconic_theme:
+        command.extend(["--iconic-theme", str(args.iconic_theme.resolve(strict=True))])
     subprocess.run(command, check=True)
     archives = list(output.glob("script.emuelec.masqelec-*.zip"))
     if len(archives) != 1:
