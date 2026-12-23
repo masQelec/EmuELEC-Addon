@@ -15,6 +15,9 @@ def remote_path(value, system, *, extended_format=None):
     if not isinstance(value, str) or any(ord(c) < 32 for c in value):
         raise ValueError("Ruta Cloud inválida")
     path = Path(value)
+    if not path.is_relative_to(ROOT):
+        raise ValueError("Ruta Cloud fuera del almacén autorizado")
+    declared_path(str(path.relative_to(ROOT)))
     base = ROOT / "roms" / system
     formats = FORMATS.get(system, ()) if extended_format is None else (
         (extended_format,) if extended_format in SINGLE.get(system, (None, ()))[1] else ())

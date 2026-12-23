@@ -89,7 +89,8 @@ def engine(system, fmt, romset=None, *, content_set=False):
 
 def path(value):
     if (not isinstance(value, str) or not 1 <= len(value) <= 1024
-            or any(ord(char) < 32 or ord(char) == 127 or char in "\\:%?#" for char in value)):
+            or re.search(r"%[0-9a-fA-F]{2}", value)
+            or any(ord(char) < 32 or ord(char) == 127 or char in "\\:?#" for char in value)):
         raise ProtocolError("Ruta de recurso Cloud inválida")
     pieces = value.split("/")
     if (pieces[0] == "roms" and len(pieces) >= 3 or

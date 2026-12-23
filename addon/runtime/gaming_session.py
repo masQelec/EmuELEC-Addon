@@ -41,6 +41,7 @@ def bind_property(source, target):
     pair = f"{source}:{target}:norbind"
     if any(char in pair for char in '\\\"\'\r\n\t'):
         raise ValueError("Nombre de recurso incompatible con el montaje aislado")
+    pair = pair.replace("%", "%%")
     return ('--property=BindReadOnlyPaths="' + pair + '"' if ' ' in pair
             else '--property=BindReadOnlyPaths=' + pair)
 
