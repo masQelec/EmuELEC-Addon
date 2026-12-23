@@ -26,12 +26,14 @@ class EditorialPreparation(unittest.TestCase):
         self.data = b"\x89PNG\r\n\x1a\nsynthetic"
         self.sha = hashlib.sha256(self.data).hexdigest()
         (self.editorial / "media" / self.sha).write_bytes(self.data)
+        (self.editorial / "media" / self.sha).chmod(0o600)
         self.row = {"metadata": {"title": "Demo"}, "images": {"cover": {
             "type": "image/png", "bytes": len(self.data), "sha256": self.sha}}}
 
     def write(self, rows):
         (self.editorial / "index.json").write_text(json.dumps({
             "schema": "retrobat-editorial/1", "games": rows}))
+        (self.editorial / "index.json").chmod(0o600)
 
     def test_prepares_verified_path_free_batch(self):
         self.write({self.path: self.row, "roms/gba/Other.gba": self.row})

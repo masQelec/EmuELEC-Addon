@@ -5,6 +5,7 @@ from collections import Counter
 import hashlib
 from importlib.util import module_from_spec, spec_from_file_location
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -108,7 +109,8 @@ def stage_media(base, images, destination):
         sha = hashlib.sha256(data).hexdigest()
         target = destination / sha
         if not target.exists():
-            target.write_bytes(data)
+            with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+                stream.write(data)
         descriptors[role] = {"type": mime, "bytes": len(data), "sha256": sha}
     return descriptors
 
@@ -143,7 +145,8 @@ def stage(root, plan, output):
         library = temp / "library"
         editorial = temp / "editorial"
         media = editorial / "media"
-        media.mkdir(parents=True)
+        editorial.mkdir(mode=0o700)
+        media.mkdir(mode=0o700)
         index, files, counters = {}, {}, Counter()
         for row in plan["games"]:
             source = check_game(root, row)
@@ -188,6 +191,7 @@ def stage(root, plan, output):
         (temp / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
         (editorial / "index.json").write_text(json.dumps({"schema": "retrobat-editorial/1",
             "games": index}, ensure_ascii=False, indent=2) + "\n")
+        (editorial / "index.json").chmod(0o600)
         # A completed staged tree is published locally only after all checks.
         if output.exists() or output.is_symlink():
             raise ValueError("Output appeared while staging")
