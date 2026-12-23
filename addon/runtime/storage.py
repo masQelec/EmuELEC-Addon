@@ -25,7 +25,8 @@ USB_ALIASES = {"megadrive": ("genesis",), "psx": ("ps1", "playstation"),
                "nes": ("famicom",), "snes": ("sfc", "superfamicom"),
                "mame": ("mame2003-plus", "mame2003_plus"),
                "sega32x": ("32x",), "nds": ("nintendods",), "n64": ("nintendo64",),
-               "segacd": ("megacd",), "dreamcast": ("dc",), "psp": ("playstationportable",)}
+               "segacd": ("megacd",), "dreamcast": ("dc",),
+               "pcengine": ("pce", "turbografx16", "tg16"), "psp": ("playstationportable",)}
 
 
 @dataclass(frozen=True)

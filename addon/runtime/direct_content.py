@@ -35,6 +35,7 @@ SINGLE = {
     "n64": ("mupen64plus-next", {"n64", "z64", "v64"}),
     "nds": ("melonds", {"nds"}),
     "psp": ("ppsspp", {"iso", "cso"}),
+    "pcengine": ("mednafen-pce-fast", {"pce"}),
 }
 CLOSURES = {
     "nes": ("fceumm", {"fds"}),
@@ -53,11 +54,21 @@ CLOSURES = {
     "fba": ("fbneo", {"zip"}),
     "neogeo": ("fbneo", {"zip"}),
 }
+ARCADE_ROMSETS = {
+    "mame": frozenset({"fbneo", "mame2003-plus", "mame2010"}),
+    "neogeo": frozenset({"fbneo", "mame2010"}),
+    "mame2010": frozenset({"mame2010"}),
+    "mame2003": frozenset({"mame2003-plus"}),
+    "mame2003plus": frozenset({"mame2003-plus"}),
+    "arcade": frozenset({"fbneo"}),
+    "fbneo": frozenset({"fbneo"}),
+    "fba": frozenset({"fbneo"}),
+}
 ARCADE = {"mame", "mame2003", "mame2003plus", "mame2010",
           "arcade", "fbneo", "fba", "neogeo"}
 REQUIRED_BIOS = {"dreamcast", "segacd", "megacd"}
 OPTIONAL_CORES = {"mame2003-plus", "mame2010", "picodrive", "melonds",
-                  "mupen64plus-next", "flycast", "ppsspp"}
+                  "mupen64plus-next", "flycast", "ppsspp", "mednafen-pce-fast"}
 KINDS = {"primary", "parent", "arcade_bios", "chd", "track", "bios"}
 ALLOWED_TRACK = {".bin", ".img", ".raw", ".wav", ".aiff", ".aif", ".mp3",
                  ".flac", ".cdt", ".sbi", ".sub"}
@@ -74,6 +85,11 @@ def valid_hash(value):
 
 def engine(system, fmt, romset=None, *, content_set=False):
     """Match both platform and format; Cloud admission alone cannot add engines."""
+    if system in ARCADE:
+        return romset if content_set and fmt == "zip" and romset in ARCADE_ROMSETS.get(system, ()) else None
+    if system == "pcengine":
+        return "mednafen-pce-fast" if (content_set and fmt == "pce"
+                and romset == "mednafen-pce-fast") else None
     row = (CLOSURES.get(system) if content_set else None)
     if row is None or fmt not in row[1]:
         row = SINGLE.get(system)
@@ -82,8 +98,6 @@ def engine(system, fmt, romset=None, *, content_set=False):
     target, formats = row
     if fmt not in formats:
         return None
-    if system in ARCADE:
-        return target if content_set and romset == target else None
     return target if romset is None else None
 
 

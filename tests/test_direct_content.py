@@ -33,11 +33,29 @@ class DirectContent(unittest.TestCase):
         for s in ("mame", "mame2003plus", "arcade", "neogeo"):
             core = "mame2003-plus" if s.startswith("mame") else "fbneo"
             self.assertEqual(engine(s, "zip", core, content_set=True), core)
-            self.assertIsNone(engine(s, "zip", "mame2010", content_set=True))
+            self.assertEqual(engine(s, "zip", "mame2010", content_set=True),
+                             "mame2010" if s == "mame" else None)
         self.assertEqual(engine("nds", "nds", content_set=True), "melonds")
         self.assertEqual(engine("gba", "gba", content_set=True), "mgba")
         self.assertIsNone(engine("saturn", "chd", content_set=True))
         self.assertIsNone(engine("naomi", "zip", "flycast", content_set=True))
+
+    def test_signed_arcade_romset_is_not_substituted(self):
+        for system, accepted in (("mame", ("fbneo", "mame2003-plus", "mame2010")),
+                                 ("neogeo", ("fbneo", "mame2010"))):
+            for core in accepted:
+                with self.subTest(system=system, core=core):
+                    self.assertEqual(engine(system, "zip", core, content_set=True), core)
+            self.assertIsNone(engine(system, "zip", "invalid", content_set=True))
+            self.assertIsNone(engine(system, "zip", accepted[0], content_set=False))
+        self.assertIsNone(engine("neogeo", "zip", "mame2003-plus", content_set=True))
+
+    def test_pcengine_requires_exact_signed_romset(self):
+        self.assertEqual(engine("pcengine", "pce", "mednafen-pce-fast", content_set=True),
+                         "mednafen-pce-fast")
+        for romset, content_set in ((None, True), ("fbneo", True),
+                                    ("mednafen-pce-fast", False)):
+            self.assertIsNone(engine("pcengine", "pce", romset, content_set=content_set))
 
     def test_bios_parent_and_boundaries(self):
         data = offer()

@@ -11,6 +11,7 @@ LIBRETRO = {
     "fbneo": ("fbneo", (".zip",)),
     "mame2003-plus": ("mame2003_plus", (".zip",)),
     "mame2010": ("mame2010", (".zip",)),
+    "mednafen-pce-fast": ("mednafen_pce_fast", (".pce",)),
     "flycast": ("flycast", (".chd", ".gdi")),
     "ppsspp": ("ppsspp", (".iso", ".cso")),
     "picodrive": ("picodrive", (".32x", ".bin")),
@@ -22,7 +23,9 @@ SYSTEM_ENGINES = {
     "gb": ("gambatte",), "gbc": ("gambatte",),
     "megadrive": ("genesis-plus-gx",), "segacd": ("genesis-plus-gx",), "mastersystem": ("genesis-plus-gx",),
     "gamegear": ("genesis-plus-gx",), "gba": ("mgba", "gpsp"), "arcade": ("fbneo",),
-    "fbneo": ("fbneo",), "mame": ("mame2003-plus",), "mame2010": ("mame2010",),
+    "fbneo": ("fbneo",), "mame": ("mame2003-plus", "fbneo", "mame2010"),
+    "neogeo": ("fbneo", "mame2010"), "mame2010": ("mame2010",),
+    "pcengine": ("mednafen-pce-fast",),
     "dreamcast": ("flycast",), "psp": ("ppsspp",),
     "sega32x": ("picodrive",), "nds": ("melonds",), "n64": ("mupen64plus-next",),
 }
@@ -49,7 +52,7 @@ REMOTE_SINGLE_FORMATS = {
              and ext in REMOTE_PLATFORM_FORMATS.get(system, LIBRETRO[options[0]][1])}
     for system, options in SYSTEM_ENGINES.items()
     if system not in {"arcade", "fbneo", "mame", "mame2010", "dreamcast", "segacd",
-                      "psp", "sega32x", "nds", "n64"}
+                      "psp", "sega32x", "nds", "n64", "neogeo"}
 }
 REMOTE_SINGLE_FORMATS = {system: formats for system, formats in REMOTE_SINGLE_FORMATS.items() if formats}
 
@@ -60,8 +63,9 @@ MAME_SYSTEMS = {"mame": "cores/mame2003_plus_libretro.so",
 PLATFORM_SYSTEMS = {"sega32x": "cores/picodrive_libretro.so",
                     "nds": "cores/melonds_libretro.so",
                     "n64": "cores/mupen64plus_next_libretro.so"}
+PCE_SYSTEMS = {"pcengine": "cores/mednafen_pce_fast_libretro.so"}
 DISC_SYSTEMS = {"dreamcast": "cores/flycast_libretro.so", "psp": "cores/ppsspp_libretro.so"}
-OPTIONAL_SYSTEMS = {**MAME_SYSTEMS, **PLATFORM_SYSTEMS, **DISC_SYSTEMS}
+OPTIONAL_SYSTEMS = {**MAME_SYSTEMS, **PLATFORM_SYSTEMS, **DISC_SYSTEMS, **PCE_SYSTEMS}
 
 
 def installed_entries(entries, records):
