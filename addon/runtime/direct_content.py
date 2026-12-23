@@ -87,9 +87,13 @@ def engine(system, fmt, romset=None, *, content_set=False):
     return target if romset is None else None
 
 
+def encoded_octet(value):
+    return re.search(r"%[0-9a-fA-F]{2}", value) is not None
+
+
 def path(value):
     if (not isinstance(value, str) or not 1 <= len(value) <= 1024
-            or re.search(r"%[0-9a-fA-F]{2}", value)
+            or encoded_octet(value)
             or any(ord(char) < 32 or ord(char) == 127 or char in "\\:?#" for char in value)):
         raise ProtocolError("Ruta de recurso Cloud inválida")
     pieces = value.split("/")
