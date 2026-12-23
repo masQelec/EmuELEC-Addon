@@ -2,6 +2,8 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import hashlib
 import json
+import stat
+import os
 import tempfile
 import unittest
 
@@ -37,7 +39,11 @@ class EditorialPreparation(unittest.TestCase):
 
     def test_prepares_verified_path_free_batch(self):
         self.write({self.path: self.row, "roms/gba/Other.gba": self.row})
-        report = mod.prepare(self.editorial, self.mapping, self.output)
+        old = os.umask(0)
+        try:
+            report = mod.prepare(self.editorial, self.mapping, self.output)
+        finally:
+            os.umask(old)
         self.assertEqual(report["matched"], 1)
         self.assertEqual(report["unmatched"], ["roms/gba/Other.gba"])
         self.assertFalse(report["published"])
@@ -45,7 +51,11 @@ class EditorialPreparation(unittest.TestCase):
         raw = (folder / "editorial.json").read_bytes()
         self.assertEqual(hashlib.sha256(raw).hexdigest(), folder.name)
         self.assertEqual(set(json.loads(raw)["games"]), {self.key})
-        self.assertEqual((folder / "media" / self.sha).read_bytes(), self.data)
+        media = folder / "gaming" / "media" / "sha256" / self.sha[:2] / self.sha
+        self.assertEqual(media.read_bytes(), self.data)
+        self.assertFalse((folder / "media").exists())
+        for path in [self.output, *self.output.rglob("*")]:
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o700 if path.is_dir() else 0o600)
 
     def test_corrupt_media_rolls_back(self):
         self.write({self.path: self.row})

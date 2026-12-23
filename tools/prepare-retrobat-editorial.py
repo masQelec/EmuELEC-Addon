@@ -7,6 +7,7 @@ the mapping before export; this tool does not verify a Cloud signature.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -14,6 +15,11 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "addon" / "runtime"))
 from c13_incremental import (decode, validate_batch, check_media, hex_digest,
                              game_id, LIMIT, MEDIA_LIMIT, read_file, canonical)
+
+
+def private_write(path, data):
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as stream:
+        stream.write(data)
 
 
 def prepare(editorial, mapping, output):
@@ -53,14 +59,18 @@ def prepare(editorial, mapping, output):
         raw, expected = validate_batch({**base, "games": current})
         digest = hashlib.sha256(raw).hexdigest()
         folder = root / digest
-        folder.mkdir()
-        (folder / "editorial.json").write_bytes(raw)
-        media = folder / "media"
-        media.mkdir()
+        folder.mkdir(mode=0o700)
+        private_write(folder / "editorial.json", raw)
+        media = folder
+        for component in ("gaming", "media", "sha256"):
+            media = media / component
+            media.mkdir(mode=0o700)
         for sha, desc in expected.items():
             data = read_file(editorial / "media" / sha)
             check_media({sha: desc}, {sha: data})
-            (media / sha).write_bytes(data)
+            prefix = media / sha[:2]
+            prefix.mkdir(mode=0o700, exist_ok=True)
+            private_write(prefix / sha, data)
         batches.append({"sha256": digest, "games": len(current)})
     with tempfile.TemporaryDirectory(prefix=".c13-plan-", dir=output.parent) as temp:
         root = Path(temp) / "batches"
@@ -83,7 +93,7 @@ def prepare(editorial, mapping, output):
         report = {"generation": mapping["generation"], "matched": len(rows),
                   "unmatched": unmatched, "batches": batches,
                   "published": False}
-        (root / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+        private_write(root / "report.json", (json.dumps(report, indent=2) + "\n").encode("utf-8"))
         if output.exists() or output.is_symlink():
             raise ValueError("Output appeared")
         root.rename(output)
