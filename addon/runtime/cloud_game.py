@@ -160,7 +160,7 @@ def launch(root):
     return retroarch([str(binary), "--config", str(conf), "-L", str(core)], content,
                      workspace, home, environment, engine, {}, subprocess.run,
                      library=None if direct else home, asset_root=root, asset_records=records,
-                     approved_bios=approved_bios)
+                     approved_bios=approved_bios, video_selection=(system, key))
 
 
 if __name__ == "__main__":

@@ -24,13 +24,13 @@ RUNTIME_MANIFEST = {
 }
 NG_ONLY = {"runtime/cloud_pilot.py", "runtime/cloud_game.py", "runtime/cloud_navigation.py",
            "runtime/gaming_catalog.py", "runtime/gaming_session.py", "runtime/gaming_mixed.py",
-           "runtime/arcade_cache.py", "runtime/arcade_progress.py", "runtime/c13_incremental.py", "runtime/editorial_worker.py", "runtime/editorial_queue.py"}
+           "runtime/arcade_cache.py", "runtime/c13_incremental.py", "runtime/editorial_worker.py", "runtime/editorial_queue.py"}
 # Historical directories in the accredited base are replaced by the canonical flat runtime.
 LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
 REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
 FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
-FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch")
+FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch")
 
 ES_PO = "locale/lang/es_ES/LC_MESSAGES/emulationstation2.po"
 ES_PO_BLOB = "de476207ff585ddd89e7fb54b8000e1cc65a6023"
@@ -268,7 +268,7 @@ def main():
                                            fill="white", anchor="mm")
                 install_data(out, records, f"resources/{name}-{width}x{height}.bgra",
                              frame.tobytes("raw", "BGRA"))
-    if args.arch == "ng":
+    if args.arch in {"ng", "ne"}:
         # Import phase labels from the same consumer that renders the bounded panel.
         # The host package builder has PIL, but the firmware only needs raw pixels.
         sys.path.insert(0, str(ADDON / "runtime"))

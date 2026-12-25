@@ -14,9 +14,12 @@ PIN = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
 PATCH = Path(__file__).resolve().parent / "src/emulationstation.patch"
 PLATFORM_PATCH = PATCH.with_name("catalog-platforms.patch")
 MEDIA_PATCH = PATCH.with_name("editorial-image.patch")
+R21_PATCH = PATCH.with_name("frontend-r21.patch")
+PATCHES = (PATCH, PLATFORM_PATCH, MEDIA_PATCH, R21_PATCH)
 SCRAPER_UNITS = ("HttpReq.cpp", "ScreenScraper.cpp", "Scraper.cpp", "ScraperSearchComponent.cpp",
                  "GuiScraperStart.cpp")
-UNITS = SCRAPER_UNITS + ("FileData.cpp", "SystemData.cpp", "ViewController.cpp", "ImageIO.cpp")
+UNITS = SCRAPER_UNITS + ("FileData.cpp", "SystemData.cpp", "ViewController.cpp", "ImageIO.cpp",
+                          "GuiMenu.cpp", "GuiGameOptions.cpp", "GuiGamelistOptions.cpp", "SystemView.cpp")
 
 
 def main():
@@ -35,7 +38,7 @@ def main():
     archive = subprocess.check_output(["git", "-C", str(pinned), "archive", PIN, "es-app/src", "es-core/src"])
     with tarfile.open(fileobj=BytesIO(archive)) as inputs:
         inputs.extractall(source, filter="data")
-    for patch in (PATCH, PLATFORM_PATCH, MEDIA_PATCH):
+    for patch in PATCHES:
         subprocess.run(["git", "apply", "--unidiff-zero", "--ignore-space-change", str(patch)],
                        cwd=source, check=True)
 
@@ -76,7 +79,6 @@ def main():
         for obj in folder.glob("*.cpp.o"):
             replacements.setdefault(obj.name, obj)
     prior = lab / "audit/r18-exit" / args.arch
-    replacements["GuiMenu.cpp.o"] = prior / "GuiMenu.cpp.o"
     main_object = lab / ("build/r09-a9" if args.arch == "ng" else "audit/r14/ne")
     replacements["main.cpp.o"] = main_object / "main.cpp.o"
     core = dest / "libes-core.a"
@@ -92,7 +94,7 @@ def main():
         digest = hashlib.file_digest(binary, "sha256").hexdigest()
     receipt = {"arch": args.arch, "source": PIN, "sha256": digest,
                "patches": {patch.name: hashlib.sha256(patch.read_bytes()).hexdigest()
-                           for patch in (PATCH, PLATFORM_PATCH, MEDIA_PATCH)}}
+                           for patch in PATCHES}}
     (dest / "frontend-build.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
     print("FRONTEND_SHA256=" + digest)
 

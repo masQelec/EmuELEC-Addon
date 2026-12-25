@@ -11,13 +11,20 @@ from pathlib import Path
 import select
 import stat
 import struct
+import sys
 from threading import Event, Thread
 
-from arcade_cache import PHASES, validate_progress
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).absolute().parent))
+
 from splash_handoff import (FB_DEVICE, GET_VARIABLE, GET_FIXED, UNBLANK,
-                            Fixed, viewport, write_frame)
+                            Fixed, viewport, write_frame, show as show_splash)
+
+PHASES = {"VALIDATING", "CHECKING_CACHE", "FETCHING", "VERIFYING", "COMMITTING"}
 
 MESSAGES = {
+    "PREPARING_GAME": "Preparando juego…",
+    "PREPARING_CLOUD": "Comprobando recursos Cloud…",
     "VALIDATING": "Comprobando recursos…",
     "CHECKING_CACHE": "Comprobando caché…",
     "FETCHING": "Preparando juego…",
@@ -26,6 +33,7 @@ MESSAGES = {
     "CANCELLING": "Cancelando preparación…",
     "HANDOFF": "Preparando ejecución…",
     "VERIFYING_LOCAL": "Verificando archivos locales…",
+    "VERIFYING_CONTENT": "Verificando recursos del juego…",
     "LAUNCHING": "Iniciando juego…",
     "CACHE_ENOSPC": "Espacio de almacenamiento insuficiente",
     "CACHE_INTEGRITY_FAILED": "Error de integridad del contenido",
@@ -39,7 +47,7 @@ INPUT = struct.Struct("@llHHi")
 
 
 def dimensions(width, height):
-    return width * 3 // 4, height // 3
+    return width * 3 // 4, height // 4
 
 
 def panel_frame(image, width, height, progress):
@@ -59,17 +67,36 @@ def panel_frame(image, width, height, progress):
     return mutable
 
 
+def panel_targets(variable, fixed, layout):
+    """Update both exact Amlogic pages if the driver exposes a double buffer.
+
+    Never pan, change video modes, write padding or infer a third page.
+    The caller owns graphics only in the gap between ES and the game.
+    """
+    width, height, offset, stride = layout
+    offsets = (offset,)
+    if (list(variable[:4]) == [width, height, width, height * 2]
+            and variable[4] == 0 and variable[5] in (0, height)
+            and stride * height * 2 <= fixed.smem_len):
+        offsets = (0, stride * height)
+    w, h = dimensions(width, height)
+    for page in offsets:
+        target = page + (height - h - height // 16) * stride + ((width - w) // 2) * 4
+        yield w, h, target, stride
+
+
 class Display:
     def __init__(self, resources):
         self.resources = resources
         self.last = None
-        self.cleared = False
         self.available = True
 
     def show(self, phase, progress):
         if not self.available or phase not in MESSAGES:
             return
         if progress is not None:
+            # Cloud negotiation is NG-only; local/USB NE needs no Cloud module.
+            from arcade_cache import validate_progress
             progress = validate_progress(progress)
         key = (phase, progress)
         if key == self.last:
@@ -90,22 +117,23 @@ class Display:
                 if fixed.id != b"OSD FB" or not layout:
                     raise PermissionError("Viewport no acreditado")
                 width, height, offset, stride = layout
-                if not self.cleared:
-                    write_frame(fd, b"\x18\x18\x18\xff" * (width * height), layout)
-                    self.cleared = True
                 w, h = dimensions(width, height)
                 asset = self.resources / f"arcade-{phase}-{width}x{height}.bgra"
                 with asset.open("rb") as stream:
                     image = stream.read(w * h * 4 + 1)
                 panel = panel_frame(image, w, h, progress)
-                target = offset + ((height - h) // 2) * stride + ((width - w) // 2) * 4
-                write_frame(fd, panel, (w, h, target, stride))
+                # Preserve the game image around the panel instead of clearing
+                # the screen. The exact two-page layout is common on NG.
+                targets = tuple(panel_targets(variable, fixed, layout))
+                for target in targets:
+                    write_frame(fd, panel, target)
                 fcntl.ioctl(fd, UNBLANK, 0)
+                print(f"R21 PANEL phase={phase} viewport={width}x{height} pages={len(targets)}", flush=True)
             finally:
                 os.close(fd)
         except (OSError, ValueError) as error:
             self.available = False
-            print(f"EmuELEC: progreso gráfico arcade no disponible: {error}", flush=True)
+            print(f"EmuELEC: progreso gráfico no disponible: {error}", flush=True)
 
 
 class CancelInput:
@@ -160,3 +188,18 @@ class CancelInput:
         finally:
             for fd in fds:
                 os.close(fd)
+
+
+if __name__ == "__main__":
+    # Called synchronously by the wrapper after wait(ES), before USB commit.
+    assets = Path(__file__).absolute().parents[1] / "resources"
+    if sys.argv[1:] == ["RETURNING"]:
+        try:
+            if show_splash(assets, returning=True):
+                print("R21 RETURN_SCREEN", flush=True)
+        except (OSError, ValueError) as error:
+            print(f"EmuELEC: fondo de retorno no disponible: {error}", flush=True)
+    elif sys.argv[1:] == ["PREPARING_GAME"]:
+        Display(assets).show("PREPARING_GAME", None)
+    else:
+        sys.exit(2)

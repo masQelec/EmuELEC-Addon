@@ -405,8 +405,8 @@ class Session:
                 if response is None:
                     return False
                 print(f"R20 PREPARED reservation={reservation} monotonic={time.monotonic():.3f}", flush=True)
-                report("HANDOFF")
             else:
+                report("PREPARING_CLOUD")
                 response = self.client.call("prepare", timeout=20, **selection)
             expected = self.client.prepared(response, selection)
             row = self.pinned.platforms.get(system, {}).get(game, {})
@@ -414,6 +414,7 @@ class Session:
                 raise ProtocolError("Tipo de recurso distinto de la vista Cloud fijada")
             if (expected[1] is None) != self.remote:
                 raise ProtocolError("Estrategia Cloud distinta de la negociada")
+            report("HANDOFF")
         except (ProtocolError, OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"EmuELEC: prepare Cloud rechazado: {error}", flush=True)
             if is_cached:
@@ -469,8 +470,7 @@ class Session:
                 from contextlib import ExitStack
                 with ExitStack() as stack:
                     binds, signed_files = [], []
-                    if is_cached:
-                        report("VERIFYING_LOCAL")
+                    report("VERIFYING_LOCAL" if is_cached else "VERIFYING_CONTENT")
                     for item in source["files"]:
                         if "backing" in item:
                             fd = stack.enter_context(arcade_cache.open_cached(item,
@@ -483,16 +483,20 @@ class Session:
                         destination.touch(mode=0o400, exist_ok=False)
                         binds.append((Path(f"/proc/{os.getpid()}/fd/{fd}"), destination))
                         signed_files.append({**item, "identity": identity})
-                    if is_cached:
-                        report("LAUNCHING")
-                        platform.verify_graphics_released()
+                    report("LAUNCHING")
+                    platform.verify_graphics_released()
                     self.attach(platform, lane, binds[0][0], target, selection, expected,
                                 direct={**source, "files": signed_files}, binds=binds)
             elif self.remote:
+                report("VERIFYING_CONTENT")
                 with open_remote(source, system, expected[0], extended_format=extended_format) as fd:
+                    report("LAUNCHING")
+                    platform.verify_graphics_released()
                     self.attach(platform, lane, Path(f"/proc/{os.getpid()}/fd/{fd}"), target,
                                 selection, expected, identity=remote_snapshot(fd))
             else:
+                report("LAUNCHING")
+                platform.verify_graphics_released()
                 self.attach(platform, lane, source, target, selection, expected)
             while platform.unit_status(UNIT)[0] in {"active", "activating", "deactivating"}:
                 platform.check_pvr()

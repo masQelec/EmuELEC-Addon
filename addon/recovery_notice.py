@@ -64,5 +64,5 @@ def editorial_maintenance():
 
 if __name__ == "__main__":
     recovery_notice()
-    editorial_maintenance()
+    # R21: Cloud owns editorial maintenance; do not start the retired Kodi scraper.
 

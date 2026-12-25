@@ -29,6 +29,12 @@ ABI = {"Amlogic-ng.arm": (1, 40), "Amlogic-ne.aarch64": (2, 183)}
 
 
 
+def local_phase(phase):
+    if os.environ.get("MASQELEC_KODIELEC_MODE") and os.environ.get("MASQELEC_CATALOG"):
+        from arcade_progress import Display
+        Display(Path(__file__).absolute().parents[1] / "resources").show(phase, None)
+
+
 def key_for(entry):
     return hashlib.sha256(entry.key.encode()).hexdigest()
 
@@ -192,6 +198,7 @@ def launch_game(entry, source, home, root, engine_plan, profile, run, native, wo
     if engine == "native" and entry.system == "ports" and native:
         # The existing PortMaster/native registry owns executable, ABI and controller policy.
         file_under(source.library or source.roms, entry.path)
+        local_phase("LAUNCHING")
         return native(entry, profile, workspace)
     if engine == "standalone" and entry.system in STANDALONE:
         if entry.path.suffix.lower() not in STANDALONE[entry.system]:
@@ -227,10 +234,12 @@ def launch_game(entry, source, home, root, engine_plan, profile, run, native, wo
     for variable in ("LD_PRELOAD", "LD_AUDIT", "GLIBC_TUNABLES"):
         environment.pop(variable, None)
     if engine == "standalone":
+        local_phase("LAUNCHING")
         return run(command, cwd=workspace, env=environment, check=False).returncode
     return retroarch(command, entry.path if content is None else content, workspace, home, environment, engine, profile, run,
                      library=(source.library or source.volume) if source.identity.startswith("usb-") else home,
-                     workspace_root=boundary, portable=boundary != home, asset_root=root, asset_records=records)
+                     workspace_root=boundary, portable=boundary != home, asset_root=root, asset_records=records,
+                     video_selection=(entry.system, key_for(entry)), local_progress=True)
 
 
 # Known retail BIOS fingerprints from the Libretro core documentation.
@@ -348,7 +357,7 @@ def select_bios_files(engine, profile, library):
 
 def retroarch(command, content, workspace, home, environment, engine, profile, run, *, library=None,
               workspace_root=None, portable=False, asset_root=None, asset_records=None,
-              approved_bios=None):
+              approved_bios=None, video_selection=None, local_progress=False):
     """Give the core only the BIOS admitted for this game, never stale copies."""
     is_fds = engine == "fceumm" and content is not None and Path(content).suffix.lower() == ".fds"
     is_segacd = engine == "genesis-plus-gx" and content is not None and Path(content).suffix.lower() in {".cue", ".chd"}
@@ -388,7 +397,8 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
                     target.parent.mkdir(parents=True, exist_ok=True)
                     durable_replace(target, artifacts(asset_root, records, name).read_bytes())
         return run_retroarch(command, content, workspace, environment, run, bios,
-                             workspace_root or home, portable, home=home)
+                             workspace_root or home, portable, home=home,
+                             video_selection=video_selection, local_progress=local_progress)
 
 
 def broker_gba_save_paths(workspace):
@@ -416,7 +426,8 @@ def broker_gba_save_paths(workspace):
     return workspace / "content.srm", workspace / "content.state"
 
 
-def run_retroarch(command, content, workspace, environment, run, bios, workspace_root, portable, *, home=None):
+def run_retroarch(command, content, workspace, environment, run, bios, workspace_root, portable, *,
+                  home=None, video_selection=None, local_progress=False):
     remaps = workspace / "remaps"
     remaps.mkdir(mode=0o700, exist_ok=True)
     directory(remaps, workspace_root)
@@ -441,11 +452,18 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
                     'quit_press_twice = "false"\n')
         # USB captures travel with the save archive; Cloud captures remain private locally.
         extra.write(f'screenshot_directory = "{captures}"\n')
-        from retro_preferences import load, directives
+        from retro_preferences import load, native_values, launch_directives
         try:
-            extra.write(directives(load(profile_home)))
+            legacy = load(profile_home)
         except (OSError, ValueError):
-            print("EmuELEC: preferencias RetroArch no válidas; usando configuración base", flush=True)
+            legacy = {}
+            print("EmuELEC: preferencias RetroArch no válidas", flush=True)
+        try:
+            native = native_values(profile_home, *video_selection) if video_selection else {}
+        except (OSError, ValueError):
+            native = {}
+            print("EmuELEC: preferencias de vídeo ES no válidas", flush=True)
+        extra.write(launch_directives(legacy, native))
         extra.flush()
         save, state = workspace / "game.srm", workspace / "game.state"
         broker_gba = portable and content is not None and Path(content).name == "content.gba"
@@ -457,6 +475,8 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
                     "--savestate", str(state)]
         if content is not None:
             command.append(str(content))
+        if local_progress:
+            local_phase("LAUNCHING")
         status = run(command, cwd=workspace, env=environment, check=False).returncode
         if broker_gba and status == 0:
             print(f"R15 USB_GBA_SRAM_EXIT {save.name} bytes={save.stat().st_size if save.is_file() else 0}",
@@ -489,7 +509,8 @@ def native_launcher(root, home, source, plan, *, run=subprocess.run):
                 binary = verified("bin/retroarch", executable=True)
                 config = verified("config/nes.cfg")
                 return retroarch([str(binary), "--config", str(config), "-L", str(recipe.core)],
-                                 recipe.content, workspace, home, env, "port", {}, run)
+                                 recipe.content, workspace, home, env, "port", {}, run,
+                                 video_selection=(entry.system, key_for(entry)), local_progress=True)
             (workspace / "cache").mkdir(mode=0o700, exist_ok=True)
             directory(workspace / "cache", workspace)
             if recipe.content is not None:
@@ -675,6 +696,7 @@ def main():
         from gaming_catalog import launch_selection
 
         return launch_selection(token)
+    local_phase("VERIFYING_LOCAL")
     source, = (item for item in available if item.identity == entry.source)
     game_profile = {} if admitted == "USB" else settings.get("games", {}).get(token, {})
     return local_game(entry, source, home, root, engine_plan, game_profile,

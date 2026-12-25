@@ -523,3 +523,14 @@ RC17 direct and historical recovery paths. RC18 live contract testing,
 Ubuntu full regression, candidate packaging and physical validation remain
 required. Do not install on MASTER or distribute to clients until both
 projects have qualified their coordinated candidates.
+
+### R21 — presentation and video settings 1.0.17 (25/12/2026)
+
+Carlos confirms 1.0.16 installed and games run; arcade first/repeat PREPARE
+timings improved with Cloud RC18. Visual progress and first frame are not yet
+qualified. R21 addresses the native handoff, graphics panel, menu background,
+Libretro video settings and immediate Kodi return, and retires the obsolete
+Kodi scraper UI/idle scheduler. See [R21 presentation](R21-PRESENTATION.md).
+Cloud RC18 and 18 core binaries remain unchanged. Ubuntu full regression,
+new NG/NE frontend receipts, ZIP packaging and physical validation pending.
+No install or client distribution from this source change.

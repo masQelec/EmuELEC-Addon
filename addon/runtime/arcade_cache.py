@@ -12,6 +12,7 @@ import re
 import stat
 import time
 
+from arcade_progress import PHASES
 from direct_content import ARCADE, MAX_FILES, MAX_SIZE, valid_hash, validate_offer
 from gaming_v1 import ProtocolError
 from path_trust import LOCAL_FILESYSTEMS, TrustedTree, descriptor_mount, read_mounts
@@ -21,7 +22,6 @@ EXTENSION = "arcade-cache/1"
 CACHE_ROOT = Path("/storage/.kodi/userdata/addon_data/service.cloud.masqelec/gaming-arcade-cache-v1/objects")
 LIMITS = {"prepare_timeout_seconds": 900, "prepare_stall_seconds": 120,
           "status_poll_ms": 1000, "prepared_seconds": 120}
-PHASES = {"VALIDATING", "CHECKING_CACHE", "FETCHING", "VERIFYING", "COMMITTING"}
 IDENTITY_FIELDS = ("device", "inode", "mtime_ns", "ctime_ns")
 DECIMAL = re.compile(r"(?:0|[1-9][0-9]{0,19})")
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.17 · Candidato de desarrollo (no homologado)
+
+- Transición de lanzamiento con imagen y mensajes de preparación, sin borrar el fondo.
+- Ajustes de vídeo Libretro globales, por sistema y por juego en EmulationStation.
+- Pantalla completa por defecto, relación original/4:3/16:9 y escalado entero opcionales.
+- Reactivación del fondo al cerrar los menús y aviso inmediato de retorno a Kodi.
+- Retiradas las opciones de scraper y revisión editorial de los ajustes Kodi del addon.
+- Conservados los contratos y 18 núcleos del candidato 1.0.16.
+
 ## 1.0.16 · Candidato de desarrollo (no homologado)
 
 - Negociación opcional arcade-cache/1 con Cloud RC18; RC17 conserva el acceso directo.

@@ -1,0 +1,255 @@
+diff --git a/es-app/src/FileData.cpp b/es-app/src/FileData.cpp
+index 54e1c9c..61cb6eb 100644
+--- a/es-app/src/FileData.cpp
++++ b/es-app/src/FileData.cpp
+@@ -776,6 +776,10 @@ bool FileData::launchGame(Window* window, LaunchGameOptions options)
+ 			unlink(marker);
+ 			return false;
+ 		}
++		// Present the final game-image splash while ES still owns GLES.
++		// The wrapper updates progress only after this process has exited.
++		if (!request.empty() && !Settings::getInstance()->getBool("HideWindow"))
++			window->renderSplashScreen("Preparando juego…");
+ 		Utils::Platform::quitES();
+ 		return true;
+ 	}
+diff --git a/es-app/src/guis/GuiGameOptions.cpp b/es-app/src/guis/GuiGameOptions.cpp
+index 30af62b..66f862a 100644
+--- a/es-app/src/guis/GuiGameOptions.cpp
++++ b/es-app/src/guis/GuiGameOptions.cpp
+@@ -1,4 +1,5 @@
+ #include "Gamelist.h"
++#include <cstdlib>
+ #include "GuiGameOptions.h"
+ #include "guis/GuiGamelistFilter.h"
+ #include "scrapers/Scraper.h"
+@@ -533,14 +534,14 @@ GuiGameOptions::GuiGameOptions(Window* window, FileData* game) : GuiComponent(wi
+ 			}
+ 		}
+ 
+-		if (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::GAMESETTINGS))
++		if (std::getenv("MASQELEC_CATALOG") || ApiSystem::getInstance()->isScriptingSupported(ApiSystem::GAMESETTINGS))
+ 		{
+ 			auto srcSystem = game->getSourceFileData()->getSystem();
+ 			auto sysOptions = !mSystem->isGameSystem() ? srcSystem : mSystem;
+ 
+ 			if (game->getType() != FOLDER)
+ 			{
+-				if (srcSystem->hasFeatures() || srcSystem->hasEmulatorSelection())
++				if (std::getenv("MASQELEC_CATALOG") || srcSystem->hasFeatures() || srcSystem->hasEmulatorSelection())
+ 				{
+ 					mHasAdvancedGameOptions = true;
+ 					mMenu.addEntry(_("ADVANCED GAME OPTIONS"), false, [this, game]
+diff --git a/es-app/src/guis/GuiGamelistOptions.cpp b/es-app/src/guis/GuiGamelistOptions.cpp
+index 1e5e182..4f081e3 100644
+--- a/es-app/src/guis/GuiGamelistOptions.cpp
++++ b/es-app/src/guis/GuiGamelistOptions.cpp
+@@ -1,4 +1,5 @@
+ #include "Gamelist.h"
++#include <cstdlib>
+ #include "GuiGamelistOptions.h"
+ #include "guis/GuiGamelistFilter.h"
+ #include "scrapers/Scraper.h"
+@@ -270,7 +271,7 @@ GuiGamelistOptions::GuiGamelistOptions(Window* window, IGameListView* gamelist,
+ 			auto srcSystem = file->getSourceFileData()->getSystem();
+ 			auto sysOptions = !mSystem->isGameSystem() || mSystem->isGroupSystem() ? srcSystem : mSystem;
+ 
+-			bool showSystemOptions = ApiSystem::getInstance()->isScriptingSupported(ApiSystem::GAMESETTINGS) && (sysOptions->hasFeatures() || sysOptions->hasEmulatorSelection());
++			bool showSystemOptions = std::getenv("MASQELEC_CATALOG") || (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::GAMESETTINGS) && (sysOptions->hasFeatures() || sysOptions->hasEmulatorSelection()));
+ 			if (showSystemOptions)
+ 			{
+ 				mMenu.addGroup(_("OPTIONS"));
+diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
+index d154e1b..191d931 100644
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -258,7 +258,7 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+ 		if (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::WIFI))
+ 			addEntry(_("NETWORK SETTINGS").c_str(), true, [this] { openNetworkSettings(); }, "iconNetwork");
+ #else
+-		if (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::GAMESETTINGS))
++		if (std::getenv("MASQELEC_CATALOG") || ApiSystem::getInstance()->isScriptingSupported(ApiSystem::GAMESETTINGS))
+ 			addEntry(_("GAME SETTINGS").c_str(), true, [this] { openGamesSettings(); }, "iconGames");
+ 
+ 		addEntry(_("USER INTERFACE SETTINGS").c_str(), true, [this] { openUISettings(); }, "iconUI");
+@@ -3792,12 +3792,74 @@ void GuiMenu::addFeatures(const VectorEx<CustomFeature>& features, Window* windo
+ 	}
+ }
+ 
++// Only expose choices the masQelec Libretro dispatcher actually consumes.
++static void addMasqelecVideoSettings(Window* window, GuiSettings* menu, const std::string& scope)
++{
++	const bool global = scope == "global";
++	auto add = [window, menu, scope](const std::string& label, const std::string& suffix,
++		const std::vector<std::pair<std::string, std::string>>& values)
++	{
++		const std::string key = scope + "." + suffix;
++		const std::string stored = SystemConf::getInstance()->get(key);
++		auto choice = std::make_shared<OptionListComponent<std::string>>(window, label, false);
++		bool found = false;
++		for (const auto& value : values)
++		{
++			const bool selected = value.second == stored;
++			choice->add(value.first, value.second, selected);
++			found |= selected;
++		}
++		if (!found)
++			choice->selectFirstItem();
++		const auto initial = choice->getSelected();
++		menu->addWithLabel(label, choice);
++		menu->addSaveFunc([choice, key, last = initial]() mutable {
++			// Opening and closing a menu is not a request to change a setting.
++			// save() can also run when opening per-system settings.
++			const auto selected = choice->getSelected();
++			if (selected != last)
++			{
++				SystemConf::getInstance()->set(key, selected);
++				last = selected;
++			}
++		});
++	};
++	menu->addGroup("VIDEO (LIBRETRO)");
++	const std::string inherited = global ? "AUTO (PREDETERMINADO)" : "HEREDAR";
++	add(_("GAME ASPECT RATIO"), "ratio",
++		{{global ? "AUTO (PANTALLA COMPLETA)" : inherited, "auto"}, {"PANTALLA COMPLETA", "full"}, {"ORIGINAL (NÚCLEO)", "core"},
++		 {"4:3", "4/3"}, {"16:9", "16/9"}});
++	add(_("INTEGER SCALING (PIXEL PERFECT)"), "integerscale",
++		{{inherited, "auto"}, {_("ON"), "1"}, {_("OFF"), "0"}});
++	add(_("SMOOTH GAMES (BILINEAR FILTERING)"), "smooth",
++		{{inherited, "auto"}, {_("ON"), "1"}, {_("OFF"), "0"}});
++	add("SINCRONIZACIÓN VERTICAL (VSYNC)", "vsync",
++		{{inherited, "auto"}, {_("ON"), "1"}, {_("OFF"), "0"}});
++}
++
+ void GuiMenu::openGamesSettings() 
+ {
+ 	Window* window = mWindow;
+ 
+ 	auto s = new GuiSettings(mWindow, _("GAME SETTINGS").c_str());
+ 
++	if (std::getenv("MASQELEC_CATALOG"))
++	{
++		addMasqelecVideoSettings(window, s, "global");
++		s->addEntry(_("PER SYSTEM ADVANCED CONFIGURATION"), true, [s, window] {
++			s->save();
++			auto configuration = new GuiSettings(window, _("PER SYSTEM ADVANCED CONFIGURATION").c_str());
++			for (auto system : SystemData::sSystemVector)
++				if (!system->isCollection() && system->isGameSystem() && !system->isGroupSystem())
++					configuration->addEntry(system->getFullName(), true, [window, system] {
++						GuiMenu::popSystemConfigurationGui(window, system);
++					});
++			window->pushGui(configuration);
++		});
++		window->pushGui(s);
++		return;
++	}
++
+ 	s->addGroup(_("TOOLS"));
+ 
+ 	// Game List Update
+@@ -5414,7 +5476,14 @@ void GuiMenu::openQuitMenu_static(Window *window, bool quickAccessMenu, bool ani
+ 	{
+ 		auto confirm = [window] {
+ 			window->pushGui(new GuiMsgBox(window, _("RETURN TO KODI?"), _("YES"),
+-				[] { Utils::Platform::quitES(Utils::Platform::QuitMode::QUIT); },
++				[window] {
++					window->closeSplashScreen();
++					const char* background = std::getenv("MASQELEC_RETURN_BACKGROUND");
++					if (background)
++						window->setCustomSplashScreen(background, "Volviendo a Kodi…");
++					window->renderSplashScreen("Volviendo a Kodi…");
++					Utils::Platform::quitES(Utils::Platform::QuitMode::QUIT);
++				},
+ 				_("NO"), nullptr));
+ 		};
+ 		if (quickAccessMenu)
+@@ -5768,7 +5837,7 @@ void GuiMenu::popGameConfigurationGui(Window* mWindow, FileData* fileData)
+ {
+ 	popSpecificConfigurationGui(mWindow,
+ 		fileData->getName(),
+-		fileData->getConfigurationName(),
++		std::getenv("MASQELEC_CATALOG") ? fileData->getSourceFileData()->getConfigurationName() : fileData->getConfigurationName(),
+ 		fileData->getSourceFileData()->getSystem(),
+ 		fileData);
+ }
+@@ -6149,6 +6218,13 @@ void GuiMenu::popSpecificConfigurationGui(Window* mWindow, std::string title, st
+ 	if (fileData != nullptr)
+ 		systemConfiguration->setSubTitle(systemData->getFullName());
+ 
++	if (std::getenv("MASQELEC_CATALOG"))
++	{
++		addMasqelecVideoSettings(mWindow, systemConfiguration, configName);
++		mWindow->pushGui(systemConfiguration);
++		return;
++	}
++
+ 	std::string currentEmulator = fileData != nullptr ? fileData->getEmulator(false) : systemData->getEmulator(false);
+ 	std::string currentCore = fileData != nullptr ? fileData->getCore(false) : systemData->getCore(false);
+ 
+diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
+index a09aa0a..2558550 100644
+--- a/es-app/src/views/SystemView.cpp
++++ b/es-app/src/views/SystemView.cpp
+@@ -1528,6 +1528,15 @@ void SystemView::topWindow(bool isTop)
+ 
+ 	for (auto sb : mStaticBackgrounds)
+ 		sb->topWindow(isTop);
++
++	// Closing the last menu must reactivate the current system artwork,
++	// not wait for a cursor move to call activateExtras again.
++	if (isTop && isShowing() && !mScreensaverActive)
++	{
++		activateExtras(mCarousel.getCursorIndex());
++		for (auto sb : mStaticBackgrounds)
++			sb->onShow();
++	}
+ }
+ 
+ void SystemView::updateExtras(const std::function<void(GuiComponent*)>& func)
+diff --git a/es-app/src/views/ViewController.cpp b/es-app/src/views/ViewController.cpp
+index 8a385d6..fca83c4 100644
+--- a/es-app/src/views/ViewController.cpp
++++ b/es-app/src/views/ViewController.cpp
+@@ -509,7 +509,8 @@ bool ViewController::doLaunchGame(FileData* game, LaunchGameOptions options)
+ 	TextToSpeech::getInstance()->say(" ");
+ 
+ 	if (game->launchGame(mWindow, options))
+-		if (game->getSourceFileData()->getSystemName() == "windows_installers")
++		if ((std::getenv("MASQELEC_CATALOG") && std::getenv("MASQELEC_PILOT_HANDOFF")) ||
++			game->getSourceFileData()->getSystemName() == "windows_installers")
+ 			return true;
+ 
+ 	return false;
+@@ -651,6 +652,10 @@ void ViewController::launch(FileData* game, LaunchGameOptions options, Vector3f
+ 		{
+ 			if (doLaunchGame(game, options))
+ 			{
++				// ES is exiting for the admitted launcher; do not reload the
++				// catalogue or reverse the transition while the wrapper waits.
++				if (std::getenv("MASQELEC_CATALOG") && std::getenv("MASQELEC_PILOT_HANDOFF"))
++					return;
+ 				GuiComponent::isLaunchTransitionRunning = false;
+ 
+ 				Window* w = mWindow;
+@@ -671,6 +676,10 @@ void ViewController::launch(FileData* game, LaunchGameOptions options, Vector3f
+ 		{			
+ 			if (doLaunchGame(game, options))
+ 			{
++				// ES is exiting for the admitted launcher; do not reload the
++				// catalogue or reverse the transition while the wrapper waits.
++				if (std::getenv("MASQELEC_CATALOG") && std::getenv("MASQELEC_PILOT_HANDOFF"))
++					return;
+ 				GuiComponent::isLaunchTransitionRunning = false;
+ 
+ 				Window* w = mWindow;
+@@ -690,6 +699,10 @@ void ViewController::launch(FileData* game, LaunchGameOptions options, Vector3f
+ 		{			
+ 			if (doLaunchGame(game, options))
+ 			{
++				// ES is exiting for the admitted launcher; do not reload the
++				// catalogue or reverse the transition while the wrapper waits.
++				if (std::getenv("MASQELEC_CATALOG") && std::getenv("MASQELEC_PILOT_HANDOFF"))
++					return;
+ 				GuiComponent::isLaunchTransitionRunning = false;
+ 
+ 				Window* w = mWindow;

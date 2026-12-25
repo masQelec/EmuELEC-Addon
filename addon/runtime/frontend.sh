@@ -24,6 +24,7 @@ export HOME="$state" XDG_CONFIG_HOME="$state/.config" XDG_DATA_HOME="$state/.loc
 export XDG_RUNTIME_DIR="$runtime" XDG_CACHE_HOME="$runtime/cache"
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$state/bios"
 export MASQELEC_KODIELEC_MODE=1 MASQELEC_FRONTEND_PID=$$
+export MASQELEC_RETURN_BACKGROUND="$root/resources/fanart.jpg"
 export SDL_KODIELEC_UDEV_SCAN_ONLY=1 SDL_JOYSTICK_DISABLE_UDEV=1
 export SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1 SDL_JOYSTICK_HIDAPI=0
 if [ "$mode" = --diagnostic ] && [ -f /run/credentials/masqelec-retro-game.service/mixed-game ]; then
@@ -164,6 +165,15 @@ while :; do
         exit "$status"
     fi
     printf 'A6 ES_EXIT %s pid=%s\n' "$(cut -d' ' -f1 /proc/uptime)" "$frontend"
+    if [ "${mode:-}" = USB ] || [ "${mode:-}" = LOCAL ]; then
+        # The ES renderer has exited and no game/Kodi renderer is active.
+        # Show the next phase BEFORE the potentially slow USB commit.
+        if [ -f "$marker" ] && [ ! -L "$marker" ]; then
+            /usr/bin/python3 -IB "$root/runtime/arcade_progress.py" PREPARING_GAME || :
+        elif [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
+            /usr/bin/python3 -IB "$root/runtime/arcade_progress.py" RETURNING || :
+        fi
+    fi
     if [ "${mode:-}" = USB ]; then
         if /usr/bin/python3 -IB "$dispatch" commit; then
             :

@@ -973,6 +973,8 @@ def verify_trusted_install(root, *, pilot=False):
         if (root / "runtime/scraper_service.py").is_file():
             paths.extend(("runtime/scraper_service.py", "runtime/scraper_credentials.py"))
         paths.extend(("runtime/theme_setup.py", "runtime/retro_preferences.py"))
+        if (root / "runtime/arcade_progress.py").is_file() or (root / "runtime/gaming_session.py").is_file():
+            paths.append("runtime/arcade_progress.py")
         if (root / "runtime/gaming_ipc.py").is_file():
             paths.append("runtime/gaming_ipc.py")
             if (root / "runtime/media_ro.py").is_file():
@@ -981,7 +983,7 @@ def verify_trusted_install(root, *, pilot=False):
             paths.extend(("runtime/gaming_mixed.py",
                           "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
                           "runtime/cloud_pilot.py", "runtime/cloud_navigation.py", "runtime/remote_content.py",
-                          "runtime/direct_content.py", "runtime/arcade_cache.py", "runtime/arcade_progress.py"))
+                          "runtime/direct_content.py", "runtime/arcade_cache.py"))
     if pilot:
         paths.extend(("runtime/cloud_pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
     tree = TrustedTree(root, paths)
