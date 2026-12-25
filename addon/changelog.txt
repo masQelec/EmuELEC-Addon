@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.16 · Candidato de desarrollo (no homologado)
+
+- Negociación opcional arcade-cache/1 con Cloud RC18; RC17 conserva el acceso directo.
+- Preparación arcade asíncrona con progreso y cancelación, sin caché duplicada.
+- Verificación de digest, identidad, SHA256 y proyección RO de objetos locales.
+- Conservación de R19 y de los núcleos de ambas arquitecturas. Homologación física pendiente.
+
 ## 1.0.15 · Candidato de desarrollo (no homologado)
 
 - Negocia historical-recovery/1 para sesiones mixtas de boots anteriores.

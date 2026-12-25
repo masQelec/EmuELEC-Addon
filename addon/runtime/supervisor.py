@@ -200,7 +200,8 @@ class Supervisor:
         self.journal.write("FAILED", cloud_session=None, mixed_reservation=None,
                            restore_pending=False, frontend_pending=False,
                            cloud_retirement="historical_recovered", cloud_exit_failed=True,
-                           error="Previous boot interrupted Gaming")
+                           error="Previous boot interrupted Gaming",
+                           **({"mixed_cache": False} if state.get("mixed_cache") is True else {}))
 
     def retire_cloud(self):
         state = self.journal.state
@@ -980,7 +981,7 @@ def verify_trusted_install(root, *, pilot=False):
             paths.extend(("runtime/gaming_mixed.py",
                           "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
                           "runtime/cloud_pilot.py", "runtime/cloud_navigation.py", "runtime/remote_content.py",
-                          "runtime/direct_content.py"))
+                          "runtime/direct_content.py", "runtime/arcade_cache.py", "runtime/arcade_progress.py"))
     if pilot:
         paths.extend(("runtime/cloud_pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
     tree = TrustedTree(root, paths)
@@ -1212,7 +1213,8 @@ def main():
             # Let the boot service retry later, never clear someone else's state.
             return HISTORICAL_RETRY_EXIT
     if args.action == "recover":
-        if supervisor.historical_mixed_pending():
+        if (supervisor.historical_mixed_pending() or
+                journal.state.get("mixed_cache") is True and journal.state.get("mixed_reservation")):
             return HISTORICAL_RETRY_EXIT
         if not (journal.state["restore_pending"] or journal.state.get("cloud_session")
                 or journal.state.get("mixed_reservation")):

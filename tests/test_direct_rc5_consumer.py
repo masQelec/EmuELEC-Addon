@@ -68,8 +68,9 @@ class Consumer(unittest.TestCase):
         self.assertTrue(client.direct_content)
         pinned = client.open()
         self.assertTrue(pinned.direct)
-        self.assertEqual(calls[0]["extensions"], [EXTENSION])
+        self.assertEqual(calls[0]["extensions"], [EXTENSION, "arcade-cache/1"])
         self.assertEqual(calls[1]["extensions"], [EXTENSION])
+        self.assertEqual(calls[2]["extensions"], [EXTENSION])
         self.assertEqual(engine("mame2010", "zip", "mame2010", content_set=True),
                          "mame2010")
         tampered = mixed_view(True)
@@ -89,9 +90,9 @@ class Consumer(unittest.TestCase):
         self.assertTrue(client.enabled())
         self.assertFalse(client.direct_content)
         self.assertFalse(client.open().direct)
-        self.assertEqual(len(requests), 3)
-        self.assertNotIn("extensions", requests[1])
+        self.assertEqual(len(requests), 4)
         self.assertNotIn("extensions", requests[2])
+        self.assertNotIn("extensions", requests[3])
 
     def test_rc4_falls_back_to_unextended_open(self):
         client, calls = self.make_client(extended=False)
@@ -99,7 +100,7 @@ class Consumer(unittest.TestCase):
         self.assertFalse(client.direct_content)
         self.assertFalse(client.open().direct)
         self.assertEqual([item["operation"] for item in calls],
-                         ["capabilities", "capabilities", "open"])
+                         ["capabilities", "capabilities", "capabilities", "open"])
         self.assertNotIn("extensions", calls[-1])
 
     def test_direct_prepared_handoff_and_changed_digest(self):

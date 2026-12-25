@@ -24,7 +24,7 @@ RUNTIME_MANIFEST = {
 }
 NG_ONLY = {"runtime/cloud_pilot.py", "runtime/cloud_game.py", "runtime/cloud_navigation.py",
            "runtime/gaming_catalog.py", "runtime/gaming_session.py", "runtime/gaming_mixed.py",
-           "runtime/c13_incremental.py", "runtime/editorial_worker.py", "runtime/editorial_queue.py"}
+           "runtime/arcade_cache.py", "runtime/arcade_progress.py", "runtime/c13_incremental.py", "runtime/editorial_worker.py", "runtime/editorial_queue.py"}
 # Historical directories in the accredited base are replaced by the canonical flat runtime.
 LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
@@ -268,6 +268,23 @@ def main():
                                            fill="white", anchor="mm")
                 install_data(out, records, f"resources/{name}-{width}x{height}.bgra",
                              frame.tobytes("raw", "BGRA"))
+    if args.arch == "ng":
+        # Import phase labels from the same consumer that renders the bounded panel.
+        # The host package builder has PIL, but the firmware only needs raw pixels.
+        sys.path.insert(0, str(ADDON / "runtime"))
+        from arcade_progress import dimensions, MESSAGES, PHASES
+        for width, height in ((1280, 720), (1920, 1080)):
+            w, h = dimensions(width, height)
+            for phase, message in MESSAGES.items():
+                panel = Image.new("RGBA", (w, h), (24, 24, 24, 255))
+                draw = ImageDraw.Draw(panel)
+                draw.text((w // 2, h // 3), message, font=ImageFont.load_default(size=h // 7),
+                          fill="white", anchor="mm")
+                if phase in PHASES:
+                    draw.text((w // 2, h * 4 // 5), "ESC o SELECT para cancelar",
+                              font=ImageFont.load_default(size=h // 12), fill="#aaaaaa", anchor="mm")
+                install_data(out, records, f"resources/arcade-{phase}-{width}x{height}.bgra",
+                             panel.tobytes("raw", "BGRA"))
     # Each bundled theme is self-contained when copied into userdata.
     if args.iconic_theme:
         from iconic_theme import assets

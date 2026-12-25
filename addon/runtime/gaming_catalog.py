@@ -168,7 +168,9 @@ def publish_images(client, assets, done, paused=None):
 
 def launch_selection(token):
     from usb_persistence import frame
+    import time
 
+    print(f"R20 SELECTION_REQUEST monotonic={time.monotonic():.3f}", flush=True)
     with SOCKET_CREDENTIAL.open("rb") as stream:
         credential = json.loads(stream.read(4097))
     with socket.socket(socket.AF_UNIX) as peer:
@@ -177,4 +179,28 @@ def launch_selection(token):
         with peer.makefile("rwb") as stream:
             frame(stream, {"secret": credential["secret"], "token": token})
             peer.settimeout(None)
-            return 0 if frame(stream) == {"ok": True} else 2
+            from arcade_progress import CancelInput, Display, ERRORS, MESSAGES, PHASES
+            display = Display(Path(__file__).absolute().parents[1] / "resources")
+            cancel = CancelInput(lambda: peer.sendall(b"C"))
+            error_shown = False
+            try:
+                while True:
+                    message = frame(stream)
+                    if isinstance(message, dict) and set(message) == {"phase", "progress"}:
+                        phase = message["phase"]
+                        if phase not in MESSAGES:
+                            raise ValueError("Fase gráfica arcade desconocida")
+                        if phase in PHASES:
+                            cancel.start()
+                        else:
+                            cancel.close()
+                        display.show(phase, message["progress"])
+                        if phase in {"HANDOFF", "LAUNCHING"}:
+                            peer.sendall(b"A")
+                        error_shown = phase in ERRORS
+                        continue
+                    if error_shown:
+                        time.sleep(2)
+                    return 0 if message == {"ok": True} else 2
+            finally:
+                cancel.close()

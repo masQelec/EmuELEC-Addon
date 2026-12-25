@@ -7,6 +7,7 @@ import os
 import shutil
 from pathlib import Path
 import secrets
+import select
 import socket
 import stat
 import struct
@@ -25,6 +26,7 @@ from cloud_game import HANDOFF, UNIT
 from remote_content import FORMATS, open_remote, open_declared, snapshot as remote_snapshot
 from direct_content import engine as direct_engine, OPTIONAL_CORES
 from engines import LIBRETRO
+import arcade_cache
 
 FRONTEND_GROUP = "/system.slice/masqelec-retro-frontend.service"
 GAME_GROUP = "/system.slice/" + UNIT
@@ -73,9 +75,16 @@ def recover(client, journal, platform):
     if not uuid_text(reservation):
         raise ProtocolError("El diario contiene una reserva Cloud inválida")
     exited(platform)
+    cached = journal.state.get("mixed_cache") is True
+    if cached:
+        # Never discard an async reservation because a restarted provider
+        # reports it unknown. The provider must attest terminal retirement.
+        from path_trust import read_mounts
+        if any(m.target == HANDOFF or m.target.is_relative_to(HANDOFF / reservation) for m in read_mounts()):
+            raise PermissionError("Proyección arcade pendiente")
     response = client.call("reconcile", reservation=reservation)
     if response["result"] not in {"RELEASED", "CANCELLED"} and not (
-            response["result"] == "BLOCKED" and response.get("reason") == "RESERVATION_UNKNOWN"):
+            not cached and response["result"] == "BLOCKED" and response.get("reason") == "RESERVATION_UNKNOWN"):
         raise ProtocolError("La reserva Cloud sigue pendiente de recuperación")
     clear(journal, reservation)
 
@@ -112,8 +121,9 @@ def clear_handoff(reservation, *, historical=False):
 
 
 def clear(journal, reservation):
-    clear_handoff(reservation)
-    journal.write(journal.state["phase"], mixed_reservation=None)
+    clear_handoff(reservation, **({"historical": True} if journal.state.get("mixed_cache") is True else {}))
+    journal.write(journal.state["phase"], mixed_reservation=None,
+                  **({"mixed_cache": False} if journal.state.get("mixed_cache") is True else {}))
 
 
 class Session:
@@ -220,15 +230,151 @@ class Session:
                         or not secrets.compare_digest(request["secret"], self.secret)
                         or not isinstance(request["token"], str) or request["token"] not in self.tokens):
                     return
+                def report(phase, progress=None):
+                    # Synchronize the graphics handoff. The frontend must
+                    # acknowledge that its framebuffer descriptor is closed
+                    # before we check graphics ownership or start RetroArch.
+                    barrier = phase in {"HANDOFF", "LAUNCHING"}
+                    try:
+                        frame(stream, {"phase": phase, "progress": progress})
+                        if barrier:
+                            deadline = time.monotonic() + 5
+                            while time.monotonic() < deadline:
+                                ready = select.select([peer], [], [], max(0, deadline - time.monotonic()))[0]
+                                if not ready:
+                                    break
+                                value = peer.recv(1, socket.MSG_DONTWAIT)
+                                if value == b"A":
+                                    return
+                                if value != b"C":
+                                    break
+                            raise ProtocolError("Frontend no confirmó la entrega gráfica arcade")
+                    except OSError:
+                        if barrier:
+                            raise ProtocolError("Frontend no confirmó la entrega gráfica arcade")
+
+                def cancelled():
+                    if select.select([peer], [], [], 0)[0]:
+                        return peer.recv(1, socket.MSG_DONTWAIT) in (b"C", b"")
+                    return False
+
                 self.artwork_paused.set()
                 try:
-                    success = self.play(platform, *self.tokens[request["token"]])
+                    success = self.play(platform, *self.tokens[request["token"]],
+                                        report=report, cancelled=cancelled)
                 finally:
                     self.artwork_paused.clear()
                 with contextlib.suppress(OSError):
                     frame(stream, {"ok": success})
 
-    def play(self, platform, system, game):
+    def check_preparing(self, platform):
+        platform.check_pvr()
+        if (platform.kodi_state() != "stopped" or
+                platform.unit_status("masqelec-retro-frontend.service")[0] != "active"):
+            raise ProtocolError("La interfaz terminó durante la preparación Cloud")
+
+    def arcade_prepare(self, platform, selection, report, cancelled):
+        """One reservation, bounded status polling; an unknown outcome is not terminal."""
+        client = self.client
+        reservation = selection["reservation"]
+        deadline = client.clock() + arcade_cache.LIMITS["prepare_timeout_seconds"]
+        cancel_deadline = None
+        cancelling = False
+        candidate_digest = None
+        operation = "prepare"
+        attempted = False
+        self.check_preparing(platform)
+        platform.verify_graphics_released()
+        report("VALIDATING")
+        while True:
+            self.check_preparing(platform)
+            now = client.clock()
+            if not cancelling and (now >= deadline or cancelled()):
+                if not attempted:
+                    # No PREPARE was ever dispatched; only the local journal exists.
+                    exited(platform)
+                    clear(self.journal, reservation)
+                    return None
+                cancelling = True
+                cancel_deadline = now + arcade_cache.LIMITS["prepare_stall_seconds"]
+                operation = "cancel"
+                report("CANCELLING")
+            if cancelling and (cancel_deadline is None or now >= cancel_deadline):
+                raise ProtocolError("Cancelación arcade pendiente", code="RECONCILE_REQUIRED")
+            # No mutating replays on lost replies. STATUS uses the same reservation.
+            fields = selection if operation == "prepare" else {"reservation": reservation}
+            try:
+                attempted = True
+                reply = client.call(operation, **fields)
+            except ProtocolError as error:
+                if error.code not in {"IPC_UNCERTAIN", "DISPATCH_UNCERTAIN", "RESPONSE_LIMIT",
+                                       "CONTROLLER_UNAVAILABLE", "BUSY_NOT_DISPATCHED"}:
+                    raise
+                if error.code != "BUSY_NOT_DISPATCHED":
+                    operation = "status"
+                time.sleep(1)
+                continue
+            result = reply.get("result")
+            if result in {"PREPARING", "CANCELLING"}:
+                progress = client.progress(reply, selection, expected_digest=candidate_digest)
+                if result == "CANCELLING" and not cancelling:
+                    cancelling = True
+                    cancel_deadline = now + arcade_cache.LIMITS["prepare_stall_seconds"]
+                report("CANCELLING" if cancelling else progress["phase"], progress)
+                operation = "cancel" if cancelling and result == "PREPARING" else "status"
+            elif result == "PREPARED":
+                expected = client.prepared(reply, selection)
+                if len(expected) != 4 or (candidate_digest is not None and expected[3] != candidate_digest):
+                    raise ProtocolError("PREPARED arcade sin caché o digest cambiado")
+                candidate_digest = expected[3]
+                if not cancelling and client.clock() < deadline and not cancelled():
+                    return reply
+                if not cancelling:
+                    cancelling = True
+                    cancel_deadline = client.clock() + arcade_cache.LIMITS["prepare_stall_seconds"]
+                    report("CANCELLING")
+                operation = "cancel"
+            elif result == "FAILED":
+                client.verify_identity(reply, selection)
+                if not isinstance(reply.get("reason"), str) or not reply["reason"]:
+                    raise ProtocolError("Fallo arcade no acreditado")
+                report(reply["reason"] if reply["reason"] in {
+                    "CACHE_ENOSPC", "CACHE_INTEGRITY_FAILED", "CACHE_PREPARATION_TIMEOUT",
+                    "CACHE_IO_FAILED"} else "FAILED")
+                exited(platform)
+                clear(self.journal, reservation)
+                return None
+            elif result == "CANCELLED":
+                # RC17's authenticated ordinary terminal response is only
+                # {version,result}; the request binds boot/session/reservation.
+                # RC18 may enrich it, but conflicting identity never retires.
+                identities = {**selection, "boot": client.boot, "session": client.session}
+                if any(key in reply and reply[key] != value for key, value in identities.items()):
+                    raise ProtocolError("Cancelación arcade de otra selección")
+                exited(platform)
+                clear(self.journal, reservation)
+                return None
+            elif result == "EXPIRED":
+                if not cancelling:
+                    cancelling = True
+                    cancel_deadline = now + arcade_cache.LIMITS["prepare_stall_seconds"]
+                    report("CANCELLING")
+                operation = "cancel"
+            elif result == "BLOCKED" and reply.get("reason") == "BUSY":
+                # BUSY is retryable; never generate a new reservation.
+                pass
+            elif result == "BLOCKED" and operation == "prepare":
+                # An explicit rejection still requires a terminal cancellation.
+                report("FAILED")
+                cancelling = True
+                cancel_deadline = now + arcade_cache.LIMITS["prepare_stall_seconds"]
+                operation = "cancel"
+            else:
+                raise ProtocolError("Estado arcade incierto: reconciliación obligatoria",
+                                    code="RECONCILE_REQUIRED")
+            time.sleep(arcade_cache.LIMITS["status_poll_ms"] / 1000)
+
+    def play(self, platform, system, game, *, report=lambda *_: None, cancelled=lambda: False):
         if self.journal.state.get("mixed_reservation"):
             raise ProtocolError("Hay una reserva Cloud pendiente")
         if system not in (set(FORMATS) | set(self.pinned.platforms) if self.remote else {"gba"}):
@@ -248,17 +394,33 @@ class Session:
         # supervisor lock is held, and the previous reservation is already clear.
         platform.retire_game_unit()
         reservation = selection["reservation"]
-        self.journal.write("RUNNING", mixed_reservation=reservation)
+        is_cached = getattr(self.client, "arcade_cache", False) is True and system in arcade_cache.ARCADE
+        self.journal.write("RUNNING", mixed_reservation=reservation,
+                           **({"mixed_cache": True} if is_cached else {}))
+        if is_cached:
+            print(f"R20 RESERVATION reservation={reservation} monotonic={time.monotonic():.3f}", flush=True)
         try:
-            response = self.client.call("prepare", timeout=20, **selection)
+            if is_cached:
+                response = self.arcade_prepare(platform, selection, report, cancelled)
+                if response is None:
+                    return False
+                print(f"R20 PREPARED reservation={reservation} monotonic={time.monotonic():.3f}", flush=True)
+                report("HANDOFF")
+            else:
+                response = self.client.call("prepare", timeout=20, **selection)
             expected = self.client.prepared(response, selection)
             row = self.pinned.platforms.get(system, {}).get(game, {})
-            if getattr(self.client, "direct_content", False) is True and (row.get("content_set") is True) != (len(expected) == 3):
+            if getattr(self.client, "direct_content", False) is True and (row.get("content_set") is True) != (len(expected) in (3, 4)):
                 raise ProtocolError("Tipo de recurso distinto de la vista Cloud fijada")
             if (expected[1] is None) != self.remote:
                 raise ProtocolError("Estrategia Cloud distinta de la negociada")
         except (ProtocolError, OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"EmuELEC: prepare Cloud rechazado: {error}", flush=True)
+            if is_cached:
+                # The asynchronous worker may still be active. Never infer
+                # terminal state or attempt a legacy cancel on uncertain IPC.
+                raise ProtocolError("PREPARE arcade incierto: reconciliación obligatoria",
+                                    code="RECONCILE_REQUIRED") from error
             if isinstance(error, ProtocolError) and error.code in {
                     "IPC_UNCERTAIN", "DISPATCH_UNCERTAIN", "RESPONSE_LIMIT"}:
                 # Prepare may have persisted. Keep the original reservation in
@@ -276,10 +438,14 @@ class Session:
         offer = self.client.call("handoff", reservation=reservation)
         if offer["result"] == "BLOCKED":
             print(f"EmuELEC: handoff Cloud rechazado: {offer.get('reason', 'BLOCKED')}", flush=True)
+            if is_cached:
+                raise ProtocolError("HANDOFF arcade pendiente de reconciliación", code="RECONCILE_REQUIRED")
             self.cancel_pending(platform, reservation)
             return False
         source = self.client.offered(offer, selection, expected, CACHE_OBJECT.parent,
                                      row=self.pinned.platforms.get(system, {}).get(game))
+        if is_cached:
+            print(f"R20 HANDOFF reservation={reservation} monotonic={time.monotonic():.3f}", flush=True)
         extended_format = (row["format"] if self.remote and not isinstance(source, dict)
                            and getattr(self.client, "direct_content", False) is True else None)
         if not self.remote:
@@ -303,14 +469,23 @@ class Session:
                 from contextlib import ExitStack
                 with ExitStack() as stack:
                     binds, signed_files = [], []
+                    if is_cached:
+                        report("VERIFYING_LOCAL")
                     for item in source["files"]:
-                        fd = stack.enter_context(open_declared(item))
+                        if "backing" in item:
+                            fd = stack.enter_context(arcade_cache.open_cached(item,
+                                check=lambda: self.check_preparing(platform)))
+                        else:
+                            fd = stack.enter_context(open_declared(item))
                         identity = remote_snapshot(fd)
                         destination = lane / item["path"]
                         destination.parent.mkdir(parents=True, exist_ok=True)
                         destination.touch(mode=0o400, exist_ok=False)
                         binds.append((Path(f"/proc/{os.getpid()}/fd/{fd}"), destination))
                         signed_files.append({**item, "identity": identity})
+                    if is_cached:
+                        report("LAUNCHING")
+                        platform.verify_graphics_released()
                     self.attach(platform, lane, binds[0][0], target, selection, expected,
                                 direct={**source, "files": signed_files}, binds=binds)
             elif self.remote:
@@ -328,6 +503,12 @@ class Session:
                 time.sleep(1)
             exited(platform)
             success = platform.property(UNIT, "Result") == "success"
+            if is_cached:
+                # The game mount namespace must be gone before requesting pin
+                # release. Keep the durable reservation until Cloud confirms.
+                from path_trust import read_mounts
+                if any(m.target == HANDOFF or m.target.is_relative_to(lane) for m in read_mounts()):
+                    raise PermissionError("Proyección arcade todavía activa")
             if self.client.call("release", reservation=reservation)["result"] != "RELEASED":
                 raise ProtocolError("Cloud aún conserva la reserva del juego")
         except (ProtocolError, OSError, ValueError, subprocess.SubprocessError) as error:
@@ -336,6 +517,10 @@ class Session:
             detail = (error.stderr or "").strip() if isinstance(error, subprocess.CalledProcessError) else ""
             print(f"EmuELEC: fallo durante ejecución Cloud: {detail[:2048] or error}", flush=True)
             stop_game(platform)
+            if is_cached:
+                report("FAILED")
+                raise ProtocolError("Ejecución arcade pendiente de reconciliación",
+                                    code="RECONCILE_REQUIRED") from error
             status = self.client.call("status", reservation=reservation)
             if status["result"] == "RUNNING":
                 if self.client.call("release", reservation=reservation)["result"] == "RELEASED":
@@ -392,8 +577,14 @@ class Session:
             ticket.update(strategy="DIRECT_CONTENT", content_set=True,
                           content_digest=expected[2], entrypoint=direct["entrypoint"],
                           romset=direct["romset"], files=direct["files"])
+            if len(expected) == 4:
+                ticket["cache_digest"] = expected[3]
+                ticket["session"] = self.client.session
         with tempfile.NamedTemporaryFile(mode="w", dir=lane) as credential:
-            json.dump(ticket, credential)
+            encoded = json.dumps(ticket, ensure_ascii=False, separators=(",", ":")).encode()
+            if len(encoded) > 65536:
+                raise ProtocolError("Credencial arcade excede el presupuesto IPC")
+            credential.write(encoded.decode())
             credential.flush()
             platform.call("/usr/bin/systemd-run", f"--unit={UNIT}", *platform.runtime_options(cloud_pilot=True, mixed_game=True),
                           *(f"--property=DeviceAllow=/dev/fb{index} rw" for index in (1, 2, 3)),

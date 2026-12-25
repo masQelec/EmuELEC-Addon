@@ -1,0 +1,162 @@
+"""Small, bounded framebuffer panel for preparation after ES has exited.
+
+No new renderer, service, network or privileges. The frontend receives only
+validated phase/count messages from its authenticated supervisor socket.
+"""
+from array import array
+import ctypes
+import fcntl
+import os
+from pathlib import Path
+import select
+import stat
+import struct
+from threading import Event, Thread
+
+from arcade_cache import PHASES, validate_progress
+from splash_handoff import (FB_DEVICE, GET_VARIABLE, GET_FIXED, UNBLANK,
+                            Fixed, viewport, write_frame)
+
+MESSAGES = {
+    "VALIDATING": "Comprobando recursos…",
+    "CHECKING_CACHE": "Comprobando caché…",
+    "FETCHING": "Preparando juego…",
+    "VERIFYING": "Verificando integridad…",
+    "COMMITTING": "Finalizando preparación…",
+    "CANCELLING": "Cancelando preparación…",
+    "HANDOFF": "Preparando ejecución…",
+    "VERIFYING_LOCAL": "Verificando archivos locales…",
+    "LAUNCHING": "Iniciando juego…",
+    "CACHE_ENOSPC": "Espacio de almacenamiento insuficiente",
+    "CACHE_INTEGRITY_FAILED": "Error de integridad del contenido",
+    "CACHE_PREPARATION_TIMEOUT": "Tiempo de preparación agotado",
+    "CACHE_IO_FAILED": "Error de lectura o escritura",
+    "FAILED": "No se pudo preparar el juego",
+}
+ERRORS = {"CACHE_ENOSPC", "CACHE_INTEGRITY_FAILED", "CACHE_PREPARATION_TIMEOUT",
+          "CACHE_IO_FAILED", "FAILED"}
+INPUT = struct.Struct("@llHHi")
+
+
+def dimensions(width, height):
+    return width * 3 // 4, height // 3
+
+
+def panel_frame(image, width, height, progress):
+    if len(image) != width * height * 4:
+        raise ValueError("Panel arcade inválido")
+    mutable = bytearray(image)
+    if progress is not None and progress["bytes_total"]:
+        done = progress["bytes_ready"] + progress["bytes_inflight"]
+        track = width * 4 // 5
+        filled = track * done // progress["bytes_total"]
+        x = (width - track) // 2
+        y = height * 3 // 5
+        for line in range(y, y + max(4, height // 24)):
+            offset = (line * width + x) * 4
+            mutable[offset:offset + track * 4] = (
+                b"\x75\xc9\x29\xff" * filled + b"\x45\x45\x45\xff" * (track - filled))
+    return mutable
+
+
+class Display:
+    def __init__(self, resources):
+        self.resources = resources
+        self.last = None
+        self.cleared = False
+        self.available = True
+
+    def show(self, phase, progress):
+        if not self.available or phase not in MESSAGES:
+            return
+        if progress is not None:
+            progress = validate_progress(progress)
+        key = (phase, progress)
+        if key == self.last:
+            return
+        self.last = key
+        try:
+            fd = os.open(FB_DEVICE, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISCHR(info.st_mode) or (os.major(info.st_rdev), os.minor(info.st_rdev)) != (29, 0):
+                    raise PermissionError("Framebuffer no acreditado")
+                variable = array("I", [0] * 40)
+                fcntl.ioctl(fd, GET_VARIABLE, variable)
+                raw = bytearray(ctypes.sizeof(Fixed))
+                fcntl.ioctl(fd, GET_FIXED, raw)
+                fixed = Fixed.from_buffer(raw)
+                layout = viewport(variable, fixed)
+                if fixed.id != b"OSD FB" or not layout:
+                    raise PermissionError("Viewport no acreditado")
+                width, height, offset, stride = layout
+                if not self.cleared:
+                    write_frame(fd, b"\x18\x18\x18\xff" * (width * height), layout)
+                    self.cleared = True
+                w, h = dimensions(width, height)
+                asset = self.resources / f"arcade-{phase}-{width}x{height}.bgra"
+                with asset.open("rb") as stream:
+                    image = stream.read(w * h * 4 + 1)
+                panel = panel_frame(image, w, h, progress)
+                target = offset + ((height - h) // 2) * stride + ((width - w) // 2) * 4
+                write_frame(fd, panel, (w, h, target, stride))
+                fcntl.ioctl(fd, UNBLANK, 0)
+            finally:
+                os.close(fd)
+        except (OSError, ValueError) as error:
+            self.available = False
+            print(f"EmuELEC: progreso gráfico arcade no disponible: {error}", flush=True)
+
+
+class CancelInput:
+    """Only during preparation: Escape (keyboard) or BTN_SELECT (gamepad)."""
+    def __init__(self, send):
+        self.send = send
+        self.done = Event()
+        self.thread = None
+
+    def start(self):
+        if self.thread is None:
+            self.thread = Thread(target=self._run, daemon=True)
+            self.thread.start()
+
+    def close(self):
+        self.done.set()
+        if self.thread is not None:
+            self.thread.join(1)
+
+    def _run(self):
+        fds = []
+        try:
+            for path in sorted(Path("/dev/input").glob("event*"))[:64]:
+                if self.done.is_set():
+                    return
+                try:
+                    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+                    info = os.fstat(fd)
+                    if stat.S_ISCHR(info.st_mode) and os.major(info.st_rdev) == 13:
+                        fds.append(fd)
+                    else:
+                        os.close(fd)
+                except OSError:
+                    continue
+            while fds and not self.done.is_set():
+                ready, _, _ = select.select(fds, [], [], 0.2)
+                for fd in ready:
+                    try:
+                        data = os.read(fd, INPUT.size * 16)
+                        if not data:
+                            fds.remove(fd)
+                            os.close(fd)
+                            continue
+                        for _, _, kind, code, value in INPUT.iter_unpack(data):
+                            if kind == 1 and code in {1, 314} and value == 1 and not self.done.is_set():
+                                self.send()
+                                return
+                    except (OSError, struct.error):
+                        if fd in fds:
+                            fds.remove(fd)
+                            os.close(fd)
+        finally:
+            for fd in fds:
+                os.close(fd)

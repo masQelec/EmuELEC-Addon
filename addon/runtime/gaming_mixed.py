@@ -10,7 +10,8 @@ import time
 from uuid import uuid4
 
 from gaming_v1 import ProtocolError, unique_object, uuid_text
-from direct_content import EXTENSION, validate_offer, valid_hash
+from direct_content import ARCADE, EXTENSION, validate_offer, valid_hash
+import arcade_cache
 
 VERSION = "gaming-mixed/1"
 HISTORICAL_RECOVERY = "historical-recovery/1"
@@ -109,6 +110,7 @@ class Mixed:
         self.preparation = ()
         self.direct_content = False
         self.direct_limits = None
+        self.arcade_cache = False
 
     def call(self, operation, *, timeout=None, **fields):
         if timeout is None:
@@ -117,7 +119,7 @@ class Mixed:
                                            "cancel", "reconcile"} else 2)
         identity = {} if operation == "capabilities" else {"boot": self.boot, "session": self.session}
         if operation in {"open", "view"} and self.direct_content:
-            fields["extensions"] = [EXTENSION]
+            fields["extensions"] = [EXTENSION, arcade_cache.EXTENSION] if self.arcade_cache else [EXTENSION]
         request = {"version": VERSION, "operation": operation, **identity, **fields}
         try:
             raw = self.exchange(canonical(request), timeout)
@@ -125,12 +127,15 @@ class Mixed:
                      "image": (MAX_IMAGE + 2) // 3 * 4 + 16384}.get(operation, 65536 if self.direct_content and operation == "handoff" else 16384)
             if not isinstance(raw, bytes) or not 0 < len(raw) <= limit:
                 raise ValueError("Invalid mixed response size")
-            data = json.loads(raw, object_pairs_hook=unique_object)
+            data = json.loads(raw, object_pairs_hook=unique_object,
+                              parse_constant=lambda _: (_ for _ in ()).throw(ValueError("Nonfinite JSON")))
             if (not isinstance(data, dict) or data.get("version") != VERSION
                     or not isinstance(data.get("result"), str)):
                 raise ValueError("Invalid mixed response")
         except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as error:
             raise ProtocolError("Controlador gaming-mixed sin verificar") from error
+        if operation in {"open", "view"} and self.arcade_cache and data.get("extensions") != [EXTENSION, arcade_cache.EXTENSION]:
+            raise ProtocolError("La vista Cloud no conserva arcade-cache/1")
         return data
 
     def reconcile_historical(self, historical_boot, reservation):
@@ -153,38 +158,64 @@ class Mixed:
                                 code="HISTORICAL_RECOVERY_UNVERIFIED")
 
     def enabled(self):
-        response = self.call("capabilities", extensions=[EXTENSION])
-        valid = (response["result"] == "OK" and type(response.get("gaming")) is int
-                and response["gaming"] == 1 and response.get("capabilities") == [VERSION]
-                and isinstance(response.get("preparation"), list)
-                and any(s in response["preparation"] for s in ("REMOTE_READ", "LOCAL_PREPARATION")))
-        if response.get("result") == "BLOCKED":
-            response = self.call("capabilities")
+        # Negotiate before opening the pinned view. An explicitly accepted but
+        # malformed capability is a failure, never an excuse to downgrade.
+        self.direct_content, self.arcade_cache, self.direct_limits = False, False, None
+        self.preparation = ()
+        base_limits = {"resources": 32, "technical_bytes": 33554432,
+                       "descriptor_bytes": 262144}
+        for requested in ([EXTENSION, arcade_cache.EXTENSION], [EXTENSION], []):
+            response = self.call("capabilities", **({"extensions": requested} if requested else {}))
             valid = (response["result"] == "OK" and type(response.get("gaming")) is int
                      and response["gaming"] == 1 and response.get("capabilities") == [VERSION]
                      and isinstance(response.get("preparation"), list)
                      and any(x in response["preparation"] for x in
                              ("REMOTE_READ", "LOCAL_PREPARATION")))
-        elif valid and response.get("extensions") != [EXTENSION]:
-            # An old provider may ignore unknown fields. Reopen without extension.
-            response = self.call("capabilities")
-            valid = (response["result"] == "OK" and type(response.get("gaming")) is int
-                     and response["gaming"] == 1 and response.get("capabilities") == [VERSION]
-                     and isinstance(response.get("preparation"), list)
-                     and any(x in response["preparation"] for x in
-                             ("REMOTE_READ", "LOCAL_PREPARATION")))
-        if valid and "extensions" in response:
-            limits = response.get("limits")
-            if (response["extensions"] != [EXTENSION] or not isinstance(limits, dict)
-                    or set(limits) != {"resources", "technical_bytes", "descriptor_bytes"}
-                    or any(type(limits[k]) is not int or limits[k] != expected
-                           for k, expected in (("resources", 32),
-                                               ("technical_bytes", 33554432),
-                                               ("descriptor_bytes", 262144)))):
-                raise ProtocolError("Capacidad direct-content/1 no acreditada")
-            self.direct_content, self.direct_limits = True, limits
-        self.preparation = tuple(response["preparation"]) if valid else ()
-        return valid
+            unsupported = (response["result"] == "BLOCKED" and response.get("reason") in {
+                "CONTROLLER_UNVERIFIED", "INVALID_OPERATION", "INVALID_REQUEST",
+                "EXTENSION_UNSUPPORTED", "UNSUPPORTED_EXTENSION", "UNKNOWN_EXTENSION"})
+            if requested and (unsupported or valid and response.get("extensions") != requested):
+                # Old controllers may reject or ignore the extension. Never
+                # infer acceptance from a partial echo.
+                advertised = response.get("extensions", [])
+                if not isinstance(advertised, list) or arcade_cache.EXTENSION in advertised:
+                    raise ProtocolError("Negociación arcade-cache/1 incoherente")
+                continue
+            if not valid:
+                return False
+            if requested:
+                cache = arcade_cache.EXTENSION in requested
+                expected = {**base_limits, **(arcade_cache.LIMITS if cache else {})}
+                limits = response.get("limits")
+                if (not isinstance(limits, dict) or set(limits) != set(expected)
+                        or any(type(limits[k]) is not int or limits[k] != v for k, v in expected.items())
+                        or cache and (response.get("cache_root") != str(arcade_cache.CACHE_ROOT)
+                                      or "REMOTE_READ" not in response["preparation"])):
+                    raise ProtocolError("Capacidad direct-content/1 no acreditada")
+                self.direct_content, self.arcade_cache = True, cache
+                self.direct_limits = base_limits
+            elif "extensions" in response:
+                raise ProtocolError("Extensión Cloud no solicitada")
+            self.preparation = tuple(response["preparation"])
+            return True
+        return False
+
+    def cache_selection(self, selection):
+        return self.arcade_cache and selection.get("system") in ARCADE
+
+    def verify_identity(self, response, selection):
+        if (response.get("boot") != self.boot or response.get("session") != self.session
+                or any(response.get(key) != selection[key] for key in RESERVE_KEYS)):
+            raise ProtocolError("Identidad de preparación arcade distinta de la reserva")
+
+    def progress(self, response, selection, *, expected_digest=None):
+        self.verify_identity(response, selection)
+        if (not self.cache_selection(selection)
+                or response.get("result") not in {"PREPARING", "CANCELLING"}
+                or response.get("strategy", "REMOTE_READ") != "REMOTE_READ"
+                or response.get("cache_digest") != expected_digest):
+            raise ProtocolError("Estado de preparación arcade no acreditado")
+        return arcade_cache.validate_progress(response.get("progress"))
 
     def open(self):
         try:
@@ -197,7 +228,11 @@ class Mixed:
                 or response.get("session") != self.session
                 or any(response.get(key) != selection[key] for key in RESERVE_KEYS)
                 or response.get("strategy") not in {"LOCAL_PREPARATION", "REMOTE_READ"}
-                or not expires(response.get("expires_at"), self.clock(), 120)
+                or (not (self.cache_selection(selection) and result == "RUNNING")
+                    and not expires(response.get("expires_at"), self.clock(), 120))
+                or (self.cache_selection(selection) and result == "RUNNING"
+                    and (type(response.get("expires_at")) not in (int, float)
+                         or not 0 < response["expires_at"] < float("inf")))
                 or type(response.get("bytes")) is not int or response["bytes"] <= 0
                 or (response["strategy"] == "LOCAL_PREPARATION" and
                     (response["bytes"] > MAX_ROM or not matches(SHA256, response.get("sha256"))))):
@@ -206,18 +241,31 @@ class Mixed:
             if (not self.direct_content or response["strategy"] != "REMOTE_READ"
                     or not valid_hash(response.get("content_digest"))):
                 raise ProtocolError("Conjunto Cloud sin negociación")
+            if self.cache_selection(selection):
+                if not valid_hash(response.get("cache_digest")):
+                    raise ProtocolError("Falta cache_digest de la reserva arcade")
+                return response["bytes"], None, response["content_digest"], response["cache_digest"]
+            if "cache_digest" in response:
+                raise ProtocolError("Caché arcade no negociada")
             return response["bytes"], None, response["content_digest"]
-        if "content_set" in response or "content_digest" in response:
+        if ("content_set" in response or "content_digest" in response or "cache_digest" in response
+                or self.cache_selection(selection)):
             raise ProtocolError("Respuesta Cloud con extensión inesperada")
         return response["bytes"], response["sha256"] if response["strategy"] == "LOCAL_PREPARATION" else None
 
     def offered(self, response, selection, expected, cache, *, row=None):
         if self.prepared(response, selection, "OFFERED") != expected:
             raise ProtocolError("La oferta cambió el contenido preparado")
-        if len(expected) == 3:
+        if len(expected) in (3, 4):
             if (not self.direct_content or row is None or
                     row.get("content_set") is not True):
                 raise ProtocolError("Oferta Cloud no vinculada a vista RC5")
+            if len(expected) == 4:
+                return arcade_cache.validate_cached_offer(
+                    response, boot=self.boot, session=self.session, reservation=selection["reservation"],
+                    digest=expected[3], system=selection["system"], fmt=row["format"],
+                    romset=row["romset"], prepared_bytes=expected[0], content_digest=expected[2],
+                    limits=self.direct_limits)
             return validate_offer(response, system=selection["system"],
                                   fmt=row["format"], romset=row["romset"],
                                   prepared_bytes=expected[0], content_digest=expected[2],

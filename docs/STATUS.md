@@ -513,3 +513,13 @@ Operator validation at 692ab692ad7b435343a1d6ce8996b46c84c3fe8e: 213 tests, 199 
 
 
 RC7 frontend: extensionless raster size detection and early file closure; ImageIO.cpp rebuilt into libes-core.a. Third patch digest required by packaging. Pending ARM compilation and physical verification. Existing MaxVRAM retained. Rescale failure and peak decode memory remain separate open hardening items.
+
+### R20 — Arcade cache consumer 1.0.16 (development, not physically qualified)
+
+Cloud R19-E reported R19 physical recovery PASS; R20 identified remote
+arcade ZIP random I/O as the bottleneck. See [R20-ARCADE-CACHE.md](R20-ARCADE-CACHE.md).
+The consumer implements optional negotiated arcade-cache/1 and keeps the
+RC17 direct and historical recovery paths. RC18 live contract testing,
+Ubuntu full regression, candidate packaging and physical validation remain
+required. Do not install on MASTER or distribute to clients until both
+projects have qualified their coordinated candidates.

@@ -8,12 +8,14 @@ import socket
 import stat
 import subprocess
 import sys
+import time
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).absolute().parent))
 
 from gaming_mixed import IDENTIFIER, MAX_ROM, SHA256, matches
 from gaming_v1 import uuid_text
+import arcade_cache
 from path_trust import descriptor_mount, read_mounts
 from profiles import state_directory
 from dispatcher import ABI, artifacts, private_workspace, retroarch
@@ -72,22 +74,38 @@ def launch(root):
                 for item in signed_files if isinstance(item, dict)]
         if len(bare) != len(signed_files):
             raise ValueError("Recurso Cloud mal formado")
-        detail = validate_offer(
-            dict(mode="DIRECT_CONTENT", content_set=True,
-                 content_digest=ticket.get("content_digest"), romset=ticket.get("romset"),
-                 files=bare, entrypoint=ticket.get("entrypoint"),
-                 source=str(Path("/storage/emulators") / str(ticket.get("entrypoint")))),
-            system=system, fmt=Path(str(ticket.get("entrypoint"))).suffix.lower().lstrip("."),
-            romset=ticket.get("romset"), prepared_bytes=ticket["bytes"],
-            content_digest=ticket.get("content_digest"))
+        offer = dict(mode="DIRECT_CONTENT", content_set=True,
+                     content_digest=ticket.get("content_digest"), romset=ticket.get("romset"),
+                     files=bare, entrypoint=ticket.get("entrypoint"),
+                     source=str(Path("/storage/emulators") / str(ticket.get("entrypoint"))))
+        kwargs = dict(system=system, fmt=Path(str(ticket.get("entrypoint"))).suffix.lower().lstrip("."),
+                      romset=ticket.get("romset"), prepared_bytes=ticket["bytes"],
+                      content_digest=ticket.get("content_digest"))
+        cached = "cache_digest" in ticket
+        if cached:
+            if not uuid_text(ticket.get("session")):
+                raise ValueError("Credencial arcade sin sesión válida")
+            detail = arcade_cache.validate_cached_offer(offer, boot=ticket["boot"],
+                        session=ticket["session"], reservation=ticket["reservation"],
+                        digest=ticket["cache_digest"], **kwargs)
+        else:
+            detail = validate_offer(offer, **kwargs)
         approved_bios, descriptions = [], []
         for record in signed_files:
-            if set(record) != {"path", "kind", "bytes", "revision", "sha256", "strategy", "identity"}:
+            keys = {"path", "kind", "bytes", "revision", "sha256", "strategy", "identity"}
+            if cached and "backing" in record:
+                keys.add("backing")
+            if set(record) != keys:
                 raise ValueError("Recurso Cloud sin identidad verificada")
             bound = lane / record["path"]
-            verify_bound(bound, record["bytes"], record["identity"])
-            if signed_revision(record["path"], record["bytes"], record["identity"][3]) != record["revision"]:
-                raise PermissionError("Revisión de recurso Cloud alterada")
+            if "backing" in record:
+                if record["identity"] != arcade_cache.backing_identity(record["backing"], record["bytes"]):
+                    raise PermissionError("Identidad del descriptor arcade alterada")
+                arcade_cache.verify_cached_bound(bound, record)
+            else:
+                verify_bound(bound, record["bytes"], record["identity"])
+                if signed_revision(record["path"], record["bytes"], record["identity"][3]) != record["revision"]:
+                    raise PermissionError("Revisión de recurso Cloud alterada")
             if record["kind"] == "bios" or (record["kind"] == "primary"
                                            and bound.suffix.lower() in {".cue", ".gdi"}):
                 limit = MAX_TECHNICAL if record["kind"] == "bios" else MAX_DESCRIPTOR
@@ -137,6 +155,8 @@ def launch(root):
             raise PermissionError("Cloud no acreditó la unidad de juego")
     environment = {**os.environ, "HOME": str(workspace), "XDG_DATA_HOME": str(workspace),
                    "XDG_CONFIG_HOME": str(workspace), "LD_LIBRARY_PATH": str(root / "lib")}
+    if direct and "cache_digest" in ticket:
+        print(f"R20 ENGINE_LAUNCH reservation={ticket['reservation']} monotonic={time.monotonic():.3f}", flush=True)
     return retroarch([str(binary), "--config", str(conf), "-L", str(core)], content,
                      workspace, home, environment, engine, {}, subprocess.run,
                      library=None if direct else home, asset_root=root, asset_records=records,
