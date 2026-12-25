@@ -80,10 +80,22 @@ def recover(client, journal, platform):
     clear(journal, reservation)
 
 
-def clear(journal, reservation):
+def clear_handoff(reservation, *, historical=False):
     if not uuid_text(reservation):
         raise ProtocolError("Reserva Cloud inválida para limpieza")
     lane = HANDOFF / reservation
+    from path_trust import read_mounts
+    if historical:
+        # Even absent lanes must not mask a mounted resource or symlinked parent.
+        if any(m.target == HANDOFF or m.target.is_relative_to(lane) for m in read_mounts()):
+            raise PermissionError("Montaje Cloud todavía activo en el traspaso")
+        try:
+            parent = HANDOFF.lstat()
+        except FileNotFoundError:
+            return
+        if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0
+                or stat.S_IMODE(parent.st_mode) != 0o755):
+            raise PermissionError("Directorio de traspaso Cloud no verificable")
     try:
         info = lane.lstat()
     except FileNotFoundError:
@@ -94,10 +106,13 @@ def clear(journal, reservation):
             raise PermissionError("Directorio de sesión Cloud no verificable")
         # No worker remains alive when recovery/clear is called. Refuse any
         # unexpected mount under the lane before removing staged placeholders.
-        from path_trust import read_mounts
         if any(m.target.is_relative_to(lane) for m in read_mounts()):
             raise PermissionError("Montaje Cloud todavía activo en el traspaso")
         shutil.rmtree(lane)
+
+
+def clear(journal, reservation):
+    clear_handoff(reservation)
     journal.write(journal.state["phase"], mixed_reservation=None)
 
 

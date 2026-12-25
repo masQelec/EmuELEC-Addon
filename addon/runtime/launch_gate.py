@@ -86,3 +86,40 @@ class LaunchGate:
                 raise LaunchCancelled("Reproducción o grabación impide el inicio")
             time.sleep(0.05)
         raise OSError("Kodi no acreditó el estado de reproducción y PVR")
+
+
+def prune_failed_setup(control, current, *, now=None):
+    """Prune only aged, terminal setup failures containing exactly a stage file."""
+    from path_trust import read_mounts
+
+    control = Path(control)
+    info = control.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        return
+    now = time.time() if now is None else now
+    mounts = read_mounts()
+    for path in control.glob("ui-*"):
+        identity = path.name[3:]
+        if identity == current or not LAUNCH_ID.fullmatch(identity):
+            continue
+        try:
+            info = path.lstat()
+            stage = path / "stage"
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o700
+                    or any(m.target.is_relative_to(path) for m in mounts)
+                    or set(path.iterdir()) != {stage}):
+                continue
+            with os.fdopen(os.open(stage, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                        or info.st_mode & 0o022 or info.st_nlink != 1
+                        or now - info.st_mtime < 600
+                        or json.loads(stream.read(4096)) != {"phase": "RECOVERY_SETUP_FAILED"}):
+                    continue
+            stage.unlink()
+            path.rmdir()
+        except (OSError, ValueError, RecursionError):
+            # Unexpected or newly changed state is not ours to remove.
+            continue

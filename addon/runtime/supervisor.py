@@ -40,6 +40,7 @@ KODI = "kodi.service"
 PVR_UNITS = ("service.tvheadend43.service", "service.tvheadend42.service")
 CLOUD_ADDON = Path("/storage/.kodi/addons/service.cloud.masqelec")
 MAX_RESTORE_ATTEMPTS = 3
+HISTORICAL_RETRY_EXIT = 75
 
 
 class Journal:
@@ -54,7 +55,7 @@ class Journal:
     def write(self, phase, **changes):
         self.state.update(phase=phase, **changes)
         self.state["boot_id"] = self.boot_id
-        record = {"time": time.time(), **self.state}
+        record = {**self.state, "time": time.time()}
         with tempfile.NamedTemporaryFile(mode="w", dir=self.path, prefix=".state-", delete=False) as stream:
             tmp = stream.name
             json.dump(record, stream)
@@ -88,13 +89,15 @@ class Journal:
 
 
 class Supervisor:
-    def __init__(self, journal, platform, *, gaming=None, source="LOCAL", gate=None, mixed=None, navigation=None):
+    def __init__(self, journal, platform, *, gaming=None, source="LOCAL", gate=None, mixed=None, navigation=None,
+                 historical_mixed=None):
         self.journal = journal
         self.platform = platform
         self.gaming = gaming
         self.source = source
         self.gate = gate
         self.mixed = mixed
+        self.historical_mixed = historical_mixed if historical_mixed is not None else mixed
         self.navigation = navigation
         self.navigation_view = None
 
@@ -155,9 +158,55 @@ class Supervisor:
             raise RuntimeError("La instancia Kodi cambió antes de STOP")
         self.platform.admitted_source = source
 
+    def historical_mixed_pending(self):
+        state = self.journal.state
+        return (state.get("mixed_reservation") is not None
+                and state.get("cloud_boot") != self.journal.boot_id)
+
+    def retire_historical_mixed(self):
+        """Only reconcile a historical reservation; do not stop current processes."""
+        from gaming_v1 import uuid_text
+        from gaming_session import clear_handoff
+
+        state = self.journal.state
+        historical_boot = state.get("cloud_boot")
+        session = state.get("cloud_session")
+        reservation = state.get("mixed_reservation")
+        if (not all(uuid_text(value) for value in (self.journal.boot_id, historical_boot,
+                                                  session, reservation))
+                or historical_boot == self.journal.boot_id
+                or state.get("cloud_source") not in {"LOCAL", "USB"}
+                or self.historical_mixed is None):
+            raise RuntimeError("Gaming v1 necesita reconciliación externa de la sesión")
+        # This is not the Kodi restart budget: record one attempt per invocation.
+        attempts = state.get("historical_recovery_attempts", 0)
+        if type(attempts) is not int or attempts < 0:
+            raise ValueError("Contador de recuperación histórica inválido")
+        self.journal.write("HISTORICAL_RECOVERY", historical_recovery_attempts=attempts + 1)
+        try:
+            kodi = self.platform.verify_boot_recovery(state.get("kodi_before"))
+            client = self.historical_mixed(self.journal.boot_id, session)
+            client.reconcile_historical(historical_boot, reservation)
+            if self.platform.verify_boot_recovery(state.get("kodi_before")) != kodi:
+                raise RuntimeError("Kodi cambió durante la reconciliación histórica")
+            # No intermediate journal write: keep both identifiers until local
+            # cleanup and verification succeed, including after a lost response.
+            clear_handoff(reservation, historical=True)
+            if self.platform.verify_boot_recovery(state.get("kodi_before")) != kodi:
+                raise RuntimeError("Kodi cambió durante la limpieza histórica")
+        except Exception as error:
+            self.journal.write("FAILED", error=str(error))
+            raise
+        self.journal.write("FAILED", cloud_session=None, mixed_reservation=None,
+                           restore_pending=False, frontend_pending=False,
+                           cloud_retirement="historical_recovered", cloud_exit_failed=True,
+                           error="Previous boot interrupted Gaming")
+
     def retire_cloud(self):
         state = self.journal.state
         session = state.get("cloud_session")
+        if self.historical_mixed_pending():
+            return self.retire_historical_mixed()
         if session is None:
             return
         if self.gaming is None:
@@ -213,11 +262,12 @@ class Supervisor:
     def run(self, *, defer_release=False):
         with self.journal.lock():
             if (self.journal.state["restore_pending"] or self.journal.state.get("cloud_session")
-                    or self.journal.state.get("mixed_reservation")):
+                    or self.journal.state.get("mixed_reservation") is not None):
                 raise RuntimeError("Una sesión previa requiere recuperación")
             failed = False
             try:
-                self.journal.write("IDLE", attempts=0, frontend_pending=False, error=None,
+                self.journal.write("IDLE", attempts=0, historical_recovery_attempts=0,
+                                   frontend_pending=False, error=None,
                                    cloud_exit_failed=None, kodi_handoff=False,
                                    launch_ui=self.gate.identity if self.gate else None)
                 self.journal.write("PREFLIGHT")
@@ -267,14 +317,27 @@ class Supervisor:
         """Retry an interrupted boot recovery while Kodi is still active."""
         with self.journal.lock():
             state = self.journal.state
-            if (state.get("cloud_session") and state.get("cloud_boot") != self.journal.boot_id):
+            if self.historical_mixed_pending():
+                self.retire_historical_mixed()
+            elif (state.get("cloud_session") and state.get("cloud_boot") != self.journal.boot_id):
                 # retire_cloud validates the source, absence and local quiescence.
                 self.retire_cloud()
                 self.journal.write("FAILED", restore_pending=False, frontend_pending=False,
                                    cloud_exit_failed=True, error="Previous boot interrupted Gaming")
 
-    def recover(self):
+    def recover(self, *, check_supervisor=False):
         with self.journal.lock():
+            if self.historical_mixed_pending():
+                try:
+                    self.retire_historical_mixed()
+                except Exception as error:
+                    print(f"EmuELEC: recuperación histórica pendiente: {error}",
+                          file=sys.stderr, flush=True)
+                    return False
+                return True
+            if check_supervisor:
+                self.platform.wait_state(SUPERVISOR, {"inactive", "failed"}, 8)
+                self.platform.verify_empty_cgroup(f"/system.slice/{SUPERVISOR}")
             if not self.journal.state["restore_pending"]:
                 if self.journal.state.get("cloud_session"):
                     return self.restore(self.journal.state.get("cloud_exit_failed", True) is not False)
@@ -1019,6 +1082,7 @@ def main():
         return 0
     gaming = None
     mixed = None
+    historical_mixed = None
     navigation = None
     gaming_options = ()
     if args.gaming_cloud_addon:
@@ -1046,11 +1110,13 @@ def main():
             # The legacy diagnostic pilot is separate from the GamingCloud mixed hot path.
             pilot_command = installed_command(args.gaming_cloud_addon, pilot=True) if cloud_pilot else None
             gaming = lambda boot, session: Gaming(exchange, boot, session=session, pilot=pilot_command, ipc=gateway is not None)
-        if (gateway is not None and (root / "platform.txt").read_text().strip() == "Amlogic-ng.arm"
-                and (root / "runtime/gaming_session.py").is_file()):
-            from gaming_session import connection
+        if gateway is not None and (root / "runtime/gaming_session.py").is_file():
+            def historical_mixed(boot, session):
+                from gaming_session import connection
+                return connection(gateway, boot, session)
 
-            mixed = lambda boot, session: connection(gateway, boot, session)
+            if (root / "platform.txt").read_text().strip() == "Amlogic-ng.arm":
+                mixed = historical_mixed
         if gateway is not None and gate is not None and (root / "runtime/cloud_navigation.py").is_file():
             from cloud_navigation import Navigation
 
@@ -1069,10 +1135,13 @@ def main():
             return gateways[0]
 
         gaming = lambda boot, session: Gaming(recovery_gateway().gaming, boot, session=session, ipc=True)
-        if ((root / "platform.txt").read_text().strip() == "Amlogic-ng.arm"
-                and (root / "runtime/gaming_session.py").is_file()):
-            from gaming_session import connection
-            mixed = lambda boot, session: connection(recovery_gateway(), boot, session)
+        if (root / "runtime/gaming_session.py").is_file():
+            def historical_mixed(boot, session):
+                from gaming_session import connection
+                return connection(recovery_gateway(), boot, session)
+
+            if (root / "platform.txt").read_text().strip() == "Amlogic-ng.arm":
+                mixed = historical_mixed
     elif args.diagnostic:
         gaming_options = ("--diagnostic",)
     elif args.offline_usb:
@@ -1091,10 +1160,16 @@ def main():
                     launch_platform = Systemd(root)
                     # Reconcile a historical USB/LOCAL journal before checking idle units.
                     Supervisor(Journal(JOURNAL_PATH, LOCK_PATH), launch_platform,
-                               gaming=gaming).reconcile_before_launch()
+                               gaming=gaming, mixed=mixed,
+                               historical_mixed=historical_mixed).reconcile_before_launch()
                     verify_empty = launch_platform.verify_empty_cgroup
                     retire_previous_session(Systemd.call, verify_empty=verify_empty)
                     provision(root, Systemd.call, verify_empty=verify_empty)
+                    from launch_gate import prune_failed_setup
+                    try:
+                        prune_failed_setup(CONTROL, gate.identity)
+                    except (OSError, ValueError, RuntimeError) as error:
+                        print("EmuELEC: limpieza UI diferida: " + type(error).__name__, flush=True)
                 except LaunchCancelled:
                     gate.publish("CANCELLED")
                     return 0
@@ -1122,18 +1197,27 @@ def main():
     if args.gaming_cloud_addon and args.action == "run":
         platform.media_gateway = gateway
     journal = Journal(JOURNAL_PATH, LOCK_PATH)
-    supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source, gate=gate, mixed=mixed, navigation=navigation)
+    supervisor = Supervisor(journal, platform, gaming=gaming, source=args.gaming_source, gate=gate,
+                            mixed=mixed, navigation=navigation, historical_mixed=historical_mixed)
     if args.action == "run":
         group = f"/system.slice/{SUPERVISOR}"
         in_supervisor = any(line.rsplit(":", 1)[-1] == group
                             for line in Path("/proc/self/cgroup").read_text().splitlines())
         result = supervisor.run(defer_release=in_supervisor)
     else:
-        platform.wait_state(SUPERVISOR, {"inactive", "failed"}, 8)
-        platform.verify_empty_cgroup(f"/system.slice/{SUPERVISOR}")
-        result = supervisor.recover()
-    if args.action == "recover" and not journal.state["restore_pending"]:
-        return 0
+        try:
+            result = supervisor.recover(check_supervisor=True)
+        except BlockingIOError:
+            # Another launch/recovery owns the journal; no mutation occurred.
+            # Let the boot service retry later, never clear someone else's state.
+            return HISTORICAL_RETRY_EXIT
+    if args.action == "recover":
+        if supervisor.historical_mixed_pending():
+            return HISTORICAL_RETRY_EXIT
+        if not (journal.state["restore_pending"] or journal.state.get("cloud_session")
+                or journal.state.get("mixed_reservation")):
+            return 0
+        return 1
     return 0 if result else 1
 
 

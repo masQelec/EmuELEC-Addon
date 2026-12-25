@@ -9,7 +9,7 @@ import time
 from tempfile import NamedTemporaryFile
 
 from path_trust import TrustedTree, descriptor_mount
-from profile_storage import CONTROL, MOUNT_UNIT, control_lock, idle, migrate_mount
+from profile_storage import CONTROL, MOUNT_UNIT, atomic_write, control_lock, idle, migrate_mount
 
 UNIT_DIRECTORY = Path("/storage/.config/system.d")
 UNITS = (
@@ -18,6 +18,9 @@ UNITS = (
     "masqelec-retro-boot-recovery.service",
     "masqelec-retro-boot-recovery.timer",
 )
+BOOT_RECOVERY_UNIT = "masqelec-retro-boot-recovery.service"
+# Exact 1.0.14 unit; never overwrite a local customization.
+OLD_BOOT_RECOVERY_SHA256 = "9d09354c624b195ee0e0420065ff5b5c0339bc898ba5a72517054e20d2ae0eac"
 LAUNCH_FILES = ("seccomp-launch", "retro-kodi-launch", "frontend.sh")
 
 
@@ -170,6 +173,35 @@ def retire_previous_session(call, *, verify_empty):
     retire_transients(call, SESSION_UNITS, guard=guard)
 
 
+def migrate_boot_recovery(destination, new_unit, call, *, verify_empty):
+    """Update only the known previous service after full idle/recovery checks."""
+    path = destination / BOOT_RECOVERY_UNIT
+
+    def checked_bytes():
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return None
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_mode & 0o022 or info.st_nlink != 1):
+                raise PermissionError("Unidad de recuperación EmuELEC no verificable")
+            return stream.read(16385)
+
+    old = checked_bytes()
+    if old is None or old == new_unit:
+        return
+    if hashlib.sha256(old).hexdigest() != OLD_BOOT_RECOVERY_SHA256:
+        raise PermissionError("Versión de unidad de recuperación EmuELEC desconocida")
+    with control_lock(CONTROL):
+        idle(call, verify_empty)
+        if checked_bytes() != old:
+            raise RuntimeError("La unidad de recuperación cambió durante la migración")
+        atomic_write(path, new_unit, 0o644)
+        call("systemctl", "daemon-reload")
+
+
 def provision(package, call, *, verify_empty):
     destination = UNIT_DIRECTORY
     # KodiELEC's existing root:root 0775 directory needs group writes removed
@@ -198,6 +230,8 @@ def provision(package, call, *, verify_empty):
                 raise ValueError("Unidad EmuELEC inválida")
         source.verify(expected)
         migrate_mount(destination, content[MOUNT_UNIT], call, verify_empty=verify_empty)
+        migrate_boot_recovery(destination, content[BOOT_RECOVERY_UNIT], call,
+                              verify_empty=verify_empty)
         changed = add_missing(destination, content)
     if changed:
         call("systemctl", "daemon-reload")

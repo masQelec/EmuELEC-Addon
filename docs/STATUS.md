@@ -2,6 +2,12 @@
 
 Desarrollo en `master`. Los paquetes de desarrollo requieren homologación física antes de distribuirse a clientes.
 
+## R19-C — recuperación histórica (25/12/2026)
+
+- EmuELEC 1.0.14 instalado en MASTER NG, arranque bloqueado por reserva USB mixta de un boot anterior. Cloud RC16 normal; su respuesta no acredita recursos históricos.
+- Candidato 1.0.15: consumidor historical-recovery/1, comprobaciones locales, reintento controlado y migración exacta de unidad. [Contrato y procedimiento](R19-HISTORICAL-RECOVERY.md).
+- Pendiente regresión Ubuntu, empaquetado NG/NE y homologación física conjunta con RC17. Mantener el journal; sin cambios Cloud, firmware ni rollout CLIENT.
+
 ## MASTER NG
 
 | Comprobación | Estado |

@@ -8,5 +8,8 @@ ConditionPathExists=/storage/.kodi/addons/script.emuelec.masqelec/runtime/superv
 [Service]
 Type=oneshot
 TimeoutStartSec=480s
-Restart=no
+# Exit 75: deferred historical reconciliation or journal lock contention.
+Restart=on-failure
+RestartSec=120s
+RestartPreventExitStatus=1 2
 ExecStart=/usr/bin/python3 /storage/.kodi/addons/script.emuelec.masqelec/runtime/supervisor.py recover --authorize-device

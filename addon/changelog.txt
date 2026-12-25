@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.15 · Candidato de desarrollo (no homologado)
+
+- Negocia historical-recovery/1 para sesiones mixtas de boots anteriores.
+- Conserva el diario ante ausencia de capability, errores o respuestas incompletas.
+- Verifica Kodi y cgroups antes/después de reconciliar; no inicia otra sesión.
+- Registra intentos históricos separados del presupuesto de arranque de Kodi.
+- Reintentos espaciados mediante la unidad de recuperación existente y migración exacta de la unidad anterior.
+- Compatible con RC16 en modo protegido; RC17 y homologación física pendientes.
+
 ## 1.0.14 · Candidato de desarrollo (no homologado)
 
 - Incorporado Beetle PCE Fast para NG y NE.

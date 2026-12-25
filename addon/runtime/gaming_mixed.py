@@ -13,6 +13,11 @@ from gaming_v1 import ProtocolError, unique_object, uuid_text
 from direct_content import EXTENSION, validate_offer, valid_hash
 
 VERSION = "gaming-mixed/1"
+HISTORICAL_RECOVERY = "historical-recovery/1"
+HISTORICAL_RESOURCES = {
+    key: "ABSENT" for key in ("mixed_reservation", "mixed_view", "technical_pins",
+                              "editorial_pins", "projection")
+}
 MAX_ROM = 64 * 1024 * 1024
 MAX_VIEW = 32 * 1024 * 1024
 MAX_IMAGE = 8 * 1024 * 1024
@@ -127,6 +132,25 @@ class Mixed:
         except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as error:
             raise ProtocolError("Controlador gaming-mixed sin verificar") from error
         return data
+
+    def reconcile_historical(self, historical_boot, reservation):
+        """Negotiate on each attempt; never fall back to ordinary release/reconcile."""
+        if (not uuid_text(historical_boot) or historical_boot == self.boot
+                or not uuid_text(reservation)):
+            raise ProtocolError("Identidad histórica gaming-mixed inválida")
+        caps = self.call("capabilities", extensions=[HISTORICAL_RECOVERY])
+        if caps.get("result") != "OK" or caps.get("extensions") != [HISTORICAL_RECOVERY]:
+            raise ProtocolError("Cloud no acredita historical-recovery/1",
+                                code="HISTORICAL_RECOVERY_UNAVAILABLE")
+        response = self.call("reconcile", historical_boot=historical_boot,
+                             reservation=reservation, extensions=[HISTORICAL_RECOVERY])
+        expected = {"version": VERSION, "result": "RECOVERED", "boot": self.boot,
+                    "historical_boot": historical_boot, "session": self.session,
+                    "reservation": reservation, "mode": "NORMAL",
+                    "resources": HISTORICAL_RESOURCES}
+        if any(response.get(key) != value for key, value in expected.items()):
+            raise ProtocolError("Cloud no acredita la recuperación histórica",
+                                code="HISTORICAL_RECOVERY_UNVERIFIED")
 
     def enabled(self):
         response = self.call("capabilities", extensions=[EXTENSION])
