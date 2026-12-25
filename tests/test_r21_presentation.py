@@ -34,6 +34,7 @@ gba["{OTHER}.game"].ratio=16/9
 nes.ratio=16/9
 gba["{TOKEN}.game"].savefile_directory=/tmp
 ''')
+            conf.chmod(0o600)
             before = conf.read_bytes()
             self.assertEqual(native_values(home, "gba", TOKEN),
                              {"ratio": "full", "vsync": "1", "smooth": "1"})
@@ -54,6 +55,17 @@ gba["{TOKEN}.game"].savefile_directory=/tmp
             for system, token in (("../gba", TOKEN), ("gba", "x"), ("gba", TOKEN + '"]')):
                 with self.assertRaises(ValueError):
                     native_values(home, system, token)
+
+    def test_native_config_rejects_group_writable_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            conf = home / "prototype.conf"
+            conf.write_text("global.ratio=4/3\n")
+            conf.chmod(0o664)
+            with self.assertRaisesRegex(ValueError, "Unsafe native video preferences"):
+                native_values(home, "gba", TOKEN)
+            conf.chmod(0o644)
+            self.assertEqual(native_values(home, "gba", TOKEN), {"ratio": "4/3"})
 
     def test_defaults_and_legacy_preferences(self):
         defaults = launch_directives({}, {})
@@ -86,6 +98,7 @@ gba["{TOKEN}.game"].savefile_directory=/tmp
             bios = workspace / "bios"
             bios.mkdir(mode=0o700)
             (home / "prototype.conf").write_text(f'global.ratio=full\ngba["{TOKEN}.game"].ratio=4/3\n')
+            (home / "prototype.conf").chmod(0o600)
             def run(command, **_kwargs):
                 extra = Path(command[command.index("--appendconfig") + 1]).read_text()
                 self.assertIn('aspect_ratio_index = "0"', extra)
