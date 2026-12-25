@@ -184,13 +184,18 @@ class Consumer(unittest.TestCase):
         self.assertFalse(cloud_launchable(SimpleNamespace(
             source="usb", strategy="REMOTE_READ", system="dreamcast")))
 
-    def test_bind_paths_quote_spaces_and_reject_quotes(self):
-        self.assertIn('"', bind_property("/proc/42/fd/8",
-                    "/run/masqelec-mixed-game/x/roms/mame/Test Collection.zip"))
-        self.assertNotIn('"', bind_property("/proc/42/fd/8",
-                    "/run/masqelec-mixed-game/x/roms/mame/test.zip"))
-        with self.assertRaises(ValueError):
-            bind_property("/proc/42/fd/8", '/run/x/"unsafe.zip')
+    def test_bind_paths_escape_spaces_and_reject_quotes(self):
+        self.assertEqual(bind_property("/proc/42/fd/8",
+                    "/run/masqelec-mixed-game/x/roms/mame/Test Collection.zip"),
+                    r"--property=BindReadOnlyPaths=/proc/42/fd/8:/run/masqelec-mixed-game/x/roms/mame/Test\x20Collection.zip:norbind")
+        self.assertEqual(bind_property("/proc/42/fd/8",
+                    "/run/masqelec-mixed-game/x/roms/mame/test.zip"),
+                    "--property=BindReadOnlyPaths=/proc/42/fd/8:/run/masqelec-mixed-game/x/roms/mame/test.zip:norbind")
+        for unsafe in ('/run/x/"unsafe.zip', "/run/x/'unsafe.zip",
+                       "/run/x/unsafe\\name.zip", "/run/x/unsafe\nname.zip",
+                       "/run/x/unsafe\tname.zip", "/run/x/unsafe\rname.zip"):
+            with self.subTest(path=unsafe), self.assertRaises(ValueError):
+                bind_property("/proc/42/fd/8", unsafe)
 
 
 if __name__ == "__main__":
