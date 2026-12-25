@@ -74,7 +74,7 @@ gba["{TOKEN}.game"].savefile_directory=/tmp
         self.assertIn('video_vsync = "true"', defaults)
         self.assertIn('video_scale_integer = "false"', defaults)
         self.assertIn('video_smooth = "false"', defaults)
-        self.assertNotIn("aspect_ratio_index", defaults)
+        self.assertIn('aspect_ratio_index = "24"', defaults)
         before = launch_directives({"audio_volume": -12, "video_scale_integer": True,
                                     "video_smooth": True}, {})
         self.assertIn('audio_volume = "-12"', before)
@@ -85,7 +85,7 @@ gba["{TOKEN}.game"].savefile_directory=/tmp
         for value in ('aspect_ratio_index = "0"', 'video_smooth = "false"',
                       'video_vsync = "false"', 'video_scale_integer = "false"'):
             self.assertIn(value, override)
-        self.assertIn('aspect_ratio_index = "23"', launch_directives({}, {"ratio": "core"}))
+        self.assertIn('aspect_ratio_index = "22"', launch_directives({}, {"ratio": "core"}))
         self.assertIn('aspect_ratio_index = "1"', launch_directives({}, {"ratio": "16/9"}))
         with self.assertRaises(ValueError):
             launch_directives({}, {"ratio": 'full"\ninput_driver="foo'})
@@ -258,3 +258,10 @@ int main() {
             subprocess.run([compiler, "-std=c++14", "-Wall", "-Wextra", "-x", "c++", "-",
                             "-o", str(executable)], input=harness + helper + main, text=True, check=True)
             subprocess.run([str(executable)], check=True)
+
+
+class BindPathRegression(unittest.TestCase):
+    def test_spaces_use_systemd_escape_not_literal_quotes(self):
+        from gaming_session import bind_property
+        self.assertEqual(bind_property("/proc/42/fd/10", "/run/game/Legendary Axe II.pce"),
+                         r"--property=BindReadOnlyPaths=/proc/42/fd/10:/run/game/Legendary\x20Axe\x20II.pce:norbind")

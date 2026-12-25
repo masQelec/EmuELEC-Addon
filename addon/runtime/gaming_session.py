@@ -39,13 +39,12 @@ def connection(gateway, boot, session):
 
 
 def bind_property(source, target):
-    """Quote one systemd BindReadOnlyPaths tuple, including game names with spaces."""
+    """Escape one systemd BindReadOnlyPaths tuple, including game names with spaces."""
     pair = f"{source}:{target}:norbind"
     if any(char in pair for char in '\\\"\'\r\n\t'):
         raise ValueError("Nombre de recurso incompatible con el montaje aislado")
     pair = pair.replace("%", "%%")
-    return ('--property=BindReadOnlyPaths="' + pair + '"' if ' ' in pair
-            else '--property=BindReadOnlyPaths=' + pair)
+    return '--property=BindReadOnlyPaths=' + pair.replace(' ', r'\x20')
 
 
 def token_for(library, system, game):

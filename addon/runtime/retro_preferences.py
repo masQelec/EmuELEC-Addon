@@ -109,10 +109,9 @@ def launch_directives(legacy, native):
               "video_scale_integer": integer, "video_smooth": native.get(
                   "smooth", "1" if legacy.get("video_smooth", False) else "0") == "1",
               "video_force_aspect": ratio != "full" or integer}
-    if result["video_force_aspect"]:
-        # Libretro aspect-ratio indices follow the existing ES ratio registry:
-        # 0 = 4:3, 1 = 16:9, 23 = core provided. Check on physical NG/NE.
-        result["aspect_ratio_index"] = {"4/3": 0, "16/9": 1, "core": 23, "full": 23}[ratio]
+    # Explicit indices from the NG RetroArch aspect_ratio enum.
+    result["aspect_ratio_index"] = {"4/3": 0, "16/9": 1, "core": 22,
+                                    "full": 22 if integer else 24}[ratio]
     if "audio_volume" in legacy:
         result["audio_volume"] = legacy["audio_volume"]
     return "".join(f'{key} = "{str(value).lower()}"\n' for key, value in sorted(result.items()))
