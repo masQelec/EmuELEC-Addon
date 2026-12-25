@@ -201,6 +201,7 @@ class RecoveryProvision(unittest.TestCase):
             destination = Path(work)
             path = destination / recovery_units.BOOT_RECOVERY_UNIT
             path.write_bytes(old)
+            path.chmod(0o644)  # Match the installed unit, independently of umask.
             call, verify = Mock(), Mock()
             with patch.object(recovery_units, "control_lock", return_value=nullcontext()), \
                     patch.object(recovery_units, "idle") as idle:
@@ -221,6 +222,8 @@ class RecoveryProvision(unittest.TestCase):
             for gate in (aged, current, fresh):
                 gate.publish("RECOVERY_SETUP_FAILED")
             other.publish("RUNNING")
+            for gate in (aged, current, other, fresh):
+                (gate.directory / "stage").chmod(0o600)
             for gate in (aged, current, other):
                 os.utime(gate.directory / "stage", (1, 1))
             now = (fresh.directory / "stage").stat().st_mtime
