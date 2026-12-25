@@ -532,6 +532,18 @@ class Session:
             elif status["result"] == "RELEASED":
                 clear(self.journal, reservation)
                 return False
+            elif status["result"] == "OFFERED":
+                # A failed namespace setup can leave an offer without an
+                # attached worker. Reconcile only after proving local exit.
+                exited(platform)
+                from path_trust import read_mounts
+                if any(m.target == HANDOFF or m.target.is_relative_to(lane) for m in read_mounts()):
+                    raise PermissionError("Proyección Cloud todavía activa")
+                retired = self.client.call("reconcile", reservation=reservation)
+                if retired["result"] in {"RELEASED", "CANCELLED"}:
+                    clear(self.journal, reservation)
+                    report("FAILED")
+                    return False
             raise
         finally:
             stop_game(platform)

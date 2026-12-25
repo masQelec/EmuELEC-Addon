@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.18 · Candidato de desarrollo (no homologado)
+
+- Escape de espacios en montajes aislados de juegos Cloud.
+- Índices explícitos de aspecto completo y original del núcleo.
+- Panel de progreso de ancho completo para escritura contigua en framebuffer NG.
+- Reconciliación de ofertas sin worker tras fallo de ejecución, sin eliminar protecciones.
+- Homologación física pendiente; ports Wii fuera del candidato.
+
 ## 1.0.17 · Candidato de desarrollo (no homologado)
 
 - Transición de lanzamiento con imagen y mensajes de preparación, sin borrar el fondo.

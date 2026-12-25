@@ -47,7 +47,7 @@ INPUT = struct.Struct("@llHHi")
 
 
 def dimensions(width, height):
-    return width * 3 // 4, height // 4
+    return width, height // 4
 
 
 def panel_frame(image, width, height, progress):

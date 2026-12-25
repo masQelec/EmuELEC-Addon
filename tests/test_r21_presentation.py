@@ -120,6 +120,7 @@ class Transition(unittest.TestCase):
         layout = viewport(variable, fixed)
         a, b = panel_targets(variable, fixed, layout)
         w, h = dimensions(width, height)
+        self.assertEqual(w * 4, stride)
         self.assertEqual(a[:2], (w, h))
         self.assertEqual(b[2] - a[2], stride * height)
         for page, target in enumerate((a, b)):
