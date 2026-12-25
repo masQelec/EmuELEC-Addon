@@ -534,3 +534,10 @@ Kodi scraper UI/idle scheduler. See [R21 presentation](R21-PRESENTATION.md).
 Cloud RC18 and 18 core binaries remain unchanged. Ubuntu full regression,
 new NG/NE frontend receipts, ZIP packaging and physical validation pending.
 No install or client distribution from this source change.
+
+## R21 — 1.0.19, seguimiento físico (26/12/2026)
+
+- 1.0.18 NG: Carlos confirma avance en transiciones, ajustes de vídeo y retorno; PC Engine sigue rechazado. Diario físico: systemd arranca la unidad, pero el consumidor devuelve `Bind remoto no acreditado` antes de RetroArch; otro juego ejecuta y libera normalmente.
+- 1.0.19 deriva un destino privado `content.pce` para el recurso principal PC Engine (no cambia el nombre firmado, la revisión, el descriptor, el núcleo ni la verificación RO). Evita escapes de espacios de systemd para esta plataforma. Las rutas de dependencias arcade y discos se conservan; no atribuir un fallo de esas plataformas a la misma causa sin evidencia.
+- Fondo arcade de neón aprobado por Carlos, sin icono compuesto en el centro; progreso sobre negro, centrado, con cuenta de bytes real cuando está disponible. Retorno con fases correspondientes a guardado USB, liberación Cloud y recuperación del catálogo; el splash nativo de ES se vuelve a mostrar al recargarlo. No se simulan porcentajes ni se cambia el modo HDMI.
+- Reutilizar frontend y los 18 núcleos acreditados. Validar de nuevo PC Engine con nombre con espacios, aspecto por defecto, MAME frío/caliente, USB y recuperación Kodi. Candidato de desarrollo; no distribuir a clientes. R22 ports permanece aplazado.

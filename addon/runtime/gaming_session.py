@@ -24,7 +24,7 @@ from cloud_pilot import CACHE_OBJECT
 from gaming_catalog import frontend_view, image_index, publish_images
 from cloud_game import HANDOFF, UNIT
 from remote_content import FORMATS, open_remote, open_declared, snapshot as remote_snapshot
-from direct_content import engine as direct_engine, OPTIONAL_CORES
+from direct_content import engine as direct_engine, OPTIONAL_CORES, projected_path
 from engines import LIBRETRO
 import arcade_cache
 
@@ -459,7 +459,7 @@ class Session:
         lane = HANDOFF / reservation
         lane.mkdir(mode=0o755)
         direct = isinstance(source, dict) and "content_digest" in source
-        target = lane / source["entrypoint"] if direct else lane / (
+        target = projected_path(lane, system, source["entrypoint"], "primary") if direct else lane / (
             "content" + (source.suffix.lower() if self.remote else ".gba"))
         target.parent.mkdir(parents=True, exist_ok=True)
         if not direct:
@@ -477,7 +477,7 @@ class Session:
                         else:
                             fd = stack.enter_context(open_declared(item))
                         identity = remote_snapshot(fd)
-                        destination = lane / item["path"]
+                        destination = projected_path(lane, system, item["path"], item["kind"])
                         destination.parent.mkdir(parents=True, exist_ok=True)
                         destination.touch(mode=0o400, exist_ok=False)
                         binds.append((Path(f"/proc/{os.getpid()}/fd/{fd}"), destination))
@@ -506,6 +506,10 @@ class Session:
                 time.sleep(1)
             exited(platform)
             success = platform.property(UNIT, "Result") == "success"
+            # Progress is cosmetic: only paint after the game cgroup and all
+            # graphics owners are gone; never make cleanup depend on drawing.
+            if success:
+                self.return_phase(platform, report, "RELEASING_GAME")
             if is_cached:
                 # The game mount namespace must be gone before requesting pin
                 # release. Keep the durable reservation until Cloud confirms.
@@ -548,7 +552,18 @@ class Session:
         finally:
             stop_game(platform)
         clear(self.journal, reservation)
+        self.return_phase(platform, report, "RESTORING_CATALOG" if success else "FAILED")
         return success
+
+    def return_phase(self, platform, report, phase):
+        try:
+            self.check_preparing(platform)
+            exited(platform)
+            platform.verify_graphics_released()
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            print(f"EmuELEC: transición gráfica de retorno omitida: {error}", flush=True)
+            return
+        report(phase)
 
     def cancel_pending(self, platform, reservation):
         # A failed exchange is not proof that the provider never reserved.

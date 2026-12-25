@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 from xml.etree import ElementTree
 
-from arcade_progress import Display, dimensions, panel_targets
+from arcade_progress import Display, dimensions, panel_targets, centered_frame
 from retro_preferences import native_values, launch_directives
 from splash_handoff import BGRA, Fixed, GET_VARIABLE, GET_FIXED, UNBLANK, viewport
 from dispatcher import run_retroarch
@@ -121,16 +121,16 @@ class Transition(unittest.TestCase):
         a, b = panel_targets(variable, fixed, layout)
         w, h = dimensions(width, height)
         self.assertEqual(w * 4, stride)
-        self.assertEqual(a[:2], (w, h))
+        self.assertEqual(a[:2], (width, height))
         self.assertEqual(b[2] - a[2], stride * height)
         for page, target in enumerate((a, b)):
             self.assertGreaterEqual(target[2], page * stride * height)
-            self.assertLessEqual(target[2] + (h - 1) * stride + w * 4,
+            self.assertLessEqual(target[2] + (height - 1) * stride + width * 4,
                                  (page + 1) * stride * height)
         variable[3] = 3 * height
         self.assertEqual(len(tuple(panel_targets(variable, fixed, layout))), 1)
 
-    def test_only_panels_written_and_fd_closed_before_launch(self):
+    def test_only_viewports_written_and_fd_closed_before_launch(self):
         import stat
         w, h = 1280, 720
         stride = w * 4
@@ -156,10 +156,64 @@ class Transition(unittest.TestCase):
             display.show("LAUNCHING", None)
             self.assertEqual(len(operations), 4)
             self.assertEqual(operations[-2:], [UNBLANK, ("close", 42)])
-            self.assertEqual(operations[0][0], pw * ph * 4)
+            self.assertEqual(operations[0][0], w * h * 4)
             self.assertEqual(operations[1][1][2] - operations[0][1][2], stride * h)
             display.show("LAUNCHING", None)
             self.assertEqual(len(operations), 4)
+
+    def test_centered_strip_opaque_black_outside_and_exact_viewport(self):
+        width, height = 1280, 720
+        pw, ph = dimensions(width, height)
+        strip = b"\xff\xff\xff\xff" * (pw * ph)
+        frame = centered_frame(strip, width, height)
+        start = ((height - ph) // 2) * width * 4
+        self.assertEqual(len(frame), width * height * 4)
+        self.assertEqual(frame[:start], b"\0\0\0\xff" * (start // 4))
+        self.assertEqual(frame[start:start + len(strip)], strip)
+        self.assertEqual(frame[start + len(strip):], b"\0\0\0\xff" * ((len(frame) - start - len(strip)) // 4))
+        with self.assertRaises(ValueError):
+            centered_frame(strip[:-1], width, height)
+
+    def test_packaged_art_and_black_centered_transition(self):
+        from PIL import Image, ImageChops, ImageEnhance
+        from importlib.util import spec_from_file_location, module_from_spec
+        spec = spec_from_file_location("r21_package_art", ROOT / "tools/package.py")
+        package = module_from_spec(spec)
+        spec.loader.exec_module(package)
+        from arcade_progress import MESSAGES, dimensions
+        fanart = ROOT / "addon/resources/fanart.jpg"
+        seen = set()
+        for name, data in package.transition_assets(fanart):
+            seen.add(name)
+            size = name.rsplit("-", 1)[1].removesuffix(".bgra")
+            width, height = map(int, size.split("x"))
+            if "/arcade-" not in name:
+                actual = Image.frombytes("RGBA", (width, height), data, "raw", "BGRA")
+                with Image.open(fanart) as original:
+                    expected = ImageEnhance.Brightness(original.convert("RGB").resize(
+                        (width, height), Image.Resampling.LANCZOS)).enhance(0.78)
+                # No central icon or other composited graphic in the artwork.
+                upper = (0, 0, width, height * 2 // 3)
+                self.assertIsNone(ImageChops.difference(actual.convert("RGB").crop(upper),
+                                                       expected.crop(upper)).getbbox())
+                continue
+            w, h = dimensions(width, height)
+            self.assertEqual(len(data), w * h * 4)
+            image = Image.frombytes("RGBA", (w, h), data, "raw", "BGRA")
+            self.assertEqual(image.getpixel((0, 0)), (0, 0, 0, 255))
+            if "RESTORING_CATALOG" in name:
+                bounds = image.convert("RGB").getbbox()
+                self.assertIsNotNone(bounds)
+                self.assertLess(abs((bounds[0] + bounds[2]) / 2 - w / 2), 3)
+                self.assertLess(abs((bounds[1] + bounds[3]) / 2 - h / 2), 6)
+        self.assertEqual(len(seen), 2 * len(MESSAGES) + 4)
+
+    def test_return_splash_after_catalog_rebuild(self):
+        script = (ROOT / "addon/runtime/frontend.sh").read_text()
+        start = script.index('export MASQELEC_CATALOG_RESUME="$saved"')
+        prepare = script.index('"$dispatch" prepare', start)
+        self.assertLess(prepare, script.index('splash="$root/resources/fanart.jpg"', prepare))
+        self.assertLess(script.index('--splash-image "$splash"'), script.index('--no-splash --no-startup-game --gamelist-only'))
 
     def test_return_and_preparation_precede_usb_commit(self):
         script = (ROOT / "addon/runtime/frontend.sh").read_text()

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.19 · Candidato de desarrollo (no homologado)
+
+- Fondo arcade neón aprobado, sin icono central en las transiciones.
+- Mensajes de preparación y retorno centrados sobre negro; barra basada en progreso real.
+- Progreso al guardar USB, liberar recursos Cloud y restaurar el catálogo; splash nativo al reabrir ES.
+- PC Engine: proyección privada content.pce para la ROM principal, sin alterar la ruta firmada ni los controles RO.
+- Pendiente de comprobación física NG/NE; sin cambios de Cloud ni ports Wii.
+
 ## 1.0.18 · Candidato de desarrollo (no homologado)
 
 - Escape de espacios en montajes aislados de juegos Cloud.

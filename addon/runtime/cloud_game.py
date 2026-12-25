@@ -22,7 +22,7 @@ from dispatcher import ABI, artifacts, private_workspace, retroarch
 from engines import GATED, LIBRETRO
 from remote_content import FORMATS, verify_bound, snapshot as bound_snapshot
 from direct_content import (SINGLE, engine as direct_engine, validate_offer, verify_descriptor,
-                            revision as signed_revision, MAX_TECHNICAL, MAX_DESCRIPTOR)
+                            revision as signed_revision, MAX_TECHNICAL, MAX_DESCRIPTOR, projected_path)
 
 UNIT = "masqelec-retro-game.service"
 HANDOFF = Path("/run/masqelec-mixed-game")
@@ -97,7 +97,7 @@ def launch(root):
                 keys.add("backing")
             if set(record) != keys:
                 raise ValueError("Recurso Cloud sin identidad verificada")
-            bound = lane / record["path"]
+            bound = projected_path(lane, system, record["path"], record["kind"])
             if "backing" in record:
                 if record["identity"] != arcade_cache.backing_identity(record["backing"], record["bytes"]):
                     raise PermissionError("Identidad del descriptor arcade alterada")
@@ -125,7 +125,7 @@ def launch(root):
             verify_descriptor(path, bare, data)
         if sum(len(data) for _, data in approved_bios) > MAX_TECHNICAL:
             raise ValueError("Presupuesto global BIOS superado")
-        content = lane / detail["entrypoint"]
+        content = projected_path(lane, system, detail["entrypoint"], "primary")
     elif remote:
         extension = ticket.get("extension")
         if extension not in {"." + fmt for fmt in remote_formats}:

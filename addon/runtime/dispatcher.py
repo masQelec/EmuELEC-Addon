@@ -182,6 +182,7 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
             status = launch_game(entry, source, home, root, engine_plan, profile, run, native,
                                  workspace, boundary, content=content)
             if status == 0 and personal is not None:
+                local_phase("SAVING_GAME")
                 personal.save(workspace)
             return status
     workspace = private_workspace(home, key_for(entry))
@@ -699,9 +700,11 @@ def main():
     local_phase("VERIFYING_LOCAL")
     source, = (item for item in available if item.identity == entry.source)
     game_profile = {} if admitted == "USB" else settings.get("games", {}).get(token, {})
-    return local_game(entry, source, home, root, engine_plan, game_profile,
-                      native=native_launcher(root, home, source, engine_plan), runtime_dir=run_dir,
-                      usb_credential=usb_credential)
+    status = local_game(entry, source, home, root, engine_plan, game_profile,
+                        native=native_launcher(root, home, source, engine_plan), runtime_dir=run_dir,
+                        usb_credential=usb_credential)
+    local_phase("RESTORING_CATALOG" if status == 0 else "FAILED")
+    return status
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Small, bounded framebuffer panel for preparation after ES has exited.
+"""Bounded black transition screen after ES or the game has exited.
 
 No new renderer, service, network or privileges. The frontend receives only
 validated phase/count messages from its authenticated supervisor socket.
@@ -35,6 +35,9 @@ MESSAGES = {
     "VERIFYING_LOCAL": "Verificando archivos locales…",
     "VERIFYING_CONTENT": "Verificando recursos del juego…",
     "LAUNCHING": "Iniciando juego…",
+    "SAVING_GAME": "Guardando partidas…",
+    "RELEASING_GAME": "Liberando recursos del juego…",
+    "RESTORING_CATALOG": "Volviendo a EmulationStation…",
     "CACHE_ENOSPC": "Espacio de almacenamiento insuficiente",
     "CACHE_INTEGRITY_FAILED": "Error de integridad del contenido",
     "CACHE_PREPARATION_TIMEOUT": "Tiempo de preparación agotado",
@@ -59,7 +62,7 @@ def panel_frame(image, width, height, progress):
         track = width * 4 // 5
         filled = track * done // progress["bytes_total"]
         x = (width - track) // 2
-        y = height * 3 // 5
+        y = height * 7 // 10
         for line in range(y, y + max(4, height // 24)):
             offset = (line * width + x) * 4
             mutable[offset:offset + track * 4] = (
@@ -79,10 +82,18 @@ def panel_targets(variable, fixed, layout):
             and variable[4] == 0 and variable[5] in (0, height)
             and stride * height * 2 <= fixed.smem_len):
         offsets = (0, stride * height)
-    w, h = dimensions(width, height)
     for page in offsets:
-        target = page + (height - h - height // 16) * stride + ((width - w) // 2) * 4
-        yield w, h, target, stride
+        yield width, height, page, stride
+
+
+def centered_frame(panel, width, height):
+    """Compose a full visible black viewport from a compact packaged strip."""
+    w, h = dimensions(width, height)
+    if w != width or len(panel) != w * h * 4:
+        raise ValueError("Panel de transición inválido")
+    top = (height - h) // 2
+    black = b"\x00\x00\x00\xff"
+    return black * (width * top) + bytes(panel) + black * (width * (height - top - h))
 
 
 class Display:
@@ -122,11 +133,12 @@ class Display:
                 with asset.open("rb") as stream:
                     image = stream.read(w * h * 4 + 1)
                 panel = panel_frame(image, w, h, progress)
-                # Preserve the game image around the panel instead of clearing
-                # the screen. The exact two-page layout is common on NG.
+                # Paint an opaque black screen, not a grey overlay or stale
+                # game image. Keep the compact assets; compose in memory.
+                frame = centered_frame(panel, width, height)
                 targets = tuple(panel_targets(variable, fixed, layout))
                 for target in targets:
-                    write_frame(fd, panel, target)
+                    write_frame(fd, frame, target)
                 fcntl.ioctl(fd, UNBLANK, 0)
                 print(f"R21 PANEL phase={phase} viewport={width}x{height} pages={len(targets)}", flush=True)
             finally:
@@ -199,7 +211,7 @@ if __name__ == "__main__":
                 print("R21 RETURN_SCREEN", flush=True)
         except (OSError, ValueError) as error:
             print(f"EmuELEC: fondo de retorno no disponible: {error}", flush=True)
-    elif sys.argv[1:] == ["PREPARING_GAME"]:
-        Display(assets).show("PREPARING_GAME", None)
+    elif len(sys.argv) == 2 and sys.argv[1] in {"PREPARING_GAME", "RESTORING_CATALOG"}:
+        Display(assets).show(sys.argv[1], None)
     else:
         sys.exit(2)

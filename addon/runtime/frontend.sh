@@ -143,7 +143,7 @@ if [ "$mode" != --diagnostic ]; then
     /usr/bin/python3 -IB "$dispatch" prepare
 fi
 splash=
-if [ "$mode" = USB ] && [ -f "$root/resources/fanart.jpg" ]; then
+if { [ "$mode" = USB ] || [ "$mode" = LOCAL ]; } && [ -f "$root/resources/fanart.jpg" ]; then
     splash="$root/resources/fanart.jpg"
 fi
 while :; do
@@ -204,6 +204,9 @@ while :; do
         export MASQELEC_CATALOG_RESUME="$saved"
         unset MASQELEC_PILOT_RESUME
         /usr/bin/python3 -IB "$dispatch" prepare
+        # Native ES draws its own startup progress over the approved artwork
+        # while it restores the selection; do not relaunch with --no-splash.
+        splash="$root/resources/fanart.jpg"
         continue
     fi
     if [ "$mode" != --diagnostic ]; then

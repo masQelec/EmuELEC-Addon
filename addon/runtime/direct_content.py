@@ -118,6 +118,22 @@ def path(value):
     raise ProtocolError("Recurso fuera del almacén autorizado")
 
 
+def projected_path(lane, system, relative, kind):
+    """Use a fixed private filename for a standalone PCE cartridge.
+
+    Systemd 255 may treat escaped spaces as literal mount-target characters.
+    Only the PCE primary is renamed; signed paths, revisions, ROMset names,
+    arcade dependencies and disc descriptor references remain unchanged.
+    Both the root supervisor and the sandbox derive exactly the same target.
+    """
+    relative = path(relative)
+    if system == "pcengine" and kind == "primary":
+        if relative.parts[:2] != ("roms", "pcengine") or relative.suffix.lower() != ".pce":
+            raise ProtocolError("Proyección PCE no acreditada")
+        return lane / "content.pce"
+    return lane / relative
+
+
 def revision(relative, size, mtime_ns):
     return hashlib.sha256((json.dumps([relative, size, mtime_ns], sort_keys=True,
                                       ensure_ascii=False, allow_nan=False,

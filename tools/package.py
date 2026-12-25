@@ -166,6 +166,32 @@ def frontend_bytes(directory, arch):
     return data
 
 
+def transition_assets(fanart_path):
+    """Generate bounded BGRA assets without host fonts or runtime image libraries."""
+    sys.path.insert(0, str(ADDON / "runtime"))
+    from arcade_progress import dimensions, MESSAGES, PHASES
+    with Image.open(fanart_path) as fanart:
+        for width, height in ((1280, 720), (1920, 1080)):
+            scaled = fanart.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
+            dimmed = ImageEnhance.Brightness(scaled).enhance(0.78).convert("RGBA")
+            font = ImageFont.load_default(size=height // 25)
+            for name, message in (("handoff", "Iniciando EmulationStation…"), ("return", "Volviendo a Kodi…")):
+                frame = dimmed.copy()
+                ImageDraw.Draw(frame).text((width // 2, 4 * height // 5), message, font=font,
+                                           fill="white", anchor="mm")
+                yield f"resources/{name}-{width}x{height}.bgra", frame.tobytes("raw", "BGRA")
+            w, h = dimensions(width, height)
+            for phase, message in MESSAGES.items():
+                panel = Image.new("RGBA", (w, h), (0, 0, 0, 255))
+                draw = ImageDraw.Draw(panel)
+                draw.text((w // 2, h // 2), message, font=ImageFont.load_default(size=h // 7),
+                          fill="white", anchor="mm")
+                if phase in PHASES:
+                    draw.text((w // 2, h * 9 // 10), "ESC o SELECT para cancelar",
+                              font=ImageFont.load_default(size=h // 12), fill="#aaaaaa", anchor="mm")
+                yield f"resources/arcade-{phase}-{width}x{height}.bgra", panel.tobytes("raw", "BGRA")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arch", choices=tuple(RUNTIME_MANIFEST))
@@ -254,37 +280,8 @@ def main():
         print("PCE_LAB_OVERLAY=PASS", flush=True)
     install_data(out, records, registry_name,
                  (json.dumps(registry, indent=2, sort_keys=True) + "\n").encode())
-    with Image.open(out / "resources/fanart.jpg") as fanart, Image.open(out / "resources/icon.png") as icon:
-        for width, height in ((1280, 720), (1920, 1080)):
-            scaled = fanart.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
-            dimmed = ImageEnhance.Brightness(scaled).enhance(100 / 255).convert("RGBA")
-            size = height // 5
-            dimmed.alpha_composite(icon.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS),
-                                   ((width - size) // 2, height // 4))
-            font = ImageFont.load_default(size=height // 25)
-            for name, message in (("handoff", "Iniciando EmulationStation…"), ("return", "Volviendo a Kodi…")):
-                frame = dimmed.copy()
-                ImageDraw.Draw(frame).text((width // 2, 4 * height // 5), message, font=font,
-                                           fill="white", anchor="mm")
-                install_data(out, records, f"resources/{name}-{width}x{height}.bgra",
-                             frame.tobytes("raw", "BGRA"))
-    if args.arch in {"ng", "ne"}:
-        # Import phase labels from the same consumer that renders the bounded panel.
-        # The host package builder has PIL, but the firmware only needs raw pixels.
-        sys.path.insert(0, str(ADDON / "runtime"))
-        from arcade_progress import dimensions, MESSAGES, PHASES
-        for width, height in ((1280, 720), (1920, 1080)):
-            w, h = dimensions(width, height)
-            for phase, message in MESSAGES.items():
-                panel = Image.new("RGBA", (w, h), (24, 24, 24, 255))
-                draw = ImageDraw.Draw(panel)
-                draw.text((w // 2, h // 3), message, font=ImageFont.load_default(size=h // 7),
-                          fill="white", anchor="mm")
-                if phase in PHASES:
-                    draw.text((w // 2, h * 4 // 5), "ESC o SELECT para cancelar",
-                              font=ImageFont.load_default(size=h // 12), fill="#aaaaaa", anchor="mm")
-                install_data(out, records, f"resources/arcade-{phase}-{width}x{height}.bgra",
-                             panel.tobytes("raw", "BGRA"))
+    for name, data in transition_assets(out / "resources/fanart.jpg"):
+        install_data(out, records, name, data)
     # Each bundled theme is self-contained when copied into userdata.
     if args.iconic_theme:
         from iconic_theme import assets
