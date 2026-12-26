@@ -38,20 +38,34 @@ el prefijo libseccomp acreditado, sin descargar nuevas dependencias.
 ```bash
 LAB=/home/ubuntu/GitHub/emuelec-lab
 REPO=/home/ubuntu/GitHub/EmuELEC-Addon
+HOST_PYTHON=$(command -v python3)
+"$HOST_PYTHON" -c 'from PIL import Image'
+SDK=/home/ubuntu/GitHub/KodiELEC/build.CoreELEC-Amlogic-ne.aarch64-21/toolchain
+OUT=$(mktemp -d "$LAB/audit/r22-native-launcher.XXXXXX")
+(
+set -e
+export CC="$SDK/bin/aarch64-libreelec-linux-gnu-gcc"
+test -x "$CC"
+export PATH="$SDK/bin:$PATH"
+"$CC" -dumpmachine
 cd "$LAB"
-source scripts/cross-env.sh ne
 SEC=$(find build/r09-a2c-ne -path '*/stage/usr/lib/libseccomp.a' -type f -print | sort | tail -1)
 test -n "$SEC"
 SEC=$(realpath "$SEC")
 export R18_SECCOMP_PREFIX="$(dirname "$(dirname "$SEC")")"
 export NATIVE_PRIVATE_LIB="$(realpath "$(cat build/r12-glibc.path)/sysroot/usr/lib64")"
 test -d "$NATIVE_PRIVATE_LIB"
-OUT=$(mktemp -d "$LAB/audit/r22-native-launcher.XXXXXX")
 "$REPO/tools/build-native-launcher.sh" "$OUT/native-galaxy-launch"
+)
 RUNTIME="$LAB/build/r12-runtime-jplgNP"
 (cd "$RUNTIME" && sha256sum -c SHA256SUMS)
 sha256sum "$RUNTIME/SHA256SUMS" "$OUT/native-galaxy-launch"
 ```
+
+El PATH del SDK se limita al subshell de compilación. El empaquetador debe
+usar el Python de Ubuntu con Pillow, no el Python del SDK. Si la compilación
+ya terminó, verificar el hash y reutilizar el lanzador: no recompilarlo por
+un error de importación del empaquetador.
 
 La ruta del prefijo de seccomp debe corresponder al artefacto AArch64 ya
 acreditado. Si la ruta no existe, detenerse y localizarlo; no enlazar contra
@@ -63,8 +77,8 @@ sin el overlay. NE no acepta el overlay.
 
 ```bash
 cd "$REPO"
-PYTHONPATH=addon/runtime:addon:tools python3 -m unittest discover -s tests
-python3 tools/prepare-candidate.py ng --lab-root "$LAB" \
+PYTHONPATH=addon/runtime:addon:tools "$HOST_PYTHON" -m unittest discover -s tests
+"$HOST_PYTHON" tools/prepare-candidate.py ng --lab-root "$LAB" \
   --mame-build "$LAB/audit/mame-cores-yy0c_368" \
   --platform-build "$LAB/audit/platform-cores-vlssvg5o" \
   --disc-build "$LAB/audit/disc-cores-dqkpssaj" \
