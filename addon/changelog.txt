@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.23 · Candidato de desarrollo (no homologado)
+
+- Galaxy: entrega al motor las rutas reales verificadas de partidas y shaders, evitando enlaces simbólicos en los argumentos.
+- Conserva el aislamiento y la persistencia USB. Corrección pendiente de prueba física.
+
 ## 1.0.22 · Candidato de desarrollo (no homologado)
 
 - Galaxy NG desde el USB ext4 admitido: datos RO/noexec, ejecutable acreditado en RAM sin cambiar el montaje USB.

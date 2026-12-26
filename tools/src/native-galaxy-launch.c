@@ -171,7 +171,7 @@ int main(int argc, char **argv)
         || read_only(saves) || read_only(shader))
         return refuse("Native port: writable state not isolated");
     char *args[] = { LIB "/ld-linux-aarch64.so.1", "--inhibit-cache", "--library-path", LIB,
-        "./galaxy.aarch64", "gamedata", "embedded", "saves", "shadercache", NULL };
+        "./galaxy.aarch64", "gamedata", "embedded", saves, shader, NULL };
     if (snprintf(xdg, sizeof(xdg), "XDG_DATA_HOME=%s", saves) >= (int)sizeof(xdg))
         return refuse("Native port: state path overflow");
     char *env[] = { "LC_ALL=C", "HOME=" RUN, "XDG_RUNTIME_DIR=" RUN,
@@ -181,7 +181,7 @@ int main(int argc, char **argv)
         "SDL_VIDEO_EGL_DRIVER=" LIB "/libEGL.so.1",
         "SDL_JOYSTICK_DISABLE_UDEV=1", "SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1",
         "SDL_JOYSTICK_HIDAPI=0", "SDL_AUDIODRIVER=alsa", NULL };
-    /* CWD and argv match the previously validated R12 recipe. Never inherit
+    /* Keep the validated CWD; pass accredited real writable paths. Never inherit
        preload, library search paths, shell commands or a foreign ABI filter. */
     if (load_filter(false) || !filtered())
         return refuse("Native port: ARM64 seccomp not accredited");
