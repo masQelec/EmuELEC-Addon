@@ -456,23 +456,46 @@ def galaxy_audio_profile(lane, asound=Path("/proc/asound")):
 
 
 def seed_galaxy_language(saves):
-    """Preserve existing native options; seed Spanish only when unspecified."""
-    path = saves / "options.txt"
+    """Native system settings, distinct from the hand-edited port options."""
+    path = saves / "settings.txt"
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "r+b") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise PermissionError("Unsafe Galaxy settings")
+        raw = stream.read(OPTIONS_LIMIT + 1)
+        if len(raw) > OPTIONS_LIMIT:
+            print("R22 GALAXY_LANGUAGE=preserved (oversized settings)", flush=True)
+            return
+        if any(line.startswith(b"language=") for line in raw.splitlines()):
+            print("R22 GALAXY_LANGUAGE=existing (settings.txt)", flush=True)
+        else:
+            stream.seek(0, os.SEEK_END)
+            stream.write((b"\n" if raw and not raw.endswith(b"\n") else b"") + b"language=1\n")
+            print("R22 GALAXY_LANGUAGE=seeded Spanish (1) settings.txt", flush=True)
+
+    # Earlier candidates appended this exact, unsupported line to options.txt.
+    # Remove only that line, in the private restored RAM state. Do not create
+    # options.txt: the engine provides its own default controls/display template.
+    try:
+        fd = os.open(saves / "options.txt", os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return
     with os.fdopen(fd, "r+b") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise PermissionError("Unsafe Galaxy options")
         raw = stream.read(OPTIONS_LIMIT + 1)
         if len(raw) > OPTIONS_LIMIT:
-            print("R22 GALAXY_LANGUAGE=preserved (oversized options)", flush=True)
             return
-        if any(line.lstrip().startswith(b"language=") for line in raw.splitlines()):
-            print("R22 GALAXY_LANGUAGE=existing", flush=True)
-            return
-        stream.seek(0, os.SEEK_END)
-        stream.write((b"\n" if raw and not raw.endswith(b"\n") else b"") + b"language=1\n")
-    print("R22 GALAXY_LANGUAGE=seeded Spanish (1)", flush=True)
+        lines = raw.splitlines(keepends=True)
+        legacy = [i for i, line in enumerate(lines) if line.rstrip(b"\r\n") == b"language=1"]
+        if len(legacy) == 1:
+            del lines[legacy[0]]
+            stream.seek(0)
+            stream.write(b"".join(lines))
+            stream.truncate()
+            print("R22 GALAXY_LEGACY_OPTIONS_LANGUAGE=removed", flush=True)
 
 
 def prepare_usb_state(lane, personal, identity):

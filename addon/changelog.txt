@@ -4,6 +4,7 @@
 
 - Ports nativos: importa gameinfo.xml y las imágenes opcionales de la fuente admitida en el catálogo ES. Galaxy incluye la traducción del texto original facilitado.
 - Proyección editorial temporal y acotada; sin ejecutar rutas o comandos XML, sin cambiar la identidad del juego, el contenido ni el guardado USB.
+- Galaxy USB: corregida la preferencia española a saves/settings.txt (language=1), preservando la elección previa. Se retira únicamente la línea heredada language=1 de options.txt en la restauración RAM.
 - No requiere modificación de binarios ni Cloud; pendiente de homologación física.
 
 ## 1.0.24 · Candidato de desarrollo (no homologado)

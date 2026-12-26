@@ -25,17 +25,30 @@ class GalaxyLanguageTool(unittest.TestCase):
     def test_zip_preserves_state_and_shaders(self):
         original, revised = BytesIO(), BytesIO()
         with ZipFile(original, "w") as archive:
-            archive.writestr(tool.OPTIONS, b"other=2\nlanguage=0\n")
+            archive.writestr(tool.SETTINGS, b"pointer_speed=2\nlanguage=0\n")
+            archive.writestr("saves/options.txt", b"display=auto\nlanguage=1\n")
             archive.writestr("saves/data/GameData.bin", b"save")
             archive.writestr("shadercache/cache", b"shader")
         backed = original.getvalue()
         self.assertEqual(tool.rewrite(original, revised), (0, True))
         self.assertEqual(original.getvalue(), backed)
         with ZipFile(revised) as archive:
-            self.assertEqual(archive.read(tool.OPTIONS), b"other=2\nlanguage=1\n")
+            self.assertEqual(archive.read(tool.SETTINGS), b"pointer_speed=2\nlanguage=1\n")
+            self.assertEqual(archive.read("saves/options.txt"), b"display=auto\nlanguage=1\n")
             self.assertEqual(archive.read("saves/data/GameData.bin"), b"save")
             self.assertEqual(archive.read("shadercache/cache"), b"shader")
         self.assertEqual(tool.rewrite(revised, BytesIO()), (1, False))
+
+    def test_migrate_snapshot_with_only_legacy_options(self):
+        original, revised = BytesIO(), BytesIO()
+        with ZipFile(original, "w") as archive:
+            archive.writestr("saves/options.txt", b"display=auto\nlanguage=1\n")
+            archive.writestr("saves/data/GameData.bin", b"save")
+        self.assertEqual(tool.rewrite(original, revised), (None, True))
+        with ZipFile(revised) as archive:
+            self.assertEqual(archive.read(tool.SETTINGS), b"language=1\n")
+            self.assertEqual(archive.read("saves/options.txt"), b"display=auto\nlanguage=1\n")
+            self.assertEqual(archive.read("saves/data/GameData.bin"), b"save")
 
     def test_reject_foreign_members(self):
         original = BytesIO()

@@ -75,3 +75,31 @@ Si ya existe language=1, no lo sobreescribe: corresponde revisar
 la interpretación del motor y los datos de idioma. No se toca el
 ejecutable, ni se borra partida o shader. El script no forma parte del
 addon ni requiere instalar un candidato nuevo.
+
+
+## Corrección de la ruta del idioma (1.0.25)
+
+La prueba física de 1.0.24 registra:
+- Options: line 17 of options.txt ignored: language=1
+- Language: UsEnglish
+
+El archivo gamedata/files/UsSpanish/MessageData/Message.arc está
+presente en el USB. El código fuente del árbol upstream R12 confirma
+que native_system.cpp::load_settings(saves) carga saves/settings.txt,
+interpreta language=1 como UsSpanish/EuSpanish y conserva la selección
+si el directorio correspondiente existe. galaxy_main.cpp llama primero a
+load_settings(saves), después a load_port_options(saves, ...), y finalmente
+a find_languages(disc). options.txt corresponde a los ajustes de
+controles y pantalla, no al idioma. El árbol upstream no es un checkout
+Git; la interpretación queda pendiente de confirmación con el ELF físico.
+
+El candidato 1.0.25 siembra language=1 únicamente en settings.txt si no
+hay una selección previa. Durante la restauración USB en RAM retira
+exclusivamente una línea exacta heredada language=1 de options.txt si
+es única, conservando el resto; no crea options.txt si no existía.
+La herramienta offline apunta ahora a saves/settings.txt y mantiene
+intactos los demás miembros del ZIP, incluido options.txt. Así puede
+probarse el cambio inmediatamente en 1.0.24, con respaldo en el USB;
+el aviso heredado de options.txt desaparece al migrar a 1.0.25.
+No se modifica el ELF acreditado ni Cloud. Se requiere Language:
+UsSpanish y confirmación visual antes de cerrar la incidencia.

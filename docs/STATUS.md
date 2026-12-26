@@ -3,7 +3,7 @@
 ## R22-B6-A — audio USB confirmado por el operador (26/12/2026)
 
 - 1.0.24: build ARM64 y regresión Ubuntu 313 pruebas (299 superadas, 14 omitidas). Carlos confirma audio audible; continúa en inglés. No se declara homologación integral de Galaxy.
-- Herramienta offline para cambiar explícitamente el idioma de la partida USB RMGE01-r0-s1, con respaldo y conservación del resto del snapshot. La prueba física del idioma sigue pendiente.
+- Diagnóstico físico: el motor ignoró language=1 en options.txt y seleccionó UsEnglish pese a existir UsSpanish. El código upstream confirma language=1 en saves/settings.txt. Corregidos el candidato 1.0.25 y la herramienta offline para el snapshot USB RMGE01-r0-s1, con respaldo y conservación de los demás miembros. La prueba física del idioma sigue pendiente.
 - Prioridad siguiente acordada: Galaxy remoto con catálogo editorial, antes de NextOS. La prueba remota exige coordinación previa con Cloud; no se abre el contrato unilateralmente, no se distribuye a clientes.
 
 ## R22 — presentación editorial de ports nativos (26/12/2026)

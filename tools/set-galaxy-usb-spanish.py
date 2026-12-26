@@ -23,7 +23,7 @@ from usb_persistence import MAX_BYTES, archive_path, snapshot, transfer, volume_
 from path_trust import descriptor_mount
 from storage import observed_mounts
 
-OPTIONS = "saves/options.txt"
+SETTINGS = "saves/settings.txt"
 OPTION_LIMIT = 65536
 VARIANT = "RMGE01-r0-s1"
 MARKER = b"RMGE01 revision 0, setup 1"
@@ -31,15 +31,15 @@ MARKER = b"RMGE01 revision 0, setup 1"
 
 def spanish(raw):
     if len(raw) > OPTION_LIMIT:
-        raise ValueError("Oversized Galaxy options")
+        raise ValueError("Oversized Galaxy settings")
     lines = raw.splitlines(keepends=True)
-    found = [i for i, line in enumerate(lines) if line.lstrip().startswith(b"language=")]
+    found = [i for i, line in enumerate(lines) if line.startswith(b"language=")]
     if not found:
         return None, raw + (b"\n" if raw and not raw.endswith(b"\n") else b"") + b"language=1\n"
     if len(found) != 1:
         raise ValueError("Ambiguous Galaxy language entries")
     i = found[0]
-    match = re.fullmatch(rb"([ \t]*language=[ \t]*)([0-9]+)([ \t]*(?:\r\n|\n|\r)?)", lines[i])
+    match = re.fullmatch(rb"(language=[ \t]*)([0-9]+)([ \t]*(?:\r\n|\n|\r)?)", lines[i])
     if not match:
         raise ValueError("Unrecognised Galaxy language syntax")
     old = int(match[2])
@@ -61,31 +61,31 @@ def rewrite(original, target):
                        or m.filename.split("/", 1)[0] not in {"saves", "shadercache"}
                        or "/" not in m.filename for m in members)):
             raise ValueError("Invalid native USB snapshot")
-        if OPTIONS in names and before.getinfo(OPTIONS).file_size > OPTION_LIMIT:
-            raise ValueError("Oversized Galaxy options")
-        raw = before.read(OPTIONS) if OPTIONS in names else b""
+        if SETTINGS in names and before.getinfo(SETTINGS).file_size > OPTION_LIMIT:
+            raise ValueError("Oversized Galaxy settings")
+        raw = before.read(SETTINGS) if SETTINGS in names else b""
         old, revised = spanish(raw)
         if old == 1:
             return old, False
         with ZipFile(target, "w") as after:
             after.comment = before.comment
             for member in members:
-                if member.filename == OPTIONS:
+                if member.filename == SETTINGS:
                     after.writestr(copy(member), revised)
                 else:
                     with before.open(member) as source, after.open(copy(member), "w") as dest:
                         shutil.copyfileobj(source, dest, length=256 * 1024)
-            if OPTIONS not in names:
-                after.writestr(OPTIONS, revised)
+            if SETTINGS not in names:
+                after.writestr(SETTINGS, revised)
         if target.tell() > MAX_BYTES:
             raise ValueError("Revised snapshot exceeds persistence limit")
         target.seek(0)
         with ZipFile(target) as after:
-            if after.testzip() is not None or after.read(OPTIONS) != revised:
+            if after.testzip() is not None or after.read(SETTINGS) != revised:
                 raise ValueError("Revised snapshot verification failed")
-            if set(after.namelist()) != names | {OPTIONS}:
+            if set(after.namelist()) != names | {SETTINGS}:
                 raise ValueError("Revised snapshot member set changed")
-            for name in names - {OPTIONS}:
+            for name in names - {SETTINGS}:
                 with before.open(name) as a, after.open(name) as b:
                     if hashlib.file_digest(a, "sha256").digest() != hashlib.file_digest(b, "sha256").digest():
                         raise ValueError("Unexpected change to a personal file")
@@ -141,6 +141,7 @@ def main():
             try:
                 with os.fdopen(fd, "w+b") as target:
                     old, changed = rewrite(original, target)
+                    print("GALAXY_SETTINGS_FILE=" + SETTINGS, flush=True)
                     print("GALAXY_PREVIOUS_LANGUAGE=" + ("absent" if old is None else str(old)), flush=True)
                     if not changed:
                         print("GALAXY_LANGUAGE_ALREADY_1=YES")
