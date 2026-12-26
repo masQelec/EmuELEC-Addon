@@ -399,7 +399,8 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
                     durable_replace(target, artifacts(asset_root, records, name).read_bytes())
         return run_retroarch(command, content, workspace, environment, run, bios,
                              workspace_root or home, portable, home=home,
-                             video_selection=video_selection, local_progress=local_progress)
+                             video_selection=video_selection, local_progress=local_progress,
+                             engine=engine)
 
 
 def broker_gba_save_paths(workspace):
@@ -427,8 +428,60 @@ def broker_gba_save_paths(workspace):
     return workspace / "content.srm", workspace / "content.state"
 
 
+# Exact option keys/values of the pinned Mupen64Plus-Next 222acbd core.
+# Leave DYNAREC, HLE, GLideN64, framebuffer emulation and game timing
+# at their existing defaults; reduce graphics workload only.
+N64_DEFAULT_OPTIONS = (
+    'mupen64plus-43screensize = "320x240"\n'
+    'mupen64plus-169screensize = "640x360"\n'
+    'mupen64plus-EnableNativeResFactor = "1"\n'
+    'mupen64plus-HybridFilter = "False"\n'
+)
+
+
+def n64_core_options(workspace, workspace_root):
+    """Seed an isolated, user-editable core options file once per game."""
+    directory(workspace, workspace_root)
+    path = workspace / "retroarch-core-options.cfg"
+    created = False
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        created = True
+    except FileExistsError:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        parent_fd = os.open(workspace, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            same_mount = descriptor_mount(fd) == descriptor_mount(parent_fd)
+        finally:
+            os.close(parent_fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1
+                or info.st_size > 65536 or not same_mount
+                or not os.path.samestat(info, path.lstat())):
+            raise ValueError("Unsafe N64 core options file")
+        if created:
+            with os.fdopen(fd, "w", encoding="ascii", closefd=False) as output:
+                output.write(N64_DEFAULT_OPTIONS)
+                output.flush()
+                os.fsync(output.fileno())
+    except BaseException:
+        if created:
+            try:
+                if os.path.samestat(os.fstat(fd), path.lstat()):
+                    path.unlink()
+            except FileNotFoundError:
+                pass
+        raise
+    finally:
+        os.close(fd)
+    print("R21 N64_PROFILE core_options=" + ("seeded" if created else "existing"), flush=True)
+    return path
+
+
 def run_retroarch(command, content, workspace, environment, run, bios, workspace_root, portable, *,
-                  home=None, video_selection=None, local_progress=False):
+                  home=None, video_selection=None, local_progress=False, engine=None):
     remaps = workspace / "remaps"
     remaps.mkdir(mode=0o700, exist_ok=True)
     directory(remaps, workspace_root)
@@ -438,6 +491,7 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
     directory(captures, workspace_root if portable else profile_home)
     if any(char in str(workspace) + str(captures) for char in '\r\n"\\'):
         raise ValueError("Workspace cannot be expressed as a RetroArch setting")
+    core_options = n64_core_options(workspace, workspace_root) if engine == "mupen64plus-next" else None
     with tempfile.NamedTemporaryFile(mode="w", dir=workspace, suffix=".cfg") as extra:
         extra.write(f'system_directory = "{bios}"\n'
                     f'savefile_directory = "{workspace}"\nsavestate_directory = "{workspace}"\n'
@@ -451,6 +505,8 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
                     # In this pinned RetroArch, 4 opens the menu and 2 quits (L3 + R3).
                     'input_menu_toggle_gamepad_combo = "4"\ninput_quit_gamepad_combo = "2"\n'
                     'quit_press_twice = "false"\n')
+        if core_options is not None:
+            extra.write(f'core_options_path = "{core_options}"\n')
         # USB captures travel with the save archive; Cloud captures remain private locally.
         extra.write(f'screenshot_directory = "{captures}"\n')
         from retro_preferences import load, native_values, launch_directives

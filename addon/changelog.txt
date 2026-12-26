@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.20 · Candidato de desarrollo (no homologado)
+
+- Mensajes de progreso y transiciones con caracteres ASCII; se conserva el catálogo español de ES.
+- Perfil N64 de menor carga gráfica, por juego y editable: 320x240, 640x360 panorámico, factor nativo 1 y filtro híbrido desactivado.
+- Conserva las opciones de núcleo existentes, las partidas, los ajustes de aspecto y los binarios NG/NE.
+- La mejora de fluidez y sonido requiere validación física.
+
 ## 1.0.19 · Candidato de desarrollo (no homologado)
 
 - Fondo arcade neón aprobado, sin icono central en las transiciones.

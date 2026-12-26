@@ -23,27 +23,31 @@ from splash_handoff import (FB_DEVICE, GET_VARIABLE, GET_FIXED, UNBLANK,
 PHASES = {"VALIDATING", "CHECKING_CACHE", "FETCHING", "VERIFYING", "COMMITTING"}
 
 MESSAGES = {
-    "PREPARING_GAME": "Preparando juego…",
-    "PREPARING_CLOUD": "Comprobando recursos Cloud…",
-    "VALIDATING": "Comprobando recursos…",
-    "CHECKING_CACHE": "Comprobando caché…",
-    "FETCHING": "Preparando juego…",
-    "VERIFYING": "Verificando integridad…",
-    "COMMITTING": "Finalizando preparación…",
-    "CANCELLING": "Cancelando preparación…",
-    "HANDOFF": "Preparando ejecución…",
-    "VERIFYING_LOCAL": "Verificando archivos locales…",
-    "VERIFYING_CONTENT": "Verificando recursos del juego…",
-    "LAUNCHING": "Iniciando juego…",
-    "SAVING_GAME": "Guardando partidas…",
-    "RELEASING_GAME": "Liberando recursos del juego…",
-    "RESTORING_CATALOG": "Volviendo a EmulationStation…",
+    "PREPARING_GAME": "Preparando juego...",
+    "PREPARING_CLOUD": "Comprobando recursos Cloud...",
+    "VALIDATING": "Comprobando recursos...",
+    "CHECKING_CACHE": "Comprobando recursos locales...",
+    "FETCHING": "Preparando juego...",
+    "VERIFYING": "Verificando integridad...",
+    "COMMITTING": "Finalizando preparativos...",
+    "CANCELLING": "Cancelando...",
+    "HANDOFF": "Preparando inicio...",
+    "VERIFYING_LOCAL": "Verificando archivos locales...",
+    "VERIFYING_CONTENT": "Verificando recursos del juego...",
+    "LAUNCHING": "Iniciando juego...",
+    "SAVING_GAME": "Guardando partidas...",
+    "RELEASING_GAME": "Liberando recursos del juego...",
+    "RESTORING_CATALOG": "Volviendo a EmulationStation...",
     "CACHE_ENOSPC": "Espacio de almacenamiento insuficiente",
     "CACHE_INTEGRITY_FAILED": "Error de integridad del contenido",
-    "CACHE_PREPARATION_TIMEOUT": "Tiempo de preparación agotado",
+    "CACHE_PREPARATION_TIMEOUT": "Tiempo de espera agotado",
     "CACHE_IO_FAILED": "Error de lectura o escritura",
     "FAILED": "No se pudo preparar el juego",
 }
+
+# These labels become pre-rendered BGRA panels, not native ES translations.
+SPLASH_MESSAGES = {"handoff": "Iniciando EmulationStation...", "return": "Volviendo a Kodi..."}
+CANCEL_HINT = "ESC o SELECT para cancelar"
 ERRORS = {"CACHE_ENOSPC", "CACHE_INTEGRITY_FAILED", "CACHE_PREPARATION_TIMEOUT",
           "CACHE_IO_FAILED", "FAILED"}
 INPUT = struct.Struct("@llHHi")

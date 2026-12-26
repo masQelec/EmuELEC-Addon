@@ -112,6 +112,12 @@ gba["{TOKEN}.game"].savefile_directory=/tmp
 
 
 class Transition(unittest.TestCase):
+    def test_all_transition_labels_are_ascii(self):
+        from arcade_progress import MESSAGES, SPLASH_MESSAGES, CANCEL_HINT
+        for message in (*MESSAGES.values(), *SPLASH_MESSAGES.values(), CANCEL_HINT):
+            self.assertTrue(message.isascii(), message)
+            self.assertTrue(message.strip())
+
     def test_exact_double_buffer_and_single_visible_page(self):
         width, height = 1920, 1080
         stride = width * 4

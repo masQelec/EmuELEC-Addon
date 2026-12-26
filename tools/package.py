@@ -169,13 +169,16 @@ def frontend_bytes(directory, arch):
 def transition_assets(fanart_path):
     """Generate bounded BGRA assets without host fonts or runtime image libraries."""
     sys.path.insert(0, str(ADDON / "runtime"))
-    from arcade_progress import dimensions, MESSAGES, PHASES
+    from arcade_progress import dimensions, MESSAGES, PHASES, SPLASH_MESSAGES, CANCEL_HINT
+    # Keep the transition panels independent of non-ASCII font glyphs.
+    for message in (*MESSAGES.values(), *SPLASH_MESSAGES.values(), CANCEL_HINT):
+        message.encode("ascii")
     with Image.open(fanart_path) as fanart:
         for width, height in ((1280, 720), (1920, 1080)):
             scaled = fanart.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
             dimmed = ImageEnhance.Brightness(scaled).enhance(0.78).convert("RGBA")
             font = ImageFont.load_default(size=height // 25)
-            for name, message in (("handoff", "Iniciando EmulationStation…"), ("return", "Volviendo a Kodi…")):
+            for name, message in SPLASH_MESSAGES.items():
                 frame = dimmed.copy()
                 ImageDraw.Draw(frame).text((width // 2, 4 * height // 5), message, font=font,
                                            fill="white", anchor="mm")
@@ -187,7 +190,7 @@ def transition_assets(fanart_path):
                 draw.text((w // 2, h // 2), message, font=ImageFont.load_default(size=h // 7),
                           fill="white", anchor="mm")
                 if phase in PHASES:
-                    draw.text((w // 2, h * 9 // 10), "ESC o SELECT para cancelar",
+                    draw.text((w // 2, h * 9 // 10), CANCEL_HINT,
                               font=ImageFont.load_default(size=h // 12), fill="#aaaaaa", anchor="mm")
                 yield f"resources/arcade-{phase}-{width}x{height}.bgra", panel.tobytes("raw", "BGRA")
 
