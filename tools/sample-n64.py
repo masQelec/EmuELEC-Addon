@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""Read-only, bounded sampling of an operator-started EmuELEC N64 session."""
+"""Read-only, bounded physical sampling of EmuELEC N64 and Galaxy sessions."""
 import argparse
+import hashlib
+import re
+import subprocess
 import json
 import os
 from pathlib import Path
@@ -138,7 +141,7 @@ def sensors(sys=SYS):
 def capture(path, start, proc=PROC, sys=SYS):
     row = stat_row(read(path / "stat"))
     if not row or row["start"] != start:
-        raise RuntimeError("N64 process exited or changed")
+        raise RuntimeError("Game process exited or changed")
     threads = {}
     for task in (path / "task").iterdir():
         info = stat_row(read(task / "stat"))
@@ -149,7 +152,7 @@ def capture(path, start, proc=PROC, sys=SYS):
     # Reject a PID reuse/process exit during collection.
     current = stat_row(read(path / "stat"))
     if not current or current["start"] != start:
-        raise RuntimeError("N64 process exited during sampling")
+        raise RuntimeError("Game process exited during sampling")
     return result
 
 
@@ -159,7 +162,7 @@ def interval(before, after, hz, page_size):
         raise RuntimeError("Invalid sample interval")
     tick_delta = after["process"]["ticks"] - before["process"]["ticks"]
     if tick_delta < 0:
-        raise RuntimeError("N64 CPU counter regressed")
+        raise RuntimeError("Game CPU counter regressed")
     scale = 100 / (seconds * hz)
     busy = {}
     for key, (total, idle) in after["cpu"].items():
@@ -212,14 +215,252 @@ def emit(event, data):
     print(json.dumps({"event": event, **data}, sort_keys=True), flush=True)
 
 
+GALAXY_GROUP = "/system.slice/masqelec-retro-game.service"
+GALAXY_SHA256 = "50d70cc8d3a9588b24475bb102485960160b1712bffa28131f8e4d90760394bf"
+GALAXY_MAP = re.compile(r"/run/masqelec-native-[0-9a-f]{16}/galaxy\.aarch64")
+PROTECTED_MOUNTS = {
+    "/storage/.mnt/cloud/1", "/storage/.mnt/cloud/2", "/storage/.mnt/cloud/3",
+    "/storage/.mnt/tvshows/1", "/storage/.mnt/tvshows/2",
+    "/storage/.mnt/videos/1", "/storage/.mnt/videos/2", "/storage/emulators",
+}
+
+
+def galaxy_mapping(raw):
+    """Report one exact projected executable, not the private ld.so."""
+    mappings = set()
+    for line in (raw or "").splitlines():
+        fields = line.split(None, 5)
+        if len(fields) != 6 or not GALAXY_MAP.fullmatch(fields[5]):
+            continue
+        try:
+            major, minor = (int(value, 16) for value in fields[3].split(":"))
+            inode = int(fields[4])
+            if inode <= 0:
+                raise ValueError("Invalid mapped inode")
+        except ValueError:
+            raise RuntimeError("Invalid Galaxy mapping identity")
+        mappings.add((fields[5], major, minor, inode))
+    if len(mappings) > 1:
+        raise RuntimeError("Ambiguous Galaxy executable mapping")
+    return next(iter(mappings), None)
+
+
+def galaxy_process(proc=PROC):
+    candidates = []
+    for path in proc.iterdir():
+        if not path.name.isdecimal():
+            continue
+        groups = read(path / "cgroup") or ""
+        if GALAXY_GROUP not in {line.rsplit(":", 1)[-1] for line in groups.splitlines()}:
+            continue
+        mapping = galaxy_mapping(read(path / "maps", 2 * 1024 * 1024))
+        row = stat_row(read(path / "stat"))
+        if mapping is not None and row:
+            candidates.append((path, row["start"], mapping))
+    if len(candidates) > 1:
+        raise RuntimeError("Multiple Galaxy game processes")
+    return candidates[0] if candidates else None
+
+
+def galaxy_digest(path, start, mapping):
+    name, major, minor, inode = mapping
+    # The kernel's /proc/PID/root supplies the game's own mount namespace.
+    # Check the mapped inode before and after the read; never hash ld.so.
+    fd = os.open(path / "root" / name.lstrip("/"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(before.st_mode) or
+                (os.major(before.st_dev), os.minor(before.st_dev), before.st_ino) != (major, minor, inode) or
+                not 0 < before.st_size <= 64 * 1024 * 1024):
+            raise RuntimeError("Galaxy mapped inode is not verified")
+        sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        after = os.fstat(stream.fileno())
+    row = stat_row(read(path / "stat"))
+    if (not row or row["start"] != start or galaxy_mapping(read(path / "maps", 2 * 1024 * 1024)) != mapping
+            or (before.st_size, before.st_mtime_ns, before.st_ctime_ns) !=
+            (after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+        raise RuntimeError("Galaxy changed while verifying executable")
+    if sha != GALAXY_SHA256:
+        raise RuntimeError("Unexpected Galaxy executable SHA256")
+    return sha
+
+
+def counters(raw, allowed):
+    result = {}
+    for line in (raw or "").splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key in allowed:
+            count = numeric(value.strip())
+            if count is not None and count >= 0:
+                result[key] = count
+    return result
+
+
+def net_counters(raw):
+    result = {}
+    for line in (raw or "").splitlines():
+        key, sep, value = line.partition(":")
+        if not sep or key.strip() == "lo":
+            continue
+        fields = value.split()
+        if len(fields) >= 16:
+            rx, tx = numeric(fields[0]), numeric(fields[8])
+            if rx is not None and tx is not None and rx >= 0 and tx >= 0:
+                result[key.strip()] = {"rx_bytes": rx, "tx_bytes": tx}
+    return result
+
+
+def iowait_counter(raw):
+    for line in (raw or "").splitlines():
+        fields = line.split()
+        if fields and fields[0] == "cpu" and len(fields) >= 9:
+            try:
+                values = list(map(int, fields[1:9]))
+                return {"total": sum(values), "iowait": values[4]}
+            except ValueError:
+                return None
+    return None
+
+
+def galaxy_capture(path, start, mapping, proc=PROC, sys=SYS):
+    result = capture(path, start, proc, sys)
+    if galaxy_mapping(read(path / "maps", 2 * 1024 * 1024)) != mapping:
+        raise RuntimeError("Galaxy mapping changed")
+    result["io"] = counters(read(path / "io"), {"rchar", "syscr", "read_bytes", "write_bytes"})
+    result["network"] = net_counters(read(proc / "net/dev"))
+    result["iowait"] = iowait_counter(read(proc / "stat"))
+    return result
+
+
+def counter_delta(before, after):
+    return {key: value - before[key] for key, value in after.items()
+            if key in before and value >= before[key]}
+
+
+def galaxy_interval(before, after, hz, page_size):
+    row = interval(before, after, hz, page_size)
+    row["process_io_delta"] = counter_delta(before["io"], after["io"])
+    row["system_net_delta"] = {key: counter_delta(before["network"][key], values)
+                               for key, values in after["network"].items() if key in before["network"]}
+    a, b = before["iowait"], after["iowait"]
+    row["system_iowait_pct"] = None
+    if a and b:
+        dtotal, dwait = b["total"] - a["total"], b["iowait"] - a["iowait"]
+        if dtotal > 0 and 0 <= dwait <= dtotal:
+            row["system_iowait_pct"] = round(100 * dwait / dtotal, 2)
+    return row
+
+
+def protected_snapshot(proc=PROC, sys=SYS):
+    processes = {key: [] for key in ("kodi.bin", "rclone", "tvheadend")}
+    for path in proc.iterdir():
+        if path.name.isdecimal():
+            name = read(path / "comm", 128)
+            if name in processes:
+                row = stat_row(read(path / "stat"))
+                if row and row["name"] == name:
+                    processes[name].append({"pid": row["pid"], "start": row["start"]})
+    for rows in processes.values():
+        rows.sort(key=lambda item: item["pid"])
+    mounts = {}
+    for line in (read(proc / "self/mountinfo", 1024 * 1024) or "").splitlines():
+        left, sep, right = line.partition(" - ")
+        fields, fs = left.split(), right.split()
+        if sep and len(fields) >= 6 and len(fs) >= 3 and fields[4] in PROTECTED_MOUNTS:
+            target = fields[4]
+            if target in mounts:
+                raise RuntimeError("Ambiguous protected mount")
+            mounts[target] = {"id": fields[0], "parent": fields[1], "device": fields[2],
+                              "root": fields[3], "options": fields[5],
+                              "fstype": fs[0], "source": fs[1], "super_options": fs[2],
+                              "ro": "ro" in fields[5].split(",")}
+    result = subprocess.run(["systemctl", "show", "masqelec-cloud-backend.service",
+                             "-p", "MainPID", "-p", "NRestarts", "-p", "ActiveState",
+                             "-p", "SubState"], capture_output=True, text=True, timeout=5)
+    backend = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    return {"monotonic": time.monotonic(), "boot_id": read(proc / "sys/kernel/random/boot_id", 128),
+            "hdmi": read(sys / "class/display/mode", 128), "processes": processes,
+            "backend": backend if result.returncode == 0 else None, "mounts": mounts,
+            "all_eight_ro": set(mounts) == PROTECTED_MOUNTS and all(m["ro"] for m in mounts.values())}
+
+
+def galaxy_run(args):
+    emit("waiting", {"label": args.label, "monotonic": time.monotonic(), "hdmi": read(SYS / "class/display/mode", 128)})
+    deadline = time.monotonic() + args.wait
+    candidate = galaxy_process()
+    while candidate is None and time.monotonic() < deadline:
+        time.sleep(0.25)
+        candidate = galaxy_process()
+    if candidate is None:
+        raise RuntimeError("Galaxy did not appear before observer deadline")
+    path, start, mapping = candidate
+    # An observed executable mapping is NOT the first rendered frame.
+    emit("mapped", {"label": args.label, "pid": int(path.name), "monotonic": time.monotonic(),
+                    "mapping": mapping})
+    hz, page_size = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE")
+    previous = galaxy_capture(path, start, mapping)
+    rows = []
+    for _ in range(args.seconds):
+        time.sleep(1)
+        current = galaxy_capture(path, start, mapping)
+        detail = galaxy_interval(previous, current, hz, page_size)
+        emit("sample", detail)
+        rows.append(detail)
+        previous = current
+    # Hash after the timed sample, not during startup; this read must not
+    # masquerade as a game read or contaminate the measured counters.
+    digest = galaxy_digest(path, start, mapping)
+    emit("identity", {"label": args.label, "sha256": digest, "hdmi": read(SYS / "class/display/mode", 128)})
+    summary = summarize(rows)
+    waits = [row["system_iowait_pct"] for row in rows if row["system_iowait_pct"] is not None]
+    summary["system_iowait_mean_pct"] = round(statistics.mean(waits), 2) if waits else None
+    summary["system_iowait_samples"] = len(waits)
+    for field in ("cpu_pct_one_core", "rss_mib"):
+        summary[field]["median"] = round(statistics.median(row[field] for row in rows), 2)
+    def totals(samples):
+        values = {}
+        for sample in samples:
+            for key, value in sample.items():
+                values.setdefault(key, []).append(value)
+        return {key: {"total": sum(v), "intervals": len(v)} for key, v in values.items()}
+    summary["process_io_delta"] = totals(row["process_io_delta"] for row in rows)
+    interfaces = set().union(*(row["system_net_delta"] for row in rows))
+    summary["system_net_delta"] = {name: totals(row["system_net_delta"].get(name, {}) for row in rows)
+                                   for name in sorted(interfaces)}
+    emit("complete", {"label": args.label, "sha256": digest,
+                      "hdmi": read(SYS / "class/display/mode", 128),
+                      "first_frame_fps_frametime": "NOT_MEASURED_BY_PROCFS", **summary})
+    return 0
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--label", choices=("single", "threaded"), required=True,
-                        help="Operator-confirmed mode, not automatically verified")
+    parser.add_argument("--label", help="Operator-confirmed mode, not automatically verified")
+    parser.add_argument("--galaxy", action="store_true", help="Opt-in R22 local observer")
+    parser.add_argument("--snapshot", action="store_true", help="Protected resources before/after game")
+    parser.add_argument("--wait", type=int, default=120, choices=range(5, 181),
+                        metavar="5..180")
     parser.add_argument("--seconds", type=int, default=60, choices=range(15, 121),
                         metavar="15..120")
     args = parser.parse_args()
+    if args.snapshot:
+        if args.galaxy or args.label:
+            parser.error("--snapshot is a separate read-only operation")
+    elif args.galaxy:
+        if args.label not in {"local-1", "local-2", "local-3"}:
+            parser.error("Use --label local-1, local-2 or local-3")
+    elif args.label not in {"single", "threaded"}:
+        parser.error("Use --label single or threaded")
     try:
+        if args.snapshot:
+            snapshot = protected_snapshot()
+            emit("snapshot", snapshot)
+            backend = snapshot["backend"] or {}
+            return 0 if (snapshot["all_eight_ro"] and snapshot["boot_id"] and snapshot["hdmi"]
+                         and backend.get("ActiveState") == "active"
+                         and (numeric(backend.get("MainPID")) or 0) > 0
+                         and all(snapshot["processes"].values())) else 1
+        if args.galaxy:
+            return galaxy_run(args)
         path, start = emulator()
         emit("start", {"label": args.label, "pid": int(path.name),
                        "hdmi": read(SYS / "class/display/mode", 128),
@@ -238,7 +479,7 @@ def main():
             next_sample += 1
         emit("complete", {"label": args.label, "hdmi": read(SYS / "class/display/mode", 128),
                           **summarize(rows)})
-    except (RuntimeError, OSError, ValueError) as error:
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
         emit("incomplete", {"reason": str(error)})
         return 1
     return 0
