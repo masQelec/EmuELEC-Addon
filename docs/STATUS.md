@@ -1,5 +1,9 @@
 # Estado de EmuELEC
 
+## R22-B6-A — referencia USB Galaxy (26/12/2026)
+
+1.0.22: se acredita el montaje privado RO/exec de un único archivo en el MASTER, conservando el USB original noexec. El candidato conserva noexec también para el original del ejecutable: verifica y prepara únicamente su ELF en RAM; los dos árboles siguen directamente en USB. Persistencia USB de partidas y shaders mediante el broker. Compilación y homologación física pendientes; no se ha instalado 1.0.21. Sin cambios Cloud, NE o NextOS. Ver [R22-GALAXY-USB.md](R22-GALAXY-USB.md).
+
 Desarrollo en `master`. Los paquetes de desarrollo requieren homologación física antes de distribuirse a clientes.
 
 ## R19-C — recuperación histórica (25/12/2026)

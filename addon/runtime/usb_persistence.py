@@ -324,12 +324,14 @@ def archive_path(name):
                                     for part in parts))
 
 
-def restore_archive(stream, workspace):
+def restore_archive(stream, workspace, *, roots=None):
     with ZipFile(stream) as archive:
         members = archive.infolist()
         if (len(members) > 4096 or sum(item.file_size for item in members) > MAX_BYTES
                 or len({item.filename for item in members}) != len(members)
-                or any(not archive_path(item.filename) for item in members)):
+                or any(not archive_path(item.filename) or (roots is not None and
+                        ("/" not in item.filename or item.filename.split("/", 1)[0] not in roots))
+                       for item in members)):
             raise ValueError("El archivo personal USB no es válido")
         for item in members:
             path = workspace / item.filename
@@ -339,14 +341,37 @@ def restore_archive(stream, workspace):
                 shutil.copyfileobj(source, target)
 
 
-def create_archive(stream, workspace):
+def descriptor_mount_for_path(path):
+    fd = os.open(path, DIRECTORY)
+    try:
+        return descriptor_mount(fd)
+    finally:
+        os.close(fd)
+
+
+def create_archive(stream, workspace, *, roots=None):
     with ZipFile(stream, "w") as archive:
         root_device = workspace.stat().st_dev
+        if roots is not None:
+            if any(path.name not in roots for path in workspace.iterdir()):
+                raise ValueError("Unexpected native personal path")
+            root_mount = descriptor_mount_for_path(workspace)
         size = count = 0
-        for parent, directories, files in os.walk(workspace):
+        def fail_walk(error):
+            raise error
+        for parent, directories, files in os.walk(workspace, onerror=fail_walk if roots is not None else None):
             directories.sort()
             if Path(parent) == workspace:
-                directories[:] = [name for name in directories if name not in {"bios", "cache", "shadercache"}]
+                directories[:] = [name for name in directories if (name in roots if roots is not None
+                                      else name not in {"bios", "cache", "shadercache"})]
+            if roots is not None:
+                if Path(parent) == workspace and files:
+                    raise ValueError("Unexpected root native personal file")
+                for name in directories:
+                    directory = Path(parent) / name
+                    if (not stat.S_ISDIR(directory.lstat().st_mode) or
+                            descriptor_mount_for_path(directory) != root_mount):
+                        raise ValueError("Unsafe native personal directory")
             for name in sorted(files):
                 path = Path(parent) / name
                 relative = path.relative_to(workspace).as_posix()
@@ -354,7 +379,8 @@ def create_archive(stream, workspace):
                 with os.fdopen(fd, "rb") as source:
                     info = os.fstat(fd)
                     if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-                            or info.st_dev != root_device or not archive_path(relative)):
+                            or info.st_dev != root_device or not archive_path(relative)
+                            or (roots is not None and descriptor_mount(fd) != root_mount)):
                         raise ValueError("Invalid personal file")
                     size += info.st_size
                     count += 1
@@ -388,7 +414,7 @@ class Personal:
             raise ValueError(result["error"])
         return result
 
-    def load(self, workspace):
+    def load(self, workspace, *, roots=None):
         with self.connect("load") as stream:
             reply = self.response(stream)
             self.previous = reply["sha256"]
@@ -396,7 +422,7 @@ class Personal:
                 with TemporaryFile(dir=workspace.parent) as data:
                     if transfer(stream, data, reply["size"]) != self.previous:
                         raise ValueError("USB snapshot digest mismatch")
-                    restore_archive(data, workspace)
+                    restore_archive(data, workspace, roots=roots)
 
     def load_gba(self, target):
         with self.connect("gba") as stream:
@@ -408,9 +434,9 @@ class Personal:
                 if self.response(stream)["sha256"] != digest:
                     raise ValueError("La ROM GBA transferida no coincide")
 
-    def save(self, workspace):
+    def save(self, workspace, *, roots=None):
         with TemporaryFile(dir=workspace.parent) as data:
-            create_archive(data, workspace)
+            create_archive(data, workspace, roots=roots)
             size = data.tell()
             data.seek(0)
             with self.connect("save", size=size, previous=self.previous) as stream:

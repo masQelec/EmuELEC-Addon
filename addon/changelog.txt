@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.22 · Candidato de desarrollo (no homologado)
+
+- Galaxy NG desde el USB ext4 admitido: datos RO/noexec, ejecutable acreditado en RAM sin cambiar el montaje USB.
+- Partidas y shadercache por variante y UUID mediante persistencia USB; sin copiar el juego ni su estado a la memoria interna.
+- Sin fallback a LOCAL al seleccionar USB, sin cambios de Cloud o del firmware.
+- Pendiente de compilación y prueba física del lanzador actualizado.
+
 ## 1.0.21 · Candidato de desarrollo (no homologado)
 
 - Piloto opcional de Galaxy nativo local en NG con runtime ARM64 privado; sin cambios de firmware ni IPC Cloud.

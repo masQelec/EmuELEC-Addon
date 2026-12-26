@@ -655,7 +655,7 @@ class Systemd:
         if (self.root / "native-runtime/receipt.json").is_file():
             from native_session import NativeSession
 
-            self.native_session = NativeSession.discover(self.root)
+            self.native_session = NativeSession.discover_usb(self.root, available)
             has_usb = has_usb or self.native_session is not None
         if not has_usb and self.offline_usb:
             gate.publish("EMPTY_USB")
@@ -790,6 +790,12 @@ class Systemd:
                 endpoint = Path("/run") / ("masqelec-retro-usb-" + secrets.token_hex(8))
                 games = catalog_entries(available, self.source_preferences or {})
                 credentials[CREDENTIAL] = self.usb_service.enter_context(Broker(endpoint, available, games=games))
+                if self.native_session is not None:
+                    try:
+                        self.native_session.attach_usb(available, credentials[CREDENTIAL])
+                    except (OSError, ValueError, RuntimeError) as error:
+                        print("EmuELEC: native USB omitted: " + str(error), flush=True)
+                        self.native_session = None
                 collections = PRIVATE_DATA / ".emulationstation/collections"
                 command.append(f"--property=TemporaryFileSystem={collections}:size=4M,mode=1777,nosuid,nodev,noexec")
         if self.source_preferences is not None:
@@ -801,6 +807,9 @@ class Systemd:
             from native_session import NativeSession
 
             self.native_session = NativeSession.discover(self.root)
+        if (self.native_session is not None and self.admitted_source == "USB"
+                and self.native_session.usb_credential is None):
+            self.native_session = None
         if self.native_session is not None and self.admitted_source in {"USB", "LOCAL"}:
             if self.mixed_session is not None:
                 self.native_session.artwork_paused = self.mixed_session.artwork_paused

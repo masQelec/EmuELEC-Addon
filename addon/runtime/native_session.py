@@ -17,13 +17,16 @@ import stat
 import subprocess
 from threading import Event
 import time
+from zipfile import BadZipFile
 
 from gaming_session import Session, UNIT, bind_property, exited, stop_game
 from gaming_v1 import ProtocolError
 from library import Entry
 from native_registry import GALAXY_ID, GAMES, elf_abi
 from native_runtime import ALIASES, LAUNCHER, LIB, RECEIPT, bundle
-from path_trust import TrustedTree, descriptor_mount, read_mounts
+from path_trust import TrustedTree, descriptor_mount, read_mounts, check_node
+from storage import IDENTITY
+from usb_persistence import Personal, volume_path
 
 LOCAL_PORT = Path("/storage/roms/ports/smg")
 CREDENTIAL = Path("/run/credentials/masqelec-retro-frontend.service/native-selection")
@@ -32,15 +35,24 @@ SELECT_PREFIX = "/run/masqelec-native-select-"
 VARIANTS = {"RMGE01 revision 0, setup 1": "RMGE01-r0-s1",
             "RMGP01 revision 0, setup 1": "RMGP01-r0-s1"}
 MEMBERS = ("galaxy.aarch64", "gamedata", "embedded")
+STATE_ROOTS = frozenset({"saves", "shadercache"})
+FRONTEND = "masqelec-retro-frontend.service"
+FRONTEND_GROUP = "/system.slice/" + FRONTEND
+BINARY_LIMIT = 32 * 1024 * 1024
+RUN_ROOT = Path("/run")
 
 
-def entry(variant):
+def entry(variant, source=None):
     if variant not in VARIANTS.values():
         raise ValueError("Invalid Galaxy variant")
-    return Entry("native-local:" + GALAXY_ID + ":" + variant, "ports",
+    if source is not None and (not isinstance(source, str) or not source.startswith("usb-")
+                               or not IDENTITY.fullmatch(source)):
+        raise ValueError("Invalid native USB identity")
+    prefix = "native-local:" if source is None else "native-usb:" + source + ":"
+    return Entry(prefix + GALAXY_ID + ":" + variant, "ports",
                  GAMES[GALAXY_ID].title, "native-local",
                  Path("/run/masqelec-native-entry") / (GALAXY_ID + ".native"),
-                 "NATIVE_LOCAL", True)
+                 "NATIVE_LOCAL" if source is None else "NATIVE_USB", True)
 
 
 def selection(path=CREDENTIAL):
@@ -51,12 +63,14 @@ def selection(path=CREDENTIAL):
     if len(raw) > 4096:
         raise ValueError("Oversized native credential")
     value = json.loads(raw)
-    if (not isinstance(value, dict) or set(value) != {"socket", "secret", "variant"}
+    if (not isinstance(value, dict) or set(value) not in ({"socket", "secret", "variant"}, {"socket", "secret", "variant", "source"})
             or not isinstance(value["socket"], str)
             or not re.fullmatch(SELECT_PREFIX + "[0-9a-f]{16}", value["socket"])
             or not isinstance(value["secret"], str) or not re.fullmatch("[0-9a-f]{64}", value["secret"])):
         raise ValueError("Invalid native credential")
-    return entry(value["variant"])
+    if "source" in value and value["source"] is None:
+        raise ValueError("Invalid native USB credential")
+    return entry(value["variant"], value.get("source"))
 
 
 def content_tree(path):
@@ -90,26 +104,223 @@ def content_tree(path):
     return tree, expected, variant
 
 
+class USBTree:
+    """Admitted ext4 USB, not a general exception to package-path trust."""
+    def __init__(self, source):
+        if (source.volume is None or not source.mount_id or source.readonly
+                or not source.identity.startswith("usb-") or not IDENTITY.fullmatch(source.identity)):
+            raise ValueError("Native USB must be an admitted writable device")
+        self.source = source
+        self.root = source.roms / "ports/smg"
+        self.parts = self.root.relative_to(source.volume).parts
+        self.mount = self.live_mount()
+
+    def live_mount(self):
+        source = self.source
+        mounts = read_mounts()
+        matching = [m for m in mounts if m.target == source.volume]
+        if (len(matching) != 1 or matching[0].mount_id != source.mount_id
+                or matching[0].fs != "ext4" or matching[0].root != "/"
+                or matching[0].readonly or matching[0].super_readonly):
+            raise PermissionError("Native USB mount no longer accredited")
+        # No nested mount inside the port, including one hidden by a bind.
+        if any(m.target.is_relative_to(self.root) for m in mounts):
+            raise PermissionError("Nested mount in native USB content")
+        return matching[0]
+
+    def check_live(self):
+        if self.live_mount() != self.mount:
+            raise PermissionError("Native USB changed during session")
+        with volume_path(self.source.volume, self.mount.mount_id, self.parts, reading=True) as fd:
+            info = os.fstat(fd)
+            check_node(self.root, info, self.mount, directory=True)
+            identity = (info.st_ino, info.st_dev, info.st_mode, info.st_uid, info.st_gid)
+            if hasattr(self, "identity") and identity != self.identity:
+                raise PermissionError("Native USB directory identity changed")
+            self.identity = identity
+
+    @contextmanager
+    def open(self):
+        self.check_live()
+        expected = {}
+        def record(fd, path, directory):
+            info = os.fstat(fd)
+            if (descriptor_mount(fd) != self.mount.mount_id
+                    or f"{os.major(info.st_dev)}:{os.minor(info.st_dev)}" != self.mount.device):
+                raise PermissionError("Native USB crossed mount")
+            check_node(path, info, self.mount, directory=directory)
+            if (directory and info.st_mode & 0o005 != 0o005
+                    or not directory and (not info.st_mode & 0o004 or info.st_nlink != 1)):
+                raise PermissionError("Native USB content not safely readable")
+            if len(expected) >= 10000 or len(path.relative_to(self.root).parts) > 32:
+                raise ValueError("Native USB tree exceeds pilot traversal bounds")
+            expected[path] = (self.mount, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
+                              (info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+        def walk(parent, path, name, directory=None):
+            fd = os.open(name, os.O_PATH | os.O_NOFOLLOW
+                         | (os.O_DIRECTORY if directory else 0), dir_fd=parent)
+            try:
+                info = os.fstat(fd)
+                is_dir = stat.S_ISDIR(info.st_mode)
+                if directory is not None and directory != is_dir:
+                    raise PermissionError("Unexpected USB member type")
+                record(fd, path, is_dir)
+                if is_dir:
+                    readable = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+                    try:
+                        for member in sorted(os.listdir(readable)):
+                            walk(readable, path / member, member)
+                    finally:
+                        os.close(readable)
+            finally:
+                os.close(fd)
+        with volume_path(self.source.volume, self.mount.mount_id, self.parts, reading=True) as fd:
+            record(fd, self.root, True)
+            for name in MEMBERS:
+                walk(fd, self.root / name, name, name != "galaxy.aarch64")
+            yield fd, expected
+        self.check_live()
+
+    def verify(self, expected=None):
+        with self.open() as (_, current):
+            if expected is not None and current != expected:
+                raise PermissionError("Native USB content changed")
+            return current
+
+
+def usb_content(source):
+    tree = USBTree(source)
+    with tree.open() as (fd, expected):
+        if tree.root / "gamedata/.prepared" not in expected:
+            raise ValueError("Missing prepared native marker")
+        data = os.open("gamedata", os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=fd)
+        try:
+            with os.fdopen(os.open(".prepared", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                   dir_fd=data), "rb") as stream:
+                marker = stream.read(65)
+            variant = VARIANTS.get(marker.decode("ascii").strip()) if len(marker) <= 64 else None
+        finally:
+            os.close(data)
+        if variant is None:
+            raise ValueError("Unaccredited Galaxy data revision")
+        with os.fdopen(os.open("galaxy.aarch64", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                               dir_fd=fd), "rb") as stream:
+            verify_executable(stream)
+    tree.verify(expected)
+    return tree, expected, variant
+
+
+def verify_executable(stream, output=None):
+    info = os.fstat(stream.fileno())
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or not 0 < info.st_size <= BINARY_LIMIT
+            or elf_abi(stream.read(64)) != "aarch64"):
+        raise ValueError("Wrong Galaxy executable")
+    stream.seek(0)
+    digest = hashlib.sha256()
+    remaining = info.st_size
+    while remaining:
+        block = stream.read(min(remaining, 256 * 1024))
+        if not block:
+            raise ValueError("Galaxy executable truncated")
+        digest.update(block)
+        if output is not None:
+            output.write(block)
+        remaining -= len(block)
+    after = os.fstat(stream.fileno())
+    if (stream.read(1) or digest.hexdigest() != GAMES[GALAXY_ID].variants["aarch64"].sha256
+            or (after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+            != (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)):
+        raise ValueError("Unaccredited Galaxy executable")
+
+
+def stage_executable(parent, target):
+    # USB remains noexec; only the fixed, verified ELF is copied, into tmpfs.
+    with os.fdopen(os.open("galaxy.aarch64", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                           dir_fd=parent), "rb") as source:
+        with target.open("xb") as output:
+            verify_executable(source, output)
+            output.flush()
+            os.fchmod(output.fileno(), 0o555)
+
+
+def ram_lane(lane):
+    fd = os.open(lane, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
+    try:
+        mount = next((m for m in read_mounts() if m.mount_id == descriptor_mount(fd)), None)
+        flags = os.fstatvfs(fd).f_flag
+        if not mount or mount.fs != "tmpfs" or flags & (os.ST_NOEXEC | os.ST_RDONLY):
+            raise PermissionError("Native USB requires writable executable RAM, not flash")
+    finally:
+        os.close(fd)
+
+
+def frontend_identity(platform):
+    status, pid = platform.unit_status(FRONTEND)
+    if status != "active" or not pid.isdecimal() or int(pid) <= 1:
+        raise PermissionError("Native frontend identity unavailable")
+    if int(pid) not in platform.cgroup_pids(FRONTEND_GROUP):
+        raise PermissionError("Unaccredited native frontend PID")
+    fields = dict(line.split(":", 1) for line in Path(f"/proc/{pid}/status").read_text().splitlines()
+                  if ":" in line)
+    uid, gid = (tuple(map(int, fields[key].split())) for key in ("Uid", "Gid"))
+    if not uid[0] or not gid[0] or len(set(uid)) != 1 or len(set(gid)) != 1:
+        raise PermissionError("Native frontend not unprivileged")
+    return uid[0], gid[0]
+
+
+def prepare_usb_state(lane, personal, identity):
+    state = lane / "state"
+    state.mkdir(mode=0o700)
+    try:
+        personal.load(state, roots=STATE_ROOTS)
+    except BadZipFile as error:
+        raise ValueError("Invalid native USB state archive") from error
+    for name in STATE_ROOTS:
+        (state / name).mkdir(mode=0o700, exist_ok=True)
+        (lane / name).symlink_to(state / name)
+    # Only freshly extracted archive files in our own empty RAM lane are
+    # chowned, never paths supplied by the USB or the running engine.
+    for parent, directories, files in os.walk(state, topdown=False):
+        for name in files + directories:
+            path = Path(parent) / name
+            info = path.lstat()
+            if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                raise PermissionError("Unsafe native personal member")
+            os.chmod(path, 0o700 if stat.S_ISDIR(info.st_mode) else 0o600)
+            os.chown(path, *identity, follow_symlinks=False)
+        os.chmod(parent, 0o700)
+        os.chown(parent, *identity, follow_symlinks=False)
+    return state
+
+
 @contextmanager
-def projection(tree, expected, variant, verify_retired):
-    """Pin the two trees and the executable by descriptor (three RO binds)."""
-    lane = Path("/run") / ("masqelec-native-" + secrets.token_hex(8))
+def projection(tree, expected, variant, verify_retired, *, usb_state=None):
+    """Pin two data trees; USB ELF is verified in RAM, LOCAL retains three RO binds."""
+    lane = RUN_ROOT / ("masqelec-native-" + secrets.token_hex(8))
     lane.mkdir(mode=0o755)
     lane.chmod(0o755)
     try:
-        # No files or trees are copied. Only empty mount targets are made.
-        (lane / "galaxy.aarch64").touch(mode=0o644, exist_ok=False)
+        if usb_state is not None:
+            ram_lane(lane)
+            personal, identity = usb_state
+            prepare_usb_state(lane, personal, identity)
+        else:
+            (lane / "galaxy.aarch64").touch(mode=0o644, exist_ok=False)
         for directory in ("gamedata", "embedded"):
             (lane / directory).mkdir(mode=0o755)
             (lane / directory).chmod(0o755)
-        for directory in ("saves", "shadercache"):
-            (lane / directory).symlink_to(DATA / variant / directory)
+        if usb_state is None:
+            for directory in STATE_ROOTS:
+                (lane / directory).symlink_to(DATA / variant / directory)
         with ExitStack() as stack:
             fd, current = stack.enter_context(tree.open())
             if current != expected:
                 raise PermissionError("Prepared native content changed")
             binds = []
-            for name in MEMBERS:
+            if usb_state is not None:
+                stage_executable(fd, lane / "galaxy.aarch64")
+            for name in (MEMBERS if usb_state is None else MEMBERS[1:]):
                 member = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=fd)
                 stack.callback(os.close, member)
                 info = os.fstat(member)
@@ -127,20 +338,25 @@ def projection(tree, expected, variant, verify_retired):
         verify_retired()
         if any(m.target == lane or m.target.is_relative_to(lane) for m in read_mounts()):
             raise PermissionError("Native projection still mounted")
-        shutil.rmtree(lane)
+        if not (lane / "unsaved-state").is_file():
+            shutil.rmtree(lane)
+        else:
+            print(f"EmuELEC: datos de Galaxy pendientes en RAM: {lane}/state", flush=True)
 
 
 class NativeSession(Session):
     """Reuse the existing authenticated selection socket lifecycle, not Cloud IPC."""
 
-    def __init__(self, runtime, content, variant, *, artwork_paused=None):
+    def __init__(self, runtime, content, variant, *, artwork_paused=None, usb_source=None):
         self.runtime, self.runtime_snapshot = runtime
         self.content, self.content_snapshot = content
         self.variant = variant
+        self.usb_source = usb_source
+        self.usb_credential = None
         self.secret = secrets.token_hex(32)
         self.listener = None
         self.artwork_paused = artwork_paused if artwork_paused is not None else Event()
-        key = hashlib.sha256(entry(variant).key.encode()).hexdigest()
+        key = hashlib.sha256(entry(variant, usb_source.identity if usb_source else None).key.encode()).hexdigest()
         self.tokens = {key: (GALAXY_ID, variant)}
 
     @classmethod
@@ -155,6 +371,37 @@ class NativeSession(Session):
             return None
         return cls(runtime, (tree, expected), variant, artwork_paused=artwork_paused)
 
+    @classmethod
+    def discover_usb(cls, root, available, *, artwork_paused=None):
+        if not os.path.lexists(root / RECEIPT):
+            return None
+        candidates = [s for s in available if (s.roms / "ports/smg").is_dir()]
+        if len(candidates) != 1:
+            if len(candidates) > 1:
+                print("EmuELEC: multiple native USB owners; select one USB", flush=True)
+            return None
+        source = candidates[0]
+        try:
+            runtime = bundle(root, restore_modes=True)
+            tree, expected, variant = usb_content(source)
+        except (OSError, ValueError, RuntimeError) as error:
+            print("EmuELEC: native USB unavailable: " + str(error), flush=True)
+            return None
+        return cls(runtime, (tree, expected), variant, usb_source=source, artwork_paused=artwork_paused)
+
+    def attach_usb(self, available, credential):
+        if self.usb_source is None or self.usb_source not in available:
+            raise PermissionError("Native USB source no longer admitted")
+        if credential["writable"].get(self.usb_source.identity) != str(self.usb_source.volume):
+            raise PermissionError("Native USB persistence unavailable")
+        self.content.check_live()
+        self.usb_credential = credential
+
+    def personal(self):
+        if self.usb_credential is None:
+            raise PermissionError("Native USB persistence not admitted")
+        return Personal(self.usb_credential, self.usb_source.identity, "ports", next(iter(self.tokens)))
+
     @contextmanager
     def socket(self):
         endpoint = SELECT_PREFIX + secrets.token_hex(8)
@@ -165,7 +412,10 @@ class NativeSession(Session):
                 listener.listen(1)
                 listener.setblocking(False)
                 self.listener = listener
-                yield {"socket": endpoint, "secret": self.secret, "variant": self.variant}
+                credential = {"socket": endpoint, "secret": self.secret, "variant": self.variant}
+                if self.usb_source is not None:
+                    credential["source"] = self.usb_source.identity
+                yield credential
             finally:
                 self.listener = None
                 Path(endpoint).unlink(missing_ok=True)
@@ -175,6 +425,8 @@ class NativeSession(Session):
         if (platform.kodi_state() != "stopped" or
                 platform.unit_status("masqelec-retro-frontend.service")[0] != "active"):
             raise ProtocolError("Native frontend no longer admitted")
+        if self.usb_source is not None:
+            self.content.check_live()
 
     def start_native(self, platform, lane, binds):
         root = platform.root
@@ -182,14 +434,21 @@ class NativeSession(Session):
                    for alias in ALIASES]
         options = [opt + " -/storage/roms" if opt.startswith("--property=InaccessiblePaths=") else opt
                    for opt in platform.runtime_options(cloud_pilot=True, mixed_game=True)]
+        state = ""
+        if self.usb_source is not None:
+            options = [opt + " -/var/media -/media" if opt.startswith("--property=InaccessiblePaths=") else opt
+                       for opt in options]
+            options = [opt + f" {lane / 'state'}" if opt.startswith("--property=ReadWritePaths=") else opt
+                       for opt in options]
+            state = f" {lane / 'state'}"
         platform.call("/usr/bin/systemd-run", f"--unit={UNIT}", *options,
                       *(f"--property=DeviceAllow=/dev/fb{index} rw" for index in (1, 2, 3)),
                       "--property=BindsTo=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
                       "--property=After=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
                       "--property=StandardOutput=journal", "--property=StandardError=journal",
-                      f"--property=NoExecPaths={lane / 'gamedata'} {lane / 'embedded'}",
+                      f"--property=NoExecPaths={lane / 'gamedata'} {lane / 'embedded'}{state}",
                       *binds, *aliases,
-                      str(root / LAUNCHER), str(lane))
+                      str(root / LAUNCHER), str(lane), *(("usb",) if self.usb_source is not None else ()))
 
     def play(self, platform, game, variant, *, report=lambda *_: None, cancelled=lambda: False):
         if game != GALAXY_ID or variant != self.variant:
@@ -205,8 +464,19 @@ class NativeSession(Session):
                 report("CANCELLING")
                 return False
             platform.retire_game_unit()
-            with projection(self.content, self.content_snapshot, variant, lambda: exited(platform)) as (lane, binds):
+            options = {}
+            personal = None
+            if self.usb_source is not None:
+                if any(RUN_ROOT.glob("masqelec-native-*/unsaved-state")):
+                    raise PermissionError("Uncommitted native USB state remains in RAM")
+                personal = self.personal()
+                options["usb_state"] = (personal, frontend_identity(platform))
+            with projection(self.content, self.content_snapshot, variant, lambda: exited(platform),
+                            **options) as (lane, binds):
                 try:
+                    if personal is not None and cancelled():
+                        report("CANCELLING")
+                        return False
                     report("LAUNCHING")
                     self.check_preparing(platform)
                     platform.verify_graphics_released()
@@ -223,6 +493,14 @@ class NativeSession(Session):
                 finally:
                     if attempted:
                         stop_game(platform)
+                if personal is not None and successful:
+                    pending = lane / "unsaved-state"
+                    pending.write_text(self.usb_source.identity + "\n")
+                    self.return_phase(platform, report, "SAVING_GAME")
+                    self.content.check_live()
+                    personal.save(lane / "state", roots=STATE_ROOTS)
+                    pending.unlink()
+                    print("R22 GALAXY_USB_STATE_SAVED", flush=True)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(f"EmuELEC: R22 native launch failed: {error}", flush=True)
             if attempted:

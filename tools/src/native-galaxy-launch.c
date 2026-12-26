@@ -6,6 +6,7 @@
 #define main existing_seccomp_main
 #include "seccomp-launch.c"
 #undef main
+#include <sys/vfs.h>
 
 #define LIB "/storage/.kodi/addons/script.emuelec.masqelec/native-runtime/lib"
 #define SELF "/storage/.kodi/addons/script.emuelec.masqelec/runtime/native-galaxy-launch"
@@ -78,11 +79,43 @@ static bool prepare_state(const char *variant)
     return ok;
 }
 
+/* USB state is provided in a private, preloaded RAM workspace. Never create
+   or fall back to persistent internal state in this mode. */
+static bool usb_state(const char *lane, char *saves, char *shader)
+{
+    char state[PATH_MAX];
+    if (snprintf(state, sizeof(state), "%s/state", lane) >= (int)sizeof(state))
+        return false;
+    int fd = open(state, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    struct stat info;
+    struct statfs fs;
+    bool ok = !fstat(fd, &info) && info.st_uid == getuid()
+        && info.st_gid == getgid() && (info.st_mode & 07777) == 0700
+        && !fstatfs(fd, &fs) && (unsigned long)fs.f_type == 0x01021994UL
+        && !read_only(state) && noexec(state);
+    int savefd = -1, shaderfd = -1;
+    if (ok) {
+        savefd = private_child(fd, "saves");
+        shaderfd = private_child(fd, "shadercache");
+        ok = savefd >= 0 && shaderfd >= 0;
+    }
+    if (savefd >= 0) close(savefd);
+    if (shaderfd >= 0) close(shaderfd);
+    close(fd);
+    if (!ok || snprintf(saves, PATH_MAX, "%s/saves", state) >= PATH_MAX
+        || snprintf(shader, PATH_MAX, "%s/shadercache", state) >= PATH_MAX)
+        return false;
+    return !read_only(saves) && !read_only(shader) && noexec(saves) && noexec(shader);
+}
+
 int main(int argc, char **argv)
 {
     char self[PATH_MAX], revision[64], saves[PATH_MAX], shader[PATH_MAX], xdg[PATH_MAX + 32];
     ssize_t length = readlink("/proc/self/exe", self, sizeof(self) - 1);
-    if (argc != 2 || !lane_name(argv[1]) || length <= 0 ||
+    bool usb = argc == 3 && !strcmp(argv[2], "usb");
+    if ((argc != 2 && !usb) || !lane_name(argv[1]) || length <= 0 ||
         (size_t)length == sizeof(self) - 1)
         return refuse("Native port: invalid launch request");
     self[length] = '\0';
@@ -93,11 +126,23 @@ int main(int argc, char **argv)
         || !same_node(LIB "/libMali.so", LIB "/libEGL.so.1")
         || !same_node(LIB "/libMali.so", LIB "/libGLESv2.so.2")
         || chdir(argv[1])
-        || !readonly_entry("galaxy.aarch64", false)
+        || !readonly_entry("galaxy.aarch64", false) || noexec("galaxy.aarch64")
         || !readonly_entry("gamedata", true) || !readonly_entry("embedded", true)
         || !noexec("gamedata") || !noexec("embedded")
         || !readonly_entry("gamedata/.prepared", false))
         return refuse("Native port: sandbox or projection not accredited");
+
+    if (usb) {
+        const char *const hidden_usb[] = {"/var/media", "/media"};
+        for (size_t i = 0; i < sizeof(hidden_usb) / sizeof(*hidden_usb); ++i) {
+            if (access(hidden_usb[i], R_OK) == 0 || (errno != EACCES && errno != ENOENT))
+                return refuse("Native port: original USB is not isolated");
+        }
+    }
+    struct statfs content_fs;
+    if (usb && (statfs("galaxy.aarch64", &content_fs)
+                || (unsigned long)content_fs.f_type != 0x01021994UL))
+        return refuse("Native port: USB executable not staged in RAM");
 
     FILE *marker = fopen("gamedata/.prepared", "re");
     if (!marker)
@@ -109,12 +154,20 @@ int main(int argc, char **argv)
     revision[strcspn(revision, "\r\n")] = '\0';
     const char *variant = !strcmp(revision, "RMGE01 revision 0, setup 1") ? "RMGE01-r0-s1" :
         !strcmp(revision, "RMGP01 revision 0, setup 1") ? "RMGP01-r0-s1" : NULL;
-    if (!variant || !prepare_state(variant))
-        return refuse("Native port: incompatible data or private storage");
-    int a = snprintf(saves, sizeof(saves), DATA "/native-ports/super-mario-galaxy/%s/saves", variant);
-    int b = snprintf(shader, sizeof(shader), DATA "/native-ports/super-mario-galaxy/%s/shadercache", variant);
-    if (a < 0 || b < 0 || (size_t)a >= sizeof(saves) || (size_t)b >= sizeof(shader)
-        || !same_node("saves", saves) || !same_node("shadercache", shader)
+    if (!variant)
+        return refuse("Native port: incompatible data");
+    if (usb) {
+        if (!usb_state(argv[1], saves, shader))
+            return refuse("Native port: USB RAM state not accredited");
+    } else {
+        if (!prepare_state(variant))
+            return refuse("Native port: incompatible private storage");
+        int a = snprintf(saves, sizeof(saves), DATA "/native-ports/super-mario-galaxy/%s/saves", variant);
+        int b = snprintf(shader, sizeof(shader), DATA "/native-ports/super-mario-galaxy/%s/shadercache", variant);
+        if (a < 0 || b < 0 || (size_t)a >= sizeof(saves) || (size_t)b >= sizeof(shader))
+            return refuse("Native port: state path overflow");
+    }
+    if (!same_node("saves", saves) || !same_node("shadercache", shader)
         || read_only(saves) || read_only(shader))
         return refuse("Native port: writable state not isolated");
     char *args[] = { LIB "/ld-linux-aarch64.so.1", "--inhibit-cache", "--library-path", LIB,
