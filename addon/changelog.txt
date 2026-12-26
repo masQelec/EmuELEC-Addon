@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.25 · Candidato de desarrollo (no homologado)
+
+- Ports nativos: importa gameinfo.xml y las imágenes opcionales de la fuente admitida en el catálogo ES. Galaxy incluye la traducción del texto original facilitado.
+- Proyección editorial temporal y acotada; sin ejecutar rutas o comandos XML, sin cambiar la identidad del juego, el contenido ni el guardado USB.
+- No requiere modificación de binarios ni Cloud; pendiente de homologación física.
+
 ## 1.0.24 · Candidato de desarrollo (no homologado)
 
 - Galaxy NG: perfil ALSA privado para convertir el PCM observado de HDMI a 48 kHz/S24_LE estéreo, solo si se identifica el endpoint acreditado. Audio audible pendiente de prueba física.

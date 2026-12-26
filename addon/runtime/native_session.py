@@ -5,6 +5,7 @@ remain responsible for the lifecycle. Neither ES nor local content supplies
 a command, executable path, environment or systemd property.
 """
 from contextlib import contextmanager, ExitStack
+from dataclasses import replace
 import hashlib
 import json
 import os
@@ -18,6 +19,9 @@ import subprocess
 from threading import Event
 import time
 from zipfile import BadZipFile
+from xml.etree import ElementTree as XML
+
+from editorial import durable_replace
 
 from gaming_session import Session, UNIT, bind_property, exited, stop_game
 from gaming_v1 import ProtocolError
@@ -26,7 +30,8 @@ from native_registry import GALAXY_ID, GAMES, elf_abi
 from native_runtime import ALIASES, LAUNCHER, LIB, RECEIPT, bundle
 from path_trust import TrustedTree, descriptor_mount, read_mounts, check_node
 from storage import IDENTITY
-from usb_persistence import Personal, volume_path
+from profiles import directory
+from usb_persistence import Personal, art_header, volume_path
 
 LOCAL_PORT = Path("/storage/roms/ports/smg")
 CREDENTIAL = Path("/run/credentials/masqelec-retro-frontend.service/native-selection")
@@ -71,6 +76,21 @@ ctl.!default {
 }
 """
 OPTIONS_LIMIT = 64 * 1024
+EDITORIAL_LIMIT = 64 * 1024
+ARTWORK_LIMIT = 2 * 1024 * 1024
+EDITORIAL_FIELDS = ("desc", "releasedate", "developer", "publisher", "genre",
+                    "players", "region", "lang")
+# Translate the exact supplied metadata, never replace an edited description.
+GALAXY_DESCRIPTION = (
+    "Mario heads into space to rescue Princess Peach, running across tiny planets "
+    "and gravity-bending galaxies to collect Power Stars. A native port built on "
+    "the Petari decompilation; it needs your own copy of the game."
+)
+GALAXY_DESCRIPTION_ES = (
+    "Mario viaja al espacio para rescatar a la princesa Peach. Recorre pequeños "
+    "planetas y galaxias donde cambia la gravedad para reunir las Superestrellas. "
+    "Port nativo basado en la decompilación Petari; requiere tu propia copia del juego."
+)
 
 
 def entry(variant, source=None):
@@ -86,7 +106,117 @@ def entry(variant, source=None):
                  "NATIVE_LOCAL" if source is None else "NATIVE_USB", True)
 
 
-def selection(path=CREDENTIAL):
+def editorial_file(parent, name, limit):
+    """Read only fixed optional port metadata/artwork on the admitted mount."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or not 0 < info.st_size <= limit
+                    or descriptor_mount(fd) != descriptor_mount(parent)):
+                return None
+            raw = stream.read(limit + 1)
+            final = os.fstat(fd)
+            if (len(raw) != info.st_size or final.st_size != info.st_size
+                    or final.st_mtime_ns != info.st_mtime_ns
+                    or final.st_ctime_ns != info.st_ctime_ns):
+                return None
+            return raw
+    except (OSError, ValueError):
+        return None
+
+
+def editorial_fields(game_id, raw):
+    if not raw:
+        return {}
+    try:
+        text = raw.decode("utf-8-sig")
+        if "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():
+            return {}
+        root = XML.fromstring(text)
+        if root.tag != "gameList":
+            return {}
+        rows = [row for row in root.findall("game")
+                if row.findtext("name", "").strip() == GAMES[game_id].title]
+        if len(rows) != 1:
+            return {}
+        row = rows[0]
+    except (UnicodeError, XML.ParseError, ValueError):
+        return {}
+    fields = {}
+    for field in EDITORIAL_FIELDS:
+        value = row.findtext(field, "").strip()
+        if not value:
+            continue
+        if field == "releasedate" and not re.fullmatch(r"[0-9]{8}T[0-9]{6}", value):
+            continue
+        fields[field] = value[:16384 if field == "desc" else 256]
+    if game_id == GALAXY_ID and fields.get("desc") == GALAXY_DESCRIPTION:
+        fields["desc"] = GALAXY_DESCRIPTION_ES
+    if fields.get("genre", "").casefold() == "platformer":
+        fields["genre"] = "Plataformas"
+    return fields
+
+
+def port_editorial(game_id, parent, runtime_dir, token):
+    """Only copy bounded presentation assets into the private frontend lane."""
+    fields = editorial_fields(game_id, editorial_file(parent, "gameinfo.xml", EDITORIAL_LIMIT))
+    try:
+        artwork = runtime_dir / "native-editorial"
+        artwork.mkdir(mode=0o700, exist_ok=True)
+        directory(artwork, runtime_dir)
+    except (OSError, ValueError):
+        return fields
+    for name, field in (("cover", "image"), ("screenshot", "thumbnail")):
+        for extension in (".jpg", ".jpeg", ".png", ".webp"):
+            raw = editorial_file(parent, name + extension, ARTWORK_LIMIT)
+            if not raw or not art_header(raw[:16], extension):
+                continue
+            target = artwork / (token + "-" + name + extension)
+            try:
+                durable_replace(target, raw)
+            except OSError:
+                continue
+            fields[field] = str(target)
+            break
+    if "image" not in fields and "thumbnail" in fields:
+        fields["image"] = fields["thumbnail"]
+    return fields
+
+
+def selection_editorial(item, source_id, available, runtime_dir, *, game_id=GALAXY_ID):
+    """Locate metadata solely through the original admitted source/registry."""
+    try:
+        if source_id is None:
+            port = LOCAL_PORT.parent / GAMES[game_id].folder
+            pinned = os.open(port, os.O_PATH | os.O_NOFOLLOW | os.O_DIRECTORY)
+            try:
+                mount = descriptor_mount(pinned)
+            finally:
+                os.close(pinned)
+            boundary, parts = port, ()
+        else:
+            matches = [source for source in available if source.identity == source_id
+                       and source.volume is not None and source.mount_id]
+            if len(matches) != 1:
+                return item
+            source = matches[0]
+            boundary, mount = source.volume, source.mount_id
+            parts = (source.roms / "ports" / GAMES[game_id].folder).relative_to(boundary).parts
+        with volume_path(boundary, mount, parts, reading=True) as parent:
+            fields = port_editorial(game_id, parent, runtime_dir,
+                                    hashlib.sha256(item.key.encode()).hexdigest())
+        if fields:
+            print("R22 NATIVE_EDITORIAL=" + ",".join(sorted(fields)), flush=True)
+            return replace(item, metadata=tuple(fields.items()))
+    except (OSError, ValueError, RuntimeError):
+        # The optional metadata is not an admission gate for a verified game.
+        pass
+    return item
+
+
+def selection(path=CREDENTIAL, *, available=(), runtime_dir=None):
     # The systemd credential is private to the admitted frontend. No path
     # received in it is used for file access except this fixed socket name.
     with path.open("rb") as stream:
@@ -101,7 +231,10 @@ def selection(path=CREDENTIAL):
         raise ValueError("Invalid native credential")
     if "source" in value and value["source"] is None:
         raise ValueError("Invalid native USB credential")
-    return entry(value["variant"], value.get("source"))
+    item = entry(value["variant"], value.get("source"))
+    if runtime_dir is not None:
+        return selection_editorial(item, value.get("source"), available, runtime_dir)
+    return item
 
 
 def content_tree(path):

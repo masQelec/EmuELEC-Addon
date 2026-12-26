@@ -1,5 +1,10 @@
 # Estado de EmuELEC
 
+## R22 — presentación editorial de ports nativos (26/12/2026)
+
+- 1.0.25: candidato con importación opcional del gameinfo.xml, carátula y captura de la fuente acreditada; proyección ES en RAM, sin modificar identidad o persistencia del port. [R22-NATIVE-EDITORIAL.md](R22-NATIVE-EDITORIAL.md).
+- No sustituye la homologación física audiovisual de 1.0.24. Próxima prueba: comprobar Iconic con los tres archivos editoriales del USB. NextOS y Cloud permanecen sin cambios.
+
 ## R22-B6-A — Galaxy USB audio e idioma (26/12/2026)
 
 - 1.0.23: lanzamiento físico desde USB, render Mali-G31 GLES 3.2 a 1920x1080 y retorno a ES observados; usuario confirma juego usable, pero sin audio y en inglés. No se cierra la homologación física.

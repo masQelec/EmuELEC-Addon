@@ -705,7 +705,8 @@ def main():
     native_credential = Path("/run/credentials/masqelec-retro-frontend.service/native-selection")
     if admitted in {"LOCAL", "USB"} and native_credential.is_file():
         from native_session import selection
-        entries = (*entries, selection(native_credential))
+        entries = (*entries, selection(native_credential, available=available,
+                                      runtime_dir=run_dir if action == "prepare" else None))
     if admitted == "USB" and not entries and action == "preflight":
         raise ValueError("No matching admitted library")
     if (root / "platform.txt").read_text().strip() != engine_plan["platform"]:
