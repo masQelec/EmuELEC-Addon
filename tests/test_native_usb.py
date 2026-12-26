@@ -83,6 +83,8 @@ class USBFixture(unittest.TestCase):
             native.usb_content(self.source)
         path.unlink()
         path.write_bytes(b"fixture")
+        # Recreated file must not inherit a developer umask of 0002.
+        path.chmod(0o644)
         (self.port / "galaxy.aarch64").write_bytes(elf(2))
         with self.assertRaises(ValueError):
             native.usb_content(self.source)
