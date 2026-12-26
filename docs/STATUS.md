@@ -1,5 +1,12 @@
 # Estado de EmuELEC
 
+## R23 — candidato 1.0.26 (26/12/2026)
+
+- Traducción Hotkey ES a GUIDE de SDL2, salida RetroArch con diálogo y launcher Galaxy con el mismo mapa.
+- Recompilación RetroArch, ES y launcher ARM64 requerida; pruebas físicas pendientes.
+- Menú visual Galaxy traducido solo como parche fuente; otros motores autónomos pendientes de adaptación.
+- Sin cambios Cloud; ver [R23-CONTROLLER-MENU.md](R23-CONTROLLER-MENU.md).
+
 ## R22-B6-A — audio USB confirmado por el operador (26/12/2026)
 
 - 1.0.24: build ARM64 y regresión Ubuntu 313 pruebas (299 superadas, 14 omitidas). Carlos confirma audio audible; continúa en inglés. No se declara homologación integral de Galaxy.

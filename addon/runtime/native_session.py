@@ -661,6 +661,14 @@ class NativeSession(Session):
             self.content.check_live()
 
     def start_native(self, platform, lane, binds):
+        from controller_profiles import optional_mapping
+        mapping = optional_mapping(DATA.parents[1])
+        if mapping:
+            target = lane / "controller.map"
+            with target.open("x", encoding="ascii") as stream:
+                stream.write(mapping)
+            target.chmod(0o444)
+            print("R23 CONTROLLER_MAPPING=ES", flush=True)
         root = platform.root
         aliases = [bind_property(root / (LIB + "libMali.so"), root / (LIB + alias))
                    for alias in ALIASES]

@@ -69,6 +69,7 @@ def main():
     parser.add_argument("--disc-build", type=Path, help="explicit disc core development overlay")
     parser.add_argument("--pce-build", type=Path, help="explicit verified Beetle PCE Fast build")
     parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
+    parser.add_argument("--retroarch-build", type=Path, required=True)
     parser.add_argument("--native-runtime", type=Path)
     parser.add_argument("--native-runtime-manifest-sha256")
     parser.add_argument("--native-launcher", type=Path)
@@ -109,7 +110,8 @@ def main():
     destination = output / "script.emuelec.masqelec"
     command = [sys.executable, str(TOOLS / "package.py"), args.arch, str(runtime),
                str(destination), "--frontend-build", str(frontend),
-               "--es-source", str(lab / "build/r13-es")]
+               "--es-source", str(lab / "build/r13-es"),
+               "--retroarch-build", str(args.retroarch_build.resolve(strict=True))]
     if args.mame_build:
         command.extend(["--mame-build", str(args.mame_build.resolve(strict=True))])
     if args.platform_build:
@@ -136,6 +138,7 @@ def main():
                "addon_version": version,
                "runtime_manifest": package.RUNTIME_MANIFEST[args.arch],
                "frontend_receipt": json.loads((frontend / "frontend-build.json").read_bytes()),
+               "retroarch_receipt": json.loads((args.retroarch_build / "retroarch-build.json").read_bytes()),
                "package_sha256": package.sha(archive),
                "package_manifest": package.sha(destination / "SHA256SUMS"),
                "mame_lab_overlay": bool(args.mame_build),

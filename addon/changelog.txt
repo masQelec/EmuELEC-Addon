@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.26 · Candidato de desarrollo (no homologado)
+
+- R23: mapa SDL desde EmulationStation, menú y confirmación de salida RetroArch.
+- Galaxy usa el mismo mapa de mando conservando su ejecutable y confirmación nativa.
+- Requiere recompilar ambos motores de frontend; homologación física pendiente.
+
 ## 1.0.25 · Candidato de desarrollo (no homologado)
 
 - Ports nativos: importa gameinfo.xml y las imágenes opcionales de la fuente admitida en el catálogo ES. Galaxy incluye la traducción del texto original facilitado.

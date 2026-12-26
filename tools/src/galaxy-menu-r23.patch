@@ -1,0 +1,27 @@
+--- a/src/platform/native_home_menu.cpp
++++ b/src/platform/native_home_menu.cpp
+@@ -19,6 +19,7 @@
+     switch(c){
+     case 'C':return{14,17,16,16,16,17,14};case 'F':return{31,16,16,30,16,16,16};case 'N':return{17,25,25,21,19,19,17};case 'O':return{14,17,17,17,17,17,14};
+     case 'A':return{14,17,17,31,17,17,17};case 'D':return{30,17,17,17,17,17,30};
++    case 'L':return{16,16,16,16,16,16,31};case '?':return{14,17,1,2,4,0,4};
+     case 'E':return{31,16,16,30,16,16,31};case 'I':return{31,4,4,4,4,4,31};
+     case 'M':return{17,27,21,21,17,17,17};case 'P':return{30,17,17,30,16,16,16};
+     case 'R':return{30,17,17,30,20,18,17};case 'S':return{15,16,16,14,1,1,30};
+@@ -59,12 +60,12 @@
+         for(auto point:std::array<std::array<float,2>,6>{{{x,y},{x+width,y},{x+width,y+height},{x,y},{x+width,y+height},{x,y+height}}})result.push_back({point[0],point[1],color[0],color[1],color[2],255});
+     };
+     auto text=[&](const char* value,float center_y){
+-        const float wide=galaxy::platform::wide_screen_width()==832?.75f:608.f/float(galaxy::platform::wide_screen_width());const float dx=menu.wide?.025f*wide:.025f;constexpr float dy=.035f;const auto length=std::strlen(value);const float start=-float(length*6-1)*dx*.5f;
++        const float wide=galaxy::platform::wide_screen_width()==832?.75f:608.f/float(galaxy::platform::wide_screen_width());const float dx=menu.wide?.019f*wide:.019f;constexpr float dy=.035f;const auto length=std::strlen(value);const float start=-float(length*6-1)*dx*.5f;
+         for(std::size_t n=0;n<length;++n){const auto rows=glyph(value[n]);for(unsigned row=0;row<7;++row)for(unsigned col=0;col<5;++col)if(rows[row]&(1u<<(4-col)))rectangle(start+float(n*6+col)*dx,center_y+(.5f*7-float(row+1))*dy,dx,dy,{240,244,250});}
+     };
+-    rectangle(-1,-1,2,2,{20,24,32});text("PAUSED",.70f);
+-    constexpr const char* labels[]{"RESUME","RESTART","EXIT"};
+-    for(unsigned i=0;i<3;++i){const float y=.20f-float(i)*.35f;rectangle(-.72f,y-.13f,1.44f,.26f,i==menu.focus?std::array<u8,3>{42,92,168}:std::array<u8,3>{40,46,56});text(menu.confirming&&i==menu.focus?"CONFIRM":labels[i],y);}
++    rectangle(-1,-1,2,2,{20,24,32});text(menu.confirming?(menu.focus==2?"SALIR?":"REINICIAR?"):"PAUSA",.70f);
++    constexpr const char* labels[]{"CONTINUAR","REINICIAR","SALIR"};
++    for(unsigned i=0;i<3;++i){const float y=.20f-float(i)*.35f;rectangle(-.72f,y-.13f,1.44f,.26f,i==menu.focus?std::array<u8,3>{42,92,168}:std::array<u8,3>{40,46,56});text(menu.confirming&&i==menu.focus?"CONFIRMAR":labels[i],y);}
+     return result;
+ }
+ }

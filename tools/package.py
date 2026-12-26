@@ -208,6 +208,7 @@ def main():
     parser.add_argument("--disc-build", type=Path, help="explicit disc core development overlay")
     parser.add_argument("--pce-build", type=Path, help="explicit verified Beetle PCE Fast build")
     parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
+    parser.add_argument("--retroarch-build", required=True, type=Path, help="verified R23 engine build")
     parser.add_argument("--native-runtime", type=Path, help="accredited local R12 ARM64 runtime (NG pilot)")
     parser.add_argument("--native-runtime-manifest-sha256")
     parser.add_argument("--native-launcher", type=Path, help="locally rebuilt static ARM64 launcher")
@@ -237,6 +238,8 @@ def main():
         parser.error("runtime manifest does not match the selected architecture")
     records = read_manifest(base)
     verify_tree(base, records)
+    from retroarch_overlay import verified_bytes as retroarch_bytes
+    retroarch = retroarch_bytes(args.retroarch_build.resolve(strict=True), args.arch, base / "bin/retroarch")
     frontend = frontend_bytes(args.frontend_build.resolve(strict=True), args.arch)
     locales = spanish_assets(args.es_source.resolve(strict=True))
     records = {name: digest for name, digest in records.items()
@@ -259,6 +262,9 @@ def main():
             continue
         install_data(out, records, name, source.read_bytes())
         (out / name).chmod(stat.S_IMODE(source.stat().st_mode) & ~0o022)
+    install_data(out, records, "bin/retroarch", retroarch)
+    (out / "bin/retroarch").chmod(0o755)
+    print("RETROARCH_R23_OVERLAY=PASS", flush=True)
     install_data(out, records, "bin/emulationstation", frontend)
     (out / "bin/emulationstation").chmod(0o755)
     for name, data in locales.items():
@@ -272,7 +278,7 @@ def main():
         if original.get(name) != digest:
             raise ValueError(f"Invalid pinned engine registry: {name}")
         if records.get(name) != digest:
-            if name != "bin/emulationstation" and (name not in {"config/nes.cfg", "config/pcsx.cfg"} or not (ADDON / name).is_file()):
+            if name not in {"bin/emulationstation", "bin/retroarch"} and (name not in {"config/nes.cfg", "config/pcsx.cfg"} or not (ADDON / name).is_file()):
                 raise ValueError(f"Unexpected engine overlay: {name}")
             registry["sha256"][name] = records[name]
     overlays = (mame, platforms, discs, pce)

@@ -186,15 +186,47 @@ int main(int argc, char **argv)
          || audio_info.st_nlink != 1 || audio_info.st_size <= 0 || audio_info.st_size > 4096
          || snprintf(alsa, sizeof(alsa), "ALSA_CONFIG_PATH=%s/galaxy-alsa.conf", argv[1]) >= (int)sizeof(alsa)))
         return refuse("Native port: ALSA profile not accredited");
+    char controller[16432] = "SDL_GAMECONTROLLERCONFIG=";
+    const size_t prefix = strlen(controller);
+    struct stat controller_info;
+    bool private_controller = !lstat("controller.map", &controller_info);
+    if (!private_controller && errno != ENOENT)
+        return refuse("Native port: controller map inaccessible");
+    if (private_controller) {
+        if (!readonly_entry("controller.map", false) || (controller_info.st_mode & 0222)
+            || controller_info.st_nlink != 1 || controller_info.st_size <= 0
+            || controller_info.st_size > 16384)
+            return refuse("Native port: controller map not accredited");
+        int fd = open("controller.map", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0)
+            return refuse("Native port: controller map open failed");
+        size_t used = 0;
+        while (used < (size_t)controller_info.st_size) {
+            ssize_t n = read(fd, controller + prefix + used,
+                             (size_t)controller_info.st_size - used);
+            if (n <= 0) { close(fd); return refuse("Native port: controller map read failed"); }
+            used += (size_t)n;
+        }
+        close(fd);
+        for (size_t i = 0; i < used; ++i) {
+            unsigned char c = controller[prefix + i];
+            if (c != '\n' && (c < 32 || c > 126))
+                return refuse("Native port: invalid controller map");
+        }
+        controller[prefix + used] = 0;
+    }
     char *env[] = { "LC_ALL=C", "HOME=" RUN, "XDG_RUNTIME_DIR=" RUN,
         xdg, "DEVICE_ARCH=aarch64", "directory=storage/roms",
         "SDL_VIDEODRIVER=mali", "SDL_KODIELEC_UDEV_SCAN_ONLY=1",
         "SDL_VIDEO_GL_DRIVER=" LIB "/libGLESv2.so.2",
         "SDL_VIDEO_EGL_DRIVER=" LIB "/libEGL.so.1",
         "SDL_JOYSTICK_DISABLE_UDEV=1", "SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1",
-        "SDL_JOYSTICK_HIDAPI=0", "SDL_AUDIODRIVER=alsa", NULL, NULL };
+        "SDL_JOYSTICK_HIDAPI=0", "SDL_AUDIODRIVER=alsa", NULL, NULL, NULL };
+    size_t next = sizeof(env) / sizeof(*env) - 3;
     if (private_audio)
-        env[sizeof(env) / sizeof(*env) - 2] = alsa;
+        env[next++] = alsa;
+    if (private_controller)
+        env[next++] = controller;
     fprintf(stderr, "R22 GALAXY_ALSA_CONFIG=%s\n", private_audio ? "private" : "firmware-default");
     /* Keep the validated CWD; pass accredited real writable paths. Never inherit
        preload, library search paths, shell commands or a foreign ABI filter. */
