@@ -51,6 +51,7 @@ STAGE=$(mktemp -d "$LAB/audit/r23-build.XXXXXXXX")
 "$REPO/tools/build-retroarch-r23.sh" ng "$LAB" "$STAGE/retroarch-ng"
 (
   cd "$LAB"
+  lab="$LAB"
   source scripts/cross-env.sh ne
   export R18_SECCOMP_PREFIX="$LAB/build/r09-a2c-ne/build-EGBMHn/stage/usr"
   export NATIVE_PRIVATE_LIB="$LAB/build/r12-glibc-Mvd74a/sysroot/usr/lib64"
