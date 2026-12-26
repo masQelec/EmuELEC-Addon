@@ -58,3 +58,20 @@ PCM nulo en lugar del hardware, 32000/S16_LE a 48000/S24_LE, conversor
 lineal. También se abrió el PCM default con SDL2 de host a 32000/S16_LE.
 Estos ensayos no acreditan el driver HDMI, SDL2 ARM64 ni el audio real.
 No se autoriza todavía la prueba remota ni la distribución a clientes.
+
+## Resultado de 1.0.24 y preferencia USB explícita
+
+El 26/12/2026 Carlos confirma audio audible y que Galaxy sigue en inglés.
+La verificación del formato físico del PCM y el log exacto de idioma
+quedan pendientes. La política no sustituye un language existente.
+
+Con EmuELEC cerrado y Kodi activo, el operador puede cambiar solo la
+preferencia del snapshot admitido RMGE01-r0-s1 mediante
+tools/set-galaxy-usb-spanish.py. El script comprueba UUID, variante,
+montaje, ausencia de sesión activa y estado pendiente; verifica los
+miembros del ZIP, conserva un respaldo exacto en el propio USB y
+reemplaza atómicamente el snapshot tras verificar la identidad.
+Si ya existe language=1, no lo sobreescribe: corresponde revisar
+la interpretación del motor y los datos de idioma. No se toca el
+ejecutable, ni se borra partida o shader. El script no forma parte del
+addon ni requiere instalar un candidato nuevo.

@@ -1,5 +1,11 @@
 # Estado de EmuELEC
 
+## R22-B6-A — audio USB confirmado por el operador (26/12/2026)
+
+- 1.0.24: build ARM64 y regresión Ubuntu 313 pruebas (299 superadas, 14 omitidas). Carlos confirma audio audible; continúa en inglés. No se declara homologación integral de Galaxy.
+- Herramienta offline para cambiar explícitamente el idioma de la partida USB RMGE01-r0-s1, con respaldo y conservación del resto del snapshot. La prueba física del idioma sigue pendiente.
+- Prioridad siguiente acordada: Galaxy remoto con catálogo editorial, antes de NextOS. La prueba remota exige coordinación previa con Cloud; no se abre el contrato unilateralmente, no se distribuye a clientes.
+
 ## R22 — presentación editorial de ports nativos (26/12/2026)
 
 - 1.0.25: candidato con importación opcional del gameinfo.xml, carátula y captura de la fuente acreditada; proyección ES en RAM, sin modificar identidad o persistencia del port. [R22-NATIVE-EDITORIAL.md](R22-NATIVE-EDITORIAL.md).
