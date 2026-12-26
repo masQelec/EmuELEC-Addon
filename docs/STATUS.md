@@ -549,3 +549,8 @@ No install or client distribution from this source change.
 - El dispatcher compartido LOCAL/USB/Cloud configura `core_options_path` únicamente para `mupen64plus-next`: archivo privado por juego, inicializado una vez, preservando cualquier opción ya existente. Los ajustes de aspecto de ES y el guardado previo permanecen independientes. La persistencia real de opciones modificadas en el menú RetroArch debe comprobarse físicamente, incluido el broker USB.
 - Mantener binarios y frontend acreditados, Cloud intacto y ports aplazados. Comparar misma escena/juego N64 antes/después, fluidez, audio y guardado, y verificar transiciones. No afirmar FPS ni mejora cuantitativa medidos hasta homologación física.
 - Regresión del cambio en el entorno de revisión: 77 pruebas específicas superadas; suite completa 278 pruebas (1 fallo, 15 errores, 13 omitidas) con exactamente los mismos tests fallidos y errores que la copia base 1.0.19 (272 pruebas), por restricciones de sockets y acreditación del filesystem del entorno. Repetir la regresión completa en Ubuntu antes de empaquetar; no es una homologación física.
+
+### R21 — N64 physical A/B, preparation
+
+- 1.0.20 at a48e239e4e50968e6617bda874595404f75cf47d: Ubuntu regression PASS (278 tests, 264 passed, 14 skipped); NG and NE package builds PASS (operator evidence). Banjo-Kazooie confirmed as the N64 test title.
+- See [N64 performance comparison](R21-N64-PERFORMANCE.md): pinned RetroArch 850cc561 implements the two extensions required by GLideN64's threaded renderer; the core option is startup-only and warns about input lag. Added read-only sampling tool and five synthetic regression tests. No runtime/default changes and no new package until physical evidence.
