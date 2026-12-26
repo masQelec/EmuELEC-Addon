@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.24 · Candidato de desarrollo (no homologado)
+
+- Galaxy NG: perfil ALSA privado para convertir el PCM observado de HDMI a 48 kHz/S24_LE estéreo, solo si se identifica el endpoint acreditado. Audio audible pendiente de prueba física.
+- Galaxy USB: español por defecto mediante language=1 si options.txt no contiene una selección previa; se preservan los demás ajustes y las partidas.
+- Sin cambios de firmware, Cloud, sandbox, GPU o montajes.
+
 ## 1.0.23 · Candidato de desarrollo (no homologado)
 
 - Galaxy: entrega al motor las rutas reales verificadas de partidas y shaders, evitando enlaces simbólicos en los argumentos.

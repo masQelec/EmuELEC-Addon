@@ -1,5 +1,10 @@
 # Estado de EmuELEC
 
+## R22-B6-A — Galaxy USB audio e idioma (26/12/2026)
+
+- 1.0.23: lanzamiento físico desde USB, render Mali-G31 GLES 3.2 a 1920x1080 y retorno a ES observados; usuario confirma juego usable, pero sin audio y en inglés. No se cierra la homologación física.
+- 1.0.24: candidato con PCM ALSA privado 48 kHz/S24_LE y preferencia española inicial si no existe selección previa. Sin cambios de Cloud o firmware; compilación ARM64 y verificación HDMI/idioma pendientes. [R22-GALAXY-AV.md](R22-GALAXY-AV.md).
+
 ## R22-B6-A — referencia USB Galaxy (26/12/2026)
 
 1.0.22: se acredita el montaje privado RO/exec de un único archivo en el MASTER, conservando el USB original noexec. El candidato conserva noexec también para el original del ejecutable: verifica y prepara únicamente su ELF en RAM; los dos árboles siguen directamente en USB. Persistencia USB de partidas y shaders mediante el broker. Compilación y homologación física pendientes; no se ha instalado 1.0.21. Sin cambios Cloud, NE o NextOS. Ver [R22-GALAXY-USB.md](R22-GALAXY-USB.md).

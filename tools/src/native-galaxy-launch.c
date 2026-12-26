@@ -174,13 +174,28 @@ int main(int argc, char **argv)
         "./galaxy.aarch64", "gamedata", "embedded", saves, shader, NULL };
     if (snprintf(xdg, sizeof(xdg), "XDG_DATA_HOME=%s", saves) >= (int)sizeof(xdg))
         return refuse("Native port: state path overflow");
+    /* A fixed supervisor-generated configuration, immutable in this unit.
+       The firmware's ALSA configuration is never replaced. */
+    char alsa[PATH_MAX + 32];
+    struct stat audio_info;
+    bool private_audio = !lstat("galaxy-alsa.conf", &audio_info);
+    if (!private_audio && errno != ENOENT)
+        return refuse("Native port: ALSA profile inaccessible");
+    if (private_audio &&
+        (!readonly_entry("galaxy-alsa.conf", false) || (audio_info.st_mode & 0222)
+         || audio_info.st_nlink != 1 || audio_info.st_size <= 0 || audio_info.st_size > 4096
+         || snprintf(alsa, sizeof(alsa), "ALSA_CONFIG_PATH=%s/galaxy-alsa.conf", argv[1]) >= (int)sizeof(alsa)))
+        return refuse("Native port: ALSA profile not accredited");
     char *env[] = { "LC_ALL=C", "HOME=" RUN, "XDG_RUNTIME_DIR=" RUN,
         xdg, "DEVICE_ARCH=aarch64", "directory=storage/roms",
         "SDL_VIDEODRIVER=mali", "SDL_KODIELEC_UDEV_SCAN_ONLY=1",
         "SDL_VIDEO_GL_DRIVER=" LIB "/libGLESv2.so.2",
         "SDL_VIDEO_EGL_DRIVER=" LIB "/libEGL.so.1",
         "SDL_JOYSTICK_DISABLE_UDEV=1", "SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1",
-        "SDL_JOYSTICK_HIDAPI=0", "SDL_AUDIODRIVER=alsa", NULL };
+        "SDL_JOYSTICK_HIDAPI=0", "SDL_AUDIODRIVER=alsa", NULL, NULL };
+    if (private_audio)
+        env[sizeof(env) / sizeof(*env) - 2] = alsa;
+    fprintf(stderr, "R22 GALAXY_ALSA_CONFIG=%s\n", private_audio ? "private" : "firmware-default");
     /* Keep the validated CWD; pass accredited real writable paths. Never inherit
        preload, library search paths, shell commands or a foreign ABI filter. */
     if (load_filter(false) || !filtered())

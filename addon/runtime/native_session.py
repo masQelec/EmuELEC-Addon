@@ -41,6 +41,37 @@ FRONTEND_GROUP = "/system.slice/" + FRONTEND
 BINARY_LIMIT = 32 * 1024 * 1024
 RUN_ROOT = Path("/run")
 
+# Fixed, port-private HDMI candidate for the physically observed NG PCM.
+# The kernel card and playback endpoint are checked before using it. No
+# ALSA hooks, global configuration or mixer state are changed.
+GALAXY_ALSA_PROFILE = """defaults.namehint.showall off
+defaults.namehint.basic on
+defaults.namehint.extended off
+pcm.!default {
+    type plug
+    rate_converter "linear"
+    slave {
+        pcm {
+            type hw
+            card "AMLAUGESOUND"
+            device 1
+        }
+        rate 48000
+        format S24_LE
+        channels 2
+    }
+    hint {
+        show on
+        description "EmuELEC Galaxy HDMI"
+    }
+}
+ctl.!default {
+    type hw
+    card "AMLAUGESOUND"
+}
+"""
+OPTIONS_LIMIT = 64 * 1024
+
 
 def entry(variant, source=None):
     if variant not in VARIANTS.values():
@@ -269,6 +300,48 @@ def frontend_identity(platform):
     return uid[0], gid[0]
 
 
+def galaxy_audio_profile(lane, asound=Path("/proc/asound")):
+    """Stage an immutable config only for the measured Amlogic HDMI endpoint."""
+    try:
+        card = (asound / "card0/id").read_text(encoding="ascii").strip()
+        pcm = (asound / "pcm").read_text(encoding="ascii").splitlines()
+    except (OSError, UnicodeError):
+        card, pcm = "", []
+    matched = card == "AMLAUGESOUND" and any(
+        line.startswith("00-01:") and "TDM-B-T9015" in line
+        and re.search(r"\bplayback [1-9][0-9]*\b", line) for line in pcm
+    )
+    if not matched:
+        print("R22 GALAXY_AUDIO_PROFILE=FIRMWARE_DEFAULT (unmatched PCM)", flush=True)
+        return False
+    path = lane / "galaxy-alsa.conf"
+    with path.open("x", encoding="ascii") as stream:
+        stream.write(GALAXY_ALSA_PROFILE)
+    path.chmod(0o444)
+    print("R22 GALAXY_AUDIO_PROFILE=HDMI_48K_S24_STEREO", flush=True)
+    return True
+
+
+def seed_galaxy_language(saves):
+    """Preserve existing native options; seed Spanish only when unspecified."""
+    path = saves / "options.txt"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "r+b") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise PermissionError("Unsafe Galaxy options")
+        raw = stream.read(OPTIONS_LIMIT + 1)
+        if len(raw) > OPTIONS_LIMIT:
+            print("R22 GALAXY_LANGUAGE=preserved (oversized options)", flush=True)
+            return
+        if any(line.lstrip().startswith(b"language=") for line in raw.splitlines()):
+            print("R22 GALAXY_LANGUAGE=existing", flush=True)
+            return
+        stream.seek(0, os.SEEK_END)
+        stream.write((b"\n" if raw and not raw.endswith(b"\n") else b"") + b"language=1\n")
+    print("R22 GALAXY_LANGUAGE=seeded Spanish (1)", flush=True)
+
+
 def prepare_usb_state(lane, personal, identity):
     state = lane / "state"
     state.mkdir(mode=0o700)
@@ -279,6 +352,7 @@ def prepare_usb_state(lane, personal, identity):
     for name in STATE_ROOTS:
         (state / name).mkdir(mode=0o700, exist_ok=True)
         (lane / name).symlink_to(state / name)
+    seed_galaxy_language(state / "saves")
     # Only freshly extracted archive files in our own empty RAM lane are
     # chowned, never paths supplied by the USB or the running engine.
     for parent, directories, files in os.walk(state, topdown=False):
@@ -303,6 +377,8 @@ def projection(tree, expected, variant, verify_retired, *, usb_state=None):
     try:
         if usb_state is not None:
             ram_lane(lane)
+        galaxy_audio_profile(lane)
+        if usb_state is not None:
             personal, identity = usb_state
             prepare_usb_state(lane, personal, identity)
         else:
