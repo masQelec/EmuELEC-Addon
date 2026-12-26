@@ -1,0 +1,32 @@
+--- a/es-core/src/Window.h
++++ b/es-core/src/Window.h
+@@ -78,0 +79 @@
++	void beginKodiReturn();
+--- a/es-core/src/Window.cpp
++++ b/es-core/src/Window.cpp
+@@ -35,0 +36,4 @@
++// Process-local latch: ES exits after confirming the Kodi return.
++// Do not change Window layout: the pinned objects share this ABI.
++static bool returningToKodi = false;
++
+@@ -667,0 +672,5 @@
++	if (returningToKodi)
++	{
++		renderSplashScreen(1.f, false);
++		return;
++	}
+@@ -968 +977,8 @@
+-	mSplash = nullptr;
++	if (!returningToKodi)
++		mSplash = nullptr;
++}
++
++void Window::beginKodiReturn()
++{
++	returningToKodi = true;
++	renderSplashScreen(std::string("Volviendo a Kodi..."));
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -5484 +5484 @@
+-					window->renderSplashScreen("Volviendo a Kodi…");
++					window->beginKodiReturn();

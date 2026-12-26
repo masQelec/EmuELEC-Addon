@@ -36,6 +36,8 @@ class Loading:
         self.dialog = xbmcgui.DialogProgress()
         self.committed = False
         self.kodi_exiting = False
+        self.handoff = None
+        self.progress_closed = False
 
     def show(self):
         self.dialog.create("EmuELEC", self.text(31024))
@@ -43,11 +45,12 @@ class Loading:
 
     @property
     def cancelled(self):
-        return not self.committed and self.dialog.iscanceled()
+        return not self.committed and not self.progress_closed and self.dialog.iscanceled()
 
     def phase(self, phase):
         percent, message = PHASE_PROGRESS[phase]
-        self.dialog.update(percent, self.text(message))
+        if not self.progress_closed:
+            self.dialog.update(percent, self.text(message))
 
     def commit(self):
         self.committed = True
@@ -57,8 +60,37 @@ class Loading:
         # Neither the notification settings nor any other add-on are changed.
         xbmc.executebuiltin("Dialog.Close(10107,true)")
 
+    def present_handoff(self, root):
+        """Keep a full-screen Kodi-owned background until its process exits."""
+        self.commit()
+        self.dialog.update(100, self.text(31029))
+        window = None
+        try:
+            window = xbmcgui.WindowDialog()
+            width, height = window.getWidth(), window.getHeight()
+            if width <= 0 or height <= 0:
+                raise RuntimeError("Invalid Kodi window dimensions")
+            window.addControl(xbmcgui.ControlImage(
+                0, 0, width, height, str(root / "resources/fanart.jpg")))
+            window.show()
+            self.handoff = window
+            # Close only after showing the replacement, not before.
+            self.dialog.close()
+            self.progress_closed = True
+        except (RuntimeError, ValueError, OSError) as error:
+            if window is not None:
+                window.close()
+            self.handoff = None
+            xbmc.log("EmuELEC: transición Kodi no disponible: " + type(error).__name__, xbmc.LOGWARNING)
+            # Best effort: preserve the progress dialog and normal launch.
+        self.dismiss_shutdown_notification()
+
     def close(self):
-        self.dialog.close()
+        if not self.progress_closed:
+            self.dialog.close()
+        if self.handoff is not None:
+            self.handoff.close()
+            self.handoff = None
 
 
 def rpc(method, **params):
@@ -109,7 +141,10 @@ def start(root, interpreter, preferences, text, gate, loading):
                     previous = phase
                     if phase in PHASE_PROGRESS:
                         loading.phase(phase)
-                    if phase in {"STOPPING_KODI", "STARTING_EMULATIONSTATION"}:
+                    if phase == "STOPPING_KODI":
+                        loading.present_handoff(root)
+                        gate.handoff_ready()
+                    elif phase == "STARTING_EMULATIONSTATION":
                         loading.commit()
                     elif phase == "MEDIA_GATE" and not loading.committed:
                         decision = "cancel" if loading.cancelled else media_decision(stage.get("pvr_active", True))
@@ -143,8 +178,6 @@ def start(root, interpreter, preferences, text, gate, loading):
                     return 31013
                 if elapsed > 150:
                     return 31013
-                if phase == "STOPPING_KODI":
-                    loading.dismiss_shutdown_notification()
             loading.kodi_exiting = loading.committed
         return None
     except (OSError, ValueError):

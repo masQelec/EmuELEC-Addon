@@ -287,6 +287,7 @@ class Supervisor:
                 self.admit(has_usb=has_usb)
                 if self.gate is not None:
                     self.gate.publish("STOPPING_KODI")
+                    self.gate.await_handoff()
                 self.journal.write("STOPPING_KODI", restore_pending=True, kodi_handoff=True)
                 self.platform.stop_kodi()
                 self.journal.write("PREPARING")
@@ -951,6 +952,10 @@ class Systemd:
         cgroup = self.call("systemctl", "show", "-p", "ControlGroup", "--value",
                            FRONTEND, check=False).stdout.strip()
         self.verify_empty_cgroup(cgroup or "/system.slice/" + FRONTEND)
+        # Present the return background before potentially slow media release.
+        # show_splash also verifies that no process owns the graphics devices.
+        if self.interactive and self.kodi_state() == "stopped":
+            self.show_splash(returning=True)
         self.release_media()
 
     def release_media(self):

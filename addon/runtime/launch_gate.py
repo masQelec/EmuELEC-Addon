@@ -67,6 +67,25 @@ class LaunchGate:
         except FileNotFoundError:
             return ""
 
+    def handoff_ready(self):
+        """Kodi has submitted the final transition (or retained its progress)."""
+        path = self.directory / "handoff"
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            return False
+        os.close(fd)
+        return True
+
+    def await_handoff(self, timeout=5):
+        """Never stop Kodi before the UI has handled the transition request."""
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            if (self.directory / "handoff").is_file():
+                return
+            time.sleep(0.05)
+        raise OSError("Kodi no confirmó la transición de pantalla")
+
     def check_cancelled(self):
         if self.decision() == "cancel":
             raise LaunchCancelled("Inicio cancelado")
