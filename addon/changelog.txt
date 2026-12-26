@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.21 · Candidato de desarrollo (no homologado)
+
+- Piloto opcional de Galaxy nativo local en NG con runtime ARM64 privado; sin cambios de firmware ni IPC Cloud.
+- Proyección RO/noexec de datos preparados, binario acreditado y partidas/caché de shaders privadas por variante.
+- Reutiliza el supervisor, el aislamiento de la unidad de juego y las transiciones existentes.
+- NE y NextOS quedan fuera del piloto; compilación ARM64 y homologación física pendientes.
+
 ## 1.0.20 · Candidato de desarrollo (no homologado)
 
 - Mensajes de progreso y transiciones con caracteres ASCII; se conserva el catálogo español de ES.

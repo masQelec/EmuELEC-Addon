@@ -702,6 +702,10 @@ def main():
         mixed = load_view()
     engine_plan = json.loads((root / "engines.json").read_bytes())
     entries = catalog_entries(available, settings, c13_view=mixed, engine_records=engine_plan["sha256"])
+    native_credential = Path("/run/credentials/masqelec-retro-frontend.service/native-selection")
+    if admitted in {"LOCAL", "USB"} and native_credential.is_file():
+        from native_session import selection
+        entries = (*entries, selection(native_credential))
     if admitted == "USB" and not entries and action == "preflight":
         raise ValueError("No matching admitted library")
     if (root / "platform.txt").read_text().strip() != engine_plan["platform"]:
@@ -753,6 +757,9 @@ def main():
         from gaming_catalog import launch_selection
 
         return launch_selection(token)
+    if entry.source == "native-local":
+        from gaming_catalog import launch_selection
+        return launch_selection(token, credential_path=native_credential)
     local_phase("VERIFYING_LOCAL")
     source, = (item for item in available if item.identity == entry.source)
     game_profile = {} if admitted == "USB" else settings.get("games", {}).get(token, {})

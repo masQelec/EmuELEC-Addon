@@ -69,7 +69,15 @@ def main():
     parser.add_argument("--disc-build", type=Path, help="explicit disc core development overlay")
     parser.add_argument("--pce-build", type=Path, help="explicit verified Beetle PCE Fast build")
     parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
+    parser.add_argument("--native-runtime", type=Path)
+    parser.add_argument("--native-runtime-manifest-sha256")
+    parser.add_argument("--native-launcher", type=Path)
+    parser.add_argument("--native-launcher-sha256")
     args = parser.parse_args()
+    native_args = (args.native_runtime, args.native_runtime_manifest_sha256,
+                   args.native_launcher, args.native_launcher_sha256)
+    if any(native_args) and (not all(native_args) or args.arch != "ng"):
+        parser.error("Native runtime requires all four inputs and NG")
     lab = args.lab_root.resolve(strict=True)
     if not (lab / "audit").is_dir():
         parser.error("Existing laboratory audit directory required")
@@ -112,6 +120,11 @@ def main():
         command.extend(["--pce-build", str(args.pce_build.resolve(strict=True))])
     if args.iconic_theme:
         command.extend(["--iconic-theme", str(args.iconic_theme.resolve(strict=True))])
+    if args.native_runtime:
+        command.extend(["--native-runtime", str(args.native_runtime.resolve(strict=True)),
+                        "--native-runtime-manifest-sha256", args.native_runtime_manifest_sha256,
+                        "--native-launcher", str(args.native_launcher.resolve(strict=True)),
+                        "--native-launcher-sha256", args.native_launcher_sha256])
     subprocess.run(command, check=True)
     archives = list(output.glob("script.emuelec.masqelec-*.zip"))
     if len(archives) != 1:
@@ -128,7 +141,8 @@ def main():
                "mame_lab_overlay": bool(args.mame_build),
                "platform_lab_overlay": bool(args.platform_build),
                "disc_lab_overlay": bool(args.disc_build),
-               "pce_lab_overlay": bool(args.pce_build)}
+               "pce_lab_overlay": bool(args.pce_build),
+               "native_runtime_ng_overlay": bool(args.native_runtime)}
     (output / "candidate.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
     print(f"ZIP={archive}\nBUILD_COMPLETE=1", flush=True)
 

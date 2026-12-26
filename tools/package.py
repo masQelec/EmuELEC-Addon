@@ -24,7 +24,7 @@ RUNTIME_MANIFEST = {
 }
 NG_ONLY = {"runtime/cloud_pilot.py", "runtime/cloud_game.py", "runtime/cloud_navigation.py",
            "runtime/gaming_catalog.py", "runtime/gaming_session.py", "runtime/gaming_mixed.py",
-           "runtime/arcade_cache.py", "runtime/c13_incremental.py", "runtime/editorial_worker.py", "runtime/editorial_queue.py"}
+           "runtime/arcade_cache.py", "runtime/native_runtime.py", "runtime/native_session.py", "runtime/c13_incremental.py", "runtime/editorial_worker.py", "runtime/editorial_queue.py"}
 # Historical directories in the accredited base are replaced by the canonical flat runtime.
 LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
@@ -208,7 +208,19 @@ def main():
     parser.add_argument("--disc-build", type=Path, help="explicit disc core development overlay")
     parser.add_argument("--pce-build", type=Path, help="explicit verified Beetle PCE Fast build")
     parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
+    parser.add_argument("--native-runtime", type=Path, help="accredited local R12 ARM64 runtime (NG pilot)")
+    parser.add_argument("--native-runtime-manifest-sha256")
+    parser.add_argument("--native-launcher", type=Path, help="locally rebuilt static ARM64 launcher")
+    parser.add_argument("--native-launcher-sha256")
     args = parser.parse_args()
+    native_args = (args.native_runtime, args.native_runtime_manifest_sha256,
+                   args.native_launcher, args.native_launcher_sha256)
+    if any(native_args) and not all(native_args):
+        parser.error("Native runtime requires all four explicitly verified inputs")
+    native = {}
+    if all(native_args):
+        from native_runtime_overlay import verified_files as native_files
+        native = native_files(*native_args, args.arch)
     from mame_overlay import verified_files
     mame = verified_files(args.mame_build, args.arch) if args.mame_build else {}
     from platform_overlay import verified_files as platform_files
@@ -281,6 +293,14 @@ def main():
         print("DISC_LAB_OVERLAY=PASS", flush=True)
     if pce:
         print("PCE_LAB_OVERLAY=PASS", flush=True)
+    if native:
+        from native_runtime import EXECUTABLES
+        for name, data in native.items():
+            if name in records:
+                raise ValueError(f"Native runtime overlay collision: {name}")
+            install_data(out, records, name, data)
+            (out / name).chmod(0o755 if name in EXECUTABLES else 0o644)
+        print("NATIVE_RUNTIME_NG_OVERLAY=PASS", flush=True)
     install_data(out, records, registry_name,
                  (json.dumps(registry, indent=2, sort_keys=True) + "\n").encode())
     for name, data in transition_assets(out / "resources/fanart.jpg"):

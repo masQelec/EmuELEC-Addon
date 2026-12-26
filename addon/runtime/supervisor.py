@@ -407,6 +407,7 @@ class Systemd:
         self.pilot_bind = None
         self.usb_service = contextlib.ExitStack()
         self.mixed_session = None
+        self.native_session = None
         self.navigation_view = None
         self.media_gateway = None
         self.media_pin = None
@@ -651,6 +652,11 @@ class Systemd:
         gate.check_cancelled()
         gate.publish("CHECKING_LIBRARIES")
         has_usb = bool(catalog_entries(available, self.source_preferences))
+        if (self.root / "native-runtime/receipt.json").is_file():
+            from native_session import NativeSession
+
+            self.native_session = NativeSession.discover(self.root)
+            has_usb = has_usb or self.native_session is not None
         if not has_usb and self.offline_usb:
             gate.publish("EMPTY_USB")
             raise LaunchCancelled("No se encontraron juegos USB")
@@ -790,6 +796,15 @@ class Systemd:
             credentials[SOURCE_PREFERENCES.name] = self.source_preferences
         if self.mixed_session is not None:
             credentials["mixed-socket"] = self.usb_service.enter_context(self.mixed_session.socket())
+        if (self.native_session is None and self.admitted_source == "LOCAL"
+                and (self.root / "native-runtime/receipt.json").is_file()):
+            from native_session import NativeSession
+
+            self.native_session = NativeSession.discover(self.root)
+        if self.native_session is not None and self.admitted_source in {"USB", "LOCAL"}:
+            if self.mixed_session is not None:
+                self.native_session.artwork_paused = self.mixed_session.artwork_paused
+            credentials["native-selection"] = self.usb_service.enter_context(self.native_session.socket())
         try:
             with contextlib.ExitStack() as temporary:
                 provider = self.mixed_session if self.mixed_session is not None else self.navigation_view
@@ -909,11 +924,18 @@ class Systemd:
                     raise RuntimeError("Kodi reapareció durante la emulación")
                 if self.mixed_session is not None:
                     self.mixed_session.poll(self)
+                if self.native_session is not None:
+                    self.native_session.poll(self)
                 time.sleep(1)
         finally:
             self.usb_service.close()
 
     def stop_frontend(self):
+        # The local native unit also BindsTo the frontend. On interrupted
+        # recovery prove its cgroup empty before restoring Kodi.
+        if (self.root / "native-runtime/receipt.json").is_file():
+            from gaming_session import stop_game
+            stop_game(self)
         if self.unit_status(FRONTEND)[0] not in {"inactive", "failed"}:
             self.call("systemctl", "stop", FRONTEND, timeout=20)
         self.wait_state(FRONTEND, {"inactive", "failed"}, 5)
@@ -984,6 +1006,9 @@ def verify_trusted_install(root, *, pilot=False):
                           "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
                           "runtime/cloud_pilot.py", "runtime/cloud_navigation.py", "runtime/remote_content.py",
                           "runtime/direct_content.py", "runtime/arcade_cache.py"))
+    if (root / "native-runtime/receipt.json").is_file():
+        paths.extend(("runtime/native_session.py", "runtime/native_runtime.py",
+                      "native-runtime/receipt.json", "runtime/native-galaxy-launch"))
     if pilot:
         paths.extend(("runtime/cloud_pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
     tree = TrustedTree(root, paths)

@@ -166,12 +166,12 @@ def publish_images(client, assets, done, paused=None):
             continue
 
 
-def launch_selection(token):
+def launch_selection(token, *, credential_path=SOCKET_CREDENTIAL):
     from usb_persistence import frame
     import time
 
     print(f"R20 SELECTION_REQUEST monotonic={time.monotonic():.3f}", flush=True)
-    with SOCKET_CREDENTIAL.open("rb") as stream:
+    with credential_path.open("rb") as stream:
         credential = json.loads(stream.read(4097))
     with socket.socket(socket.AF_UNIX) as peer:
         peer.settimeout(4)

@@ -554,3 +554,9 @@ No install or client distribution from this source change.
 
 - 1.0.20 at a48e239e4e50968e6617bda874595404f75cf47d: Ubuntu regression PASS (278 tests, 264 passed, 14 skipped); NG and NE package builds PASS (operator evidence). Banjo-Kazooie confirmed as the N64 test title.
 - See [N64 performance comparison](R21-N64-PERFORMANCE.md): pinned RetroArch 850cc561 implements the two extensions required by GLideN64's threaded renderer; the core option is startup-only and warns about input lag. Added read-only sampling tool and five synthetic regression tests. No runtime/default changes and no new package until physical evidence.
+
+## R22 — Galaxy local NG
+
+- Piloto opcional 1.0.21: runtime ARM64 privado, selección local y juego aislado; sin IPC native-ports/1.
+- Pruebas sintéticas del overlay y del ciclo de unidad; compilación ARM64 y pruebas físicas pendientes.
+- Véase [R22-GALAXY-LOCAL.md](R22-GALAXY-LOCAL.md). NextOS no está habilitado.

@@ -1,0 +1,138 @@
+/* AArch64-only local Galaxy adapter; use the current sandbox policy verbatim. */
+#ifndef __aarch64__
+#error The native NG adapter must be built for AArch64
+#endif
+#define R20_NG_PROFILE_B
+#define main existing_seccomp_main
+#include "seccomp-launch.c"
+#undef main
+
+#define LIB "/storage/.kodi/addons/script.emuelec.masqelec/native-runtime/lib"
+#define SELF "/storage/.kodi/addons/script.emuelec.masqelec/runtime/native-galaxy-launch"
+#define LANE_PREFIX "/run/masqelec-native-"
+
+static bool lane_name(const char *path)
+{
+    size_t prefix = strlen(LANE_PREFIX);
+    return !strncmp(path, LANE_PREFIX, prefix) && strlen(path) == prefix + 16
+        && strspn(path + prefix, "0123456789abcdef") == 16;
+}
+
+static bool readonly_entry(const char *path, bool directory)
+{
+    return immutable(path, directory) && read_only(path);
+}
+
+static bool noexec(const char *path)
+{
+    struct statvfs fs;
+    return !statvfs(path, &fs) && (fs.f_flag & ST_NOEXEC);
+}
+
+static bool same_node(const char *a, const char *b)
+{
+    struct stat one, two;
+    return !stat(a, &one) && !stat(b, &two) && one.st_dev == two.st_dev
+        && one.st_ino == two.st_ino;
+}
+
+/* Create only private, same-filesystem directories, never follow a child link. */
+static int private_child(int parent, const char *name)
+{
+    struct stat info, previous;
+    if (fstat(parent, &previous) || (mkdirat(parent, name, 0700) && errno != EEXIST))
+        return -1;
+    int fd = openat(parent, name, O_DIRECTORY | O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    if (fstat(fd, &info) || info.st_uid != getuid() || (info.st_mode & 07777) != 0700
+        || info.st_dev != previous.st_dev) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static bool prepare_state(const char *variant)
+{
+    int fd = open(DATA, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+    struct stat info;
+    if (fd < 0)
+        return false;
+    bool ok = !fstat(fd, &info) && info.st_uid == getuid() && (info.st_mode & 07777) == 0700;
+    const char *const parts[] = {"native-ports", "super-mario-galaxy", variant};
+    for (size_t i = 0; ok && i < sizeof(parts) / sizeof(*parts); ++i) {
+        int next = private_child(fd, parts[i]);
+        close(fd);
+        fd = next;
+        ok = fd >= 0;
+    }
+    if (ok) {
+        int saves = private_child(fd, "saves");
+        int shaders = private_child(fd, "shadercache");
+        ok = saves >= 0 && shaders >= 0;
+        if (saves >= 0) close(saves);
+        if (shaders >= 0) close(shaders);
+    }
+    if (fd >= 0) close(fd);
+    return ok;
+}
+
+int main(int argc, char **argv)
+{
+    char self[PATH_MAX], revision[64], saves[PATH_MAX], shader[PATH_MAX], xdg[PATH_MAX + 32];
+    ssize_t length = readlink("/proc/self/exe", self, sizeof(self) - 1);
+    if (argc != 2 || !lane_name(argv[1]) || length <= 0 ||
+        (size_t)length == sizeof(self) - 1)
+        return refuse("Native port: invalid launch request");
+    self[length] = '\0';
+    if (strcmp(self, SELF) || !unprivileged() || !close_extra_fds() || !unit_boundary()
+        || !readonly_entry(SELF, false) || !readonly_entry(argv[1], true)
+        || !readonly_entry(LIB, true) || !readonly_entry(LIB "/ld-linux-aarch64.so.1", false)
+        || !readonly_entry(LIB "/libMali.so", false)
+        || !same_node(LIB "/libMali.so", LIB "/libEGL.so.1")
+        || !same_node(LIB "/libMali.so", LIB "/libGLESv2.so.2")
+        || chdir(argv[1])
+        || !readonly_entry("galaxy.aarch64", false)
+        || !readonly_entry("gamedata", true) || !readonly_entry("embedded", true)
+        || !noexec("gamedata") || !noexec("embedded")
+        || !readonly_entry("gamedata/.prepared", false))
+        return refuse("Native port: sandbox or projection not accredited");
+
+    FILE *marker = fopen("gamedata/.prepared", "re");
+    if (!marker)
+        return refuse("Native port: no prepared revision");
+    bool valid = fgets(revision, sizeof(revision), marker) && fgetc(marker) == EOF;
+    fclose(marker);
+    if (!valid)
+        return refuse("Native port: invalid prepared revision");
+    revision[strcspn(revision, "\r\n")] = '\0';
+    const char *variant = !strcmp(revision, "RMGE01 revision 0, setup 1") ? "RMGE01-r0-s1" :
+        !strcmp(revision, "RMGP01 revision 0, setup 1") ? "RMGP01-r0-s1" : NULL;
+    if (!variant || !prepare_state(variant))
+        return refuse("Native port: incompatible data or private storage");
+    int a = snprintf(saves, sizeof(saves), DATA "/native-ports/super-mario-galaxy/%s/saves", variant);
+    int b = snprintf(shader, sizeof(shader), DATA "/native-ports/super-mario-galaxy/%s/shadercache", variant);
+    if (a < 0 || b < 0 || (size_t)a >= sizeof(saves) || (size_t)b >= sizeof(shader)
+        || !same_node("saves", saves) || !same_node("shadercache", shader)
+        || read_only(saves) || read_only(shader))
+        return refuse("Native port: writable state not isolated");
+    char *args[] = { LIB "/ld-linux-aarch64.so.1", "--inhibit-cache", "--library-path", LIB,
+        "./galaxy.aarch64", "gamedata", "embedded", "saves", "shadercache", NULL };
+    if (snprintf(xdg, sizeof(xdg), "XDG_DATA_HOME=%s", saves) >= (int)sizeof(xdg))
+        return refuse("Native port: state path overflow");
+    char *env[] = { "LC_ALL=C", "HOME=" RUN, "XDG_RUNTIME_DIR=" RUN,
+        xdg, "DEVICE_ARCH=aarch64", "directory=storage/roms",
+        "SDL_VIDEODRIVER=mali", "SDL_KODIELEC_UDEV_SCAN_ONLY=1",
+        "SDL_VIDEO_GL_DRIVER=" LIB "/libGLESv2.so.2",
+        "SDL_VIDEO_EGL_DRIVER=" LIB "/libEGL.so.1",
+        "SDL_JOYSTICK_DISABLE_UDEV=1", "SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1",
+        "SDL_JOYSTICK_HIDAPI=0", "SDL_AUDIODRIVER=alsa", NULL };
+    /* CWD and argv match the previously validated R12 recipe. Never inherit
+       preload, library search paths, shell commands or a foreign ABI filter. */
+    if (load_filter(false) || !filtered())
+        return refuse("Native port: ARM64 seccomp not accredited");
+    fprintf(stderr, "R22 GALAXY_ENGINE_LAUNCH variant=%s\n", variant);
+    execve(args[0], args, env);
+    return refuse("Native port: private interpreter launch failed");
+}
