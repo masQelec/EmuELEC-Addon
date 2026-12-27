@@ -46,6 +46,8 @@ class PackagedUSB(unittest.TestCase):
             with self.assertRaises(OSError):
                 native.usb_content(fixture.source)
             binary.write_bytes(b"not an executable")
+            # Recreated fixture must be independent of the developer umask.
+            binary.chmod(0o644)
             tree, snapshot, variant = native.usb_content(fixture.source, packaged=True)
             self.assertNotIn(binary, snapshot)
             tree.verify(snapshot)
