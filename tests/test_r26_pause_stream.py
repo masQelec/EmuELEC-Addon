@@ -54,6 +54,7 @@ void GXBegin(int,int,u16 n){expected=n;actual=0;}
 void GXPosition2f32(float,float){++actual;}
 void GXColor4u8(u8,u8,u8,u8){}
 void GXEnd(){if(actual!=expected||actual==0)std::abort();}
+struct RSO { static void HBMDraw(); };
 void RSO::HBMDraw(){
     const auto vertices=galaxy::platform::home_menu_geometry();
     if(vertices.empty())return;
@@ -67,7 +68,7 @@ int main(){
     for(unsigned i=0;i<5;++i){
         galaxy::platform::menu.focus=i<3?i:i-2;
         galaxy::platform::menu.confirming=i>=3;
-        HBMDraw();
+        RSO::HBMDraw();
     }
     deny=false;
     return 0;
