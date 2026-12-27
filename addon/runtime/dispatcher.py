@@ -514,6 +514,8 @@ def graphics_launch(command, environment, requested, engine, selection, root, re
                         environment = environment_for(environment, root, mali)
                         renderer, reason = resolve(requested, available=("gles", "vulkan"))
     print(f"R23 GRAPHICS requested={requested} effective={renderer} reason={reason}", flush=True)
+    if renderer != "vulkan":
+        resolve(requested, available=("gles",))
     return command, environment, renderer
 
 
