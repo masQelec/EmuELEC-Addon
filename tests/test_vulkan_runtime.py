@@ -73,10 +73,24 @@ class GraphicsRuntime(unittest.TestCase):
                 self.assertNotIn("VK_LAYER_PATH", child)
                 self.assertNotIn("LD_PRELOAD", child)
                 self.assertEqual(child["LD_LIBRARY_PATH"], f"{root}/vulkan-runtime/lib:{root}/lib")
-                self.assertEqual(graphics_launch(*args[:-1], None)[2], "gles")
+                with self.assertRaisesRegex(ValueError, "no disponible"):
+                    graphics_launch(*args[:-1], None)
+                with patch("vulkan_runtime.physical_display", return_value=False):
+                    with self.assertRaisesRegex(ValueError, "no disponible"):
+                        graphics_launch(*args)
+                with patch("vulkan_runtime.firmware_mali", return_value=None):
+                    with self.assertRaisesRegex(ValueError, "no disponible"):
+                        graphics_launch(*args)
+                with patch("vulkan_runtime.validate", return_value=False):
+                    with self.assertRaisesRegex(ValueError, "no disponible"):
+                        graphics_launch(*args)
                 (root / "platform.txt").write_text(NG)
-                self.assertEqual(graphics_launch(*args)[2], "gles")
+                with self.assertRaisesRegex(ValueError, "no disponible"):
+                    graphics_launch(*args)
             self.assertEqual(graphics_launch(command, env, "auto", "snes9x", None, None, None, None)[2], "gles")
+            self.assertEqual(graphics_launch(command, env, "gles", "snes9x", None, None, None, None)[2], "gles")
+            with self.assertRaisesRegex(ValueError, "no disponible"):
+                graphics_launch(command, env, "vulkan", "snes9x", None, None, None, None)
             self.assertNotIn("VK_DRIVER_FILES", environment_for(env))
 
     def test_preferences_inheritance_and_no_arbitrary_config(self):
