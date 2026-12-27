@@ -80,6 +80,8 @@ def main():
     parser.add_argument("--native-runtime-manifest-sha256")
     parser.add_argument("--native-launcher", type=Path)
     parser.add_argument("--native-launcher-sha256")
+    parser.add_argument("--native-engine", type=Path)
+    parser.add_argument("--native-engine-sha256")
     args = parser.parse_args()
     if args.retroarch_vulkan_build and not args.vulkan_provider:
         parser.error("Experimental Vulkan engine requires an explicit provider")
@@ -92,6 +94,8 @@ def main():
                    args.native_launcher, args.native_launcher_sha256)
     if any(native_args) and (not all(native_args) or args.arch != "ng"):
         parser.error("Native runtime requires all four inputs and NG")
+    if (args.native_engine is None) != (args.native_engine_sha256 is None) or (args.native_engine and not all(native_args)):
+        parser.error("Native engine requires a SHA256 and all four runtime inputs")
     if private and not all(native_args):
         parser.error("Private NG Vulkan requires the verified native runtime")
     lab = args.lab_root.resolve(strict=True)
@@ -151,6 +155,9 @@ def main():
                         "--native-runtime-manifest-sha256", args.native_runtime_manifest_sha256,
                         "--native-launcher", str(args.native_launcher.resolve(strict=True)),
                         "--native-launcher-sha256", args.native_launcher_sha256])
+    if args.native_engine:
+        command.extend(["--native-engine", str(args.native_engine.absolute()),
+                        "--native-engine-sha256", args.native_engine_sha256])
     subprocess.run(command, check=True)
     archives = list(output.glob("script.emuelec.masqelec-*.zip"))
     if len(archives) != 1:

@@ -27,7 +27,7 @@ from gaming_session import Session, UNIT, bind_property, exited, stop_game
 from gaming_v1 import ProtocolError
 from library import Entry
 from native_registry import GALAXY_ID, GAMES, elf_abi
-from native_runtime import ALIASES, LAUNCHER, LIB, RECEIPT, bundle
+from native_runtime import ALIASES, LAUNCHER, LIB, RECEIPT, ENGINE, bundle, parse_manifest
 from path_trust import TrustedTree, descriptor_mount, read_mounts, check_node
 from storage import IDENTITY
 from profiles import directory
@@ -237,8 +237,9 @@ def selection(path=CREDENTIAL, *, available=(), runtime_dir=None):
     return item
 
 
-def content_tree(path):
-    tree = TrustedTree(path, ("galaxy.aarch64", "gamedata/.prepared"),
+def content_tree(path, *, packaged=False):
+    required = ("gamedata/.prepared",) if packaged else ("galaxy.aarch64", "gamedata/.prepared")
+    tree = TrustedTree(path, required,
                        scan=("gamedata", "embedded"))
     expected = tree.verify()
     if any(path / name not in expected or not stat.S_ISDIR(expected[path / name][2])
@@ -257,20 +258,18 @@ def content_tree(path):
     variant = VARIANTS.get(marker.read_text(encoding="ascii").strip())
     if not variant:
         raise ValueError("Unaccredited Galaxy data revision")
-    binary = path / "galaxy.aarch64"
-    with binary.open("rb") as stream:
-        if elf_abi(stream.read(64)) != "aarch64":
-            raise ValueError("Wrong Galaxy ABI")
-        stream.seek(0)
-        if hashlib.file_digest(stream, "sha256").hexdigest() != GAMES[GALAXY_ID].variants["aarch64"].sha256:
-            raise ValueError("Unaccredited Galaxy executable")
+    if not packaged:
+        binary = path / "galaxy.aarch64"
+        with binary.open("rb") as stream:
+            verify_executable(stream)
     tree.verify(expected)
     return tree, expected, variant
 
 
 class USBTree:
     """Admitted ext4 USB, not a general exception to package-path trust."""
-    def __init__(self, source):
+    def __init__(self, source, *, packaged=False):
+        self.packaged = packaged
         if (source.volume is None or not source.mount_id or source.readonly
                 or not source.identity.startswith("usb-") or not IDENTITY.fullmatch(source.identity)):
             raise ValueError("Native USB must be an admitted writable device")
@@ -340,7 +339,7 @@ class USBTree:
                 os.close(fd)
         with volume_path(self.source.volume, self.mount.mount_id, self.parts, reading=True) as fd:
             record(fd, self.root, True)
-            for name in MEMBERS:
+            for name in (MEMBERS[1:] if self.packaged else MEMBERS):
                 walk(fd, self.root / name, name, name != "galaxy.aarch64")
             yield fd, expected
         self.check_live()
@@ -352,8 +351,8 @@ class USBTree:
             return current
 
 
-def usb_content(source):
-    tree = USBTree(source)
+def usb_content(source, *, packaged=False):
+    tree = USBTree(source, packaged=packaged)
     with tree.open() as (fd, expected):
         if tree.root / "gamedata/.prepared" not in expected:
             raise ValueError("Missing prepared native marker")
@@ -367,14 +366,17 @@ def usb_content(source):
             os.close(data)
         if variant is None:
             raise ValueError("Unaccredited Galaxy data revision")
-        with os.fdopen(os.open("galaxy.aarch64", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                               dir_fd=fd), "rb") as stream:
-            verify_executable(stream)
+        if not packaged:
+            with os.fdopen(os.open("galaxy.aarch64", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                   dir_fd=fd), "rb") as stream:
+                verify_executable(stream)
     tree.verify(expected)
     return tree, expected, variant
 
 
-def verify_executable(stream, output=None):
+def verify_executable(stream, output=None, *, expected_sha=None):
+    if expected_sha is None:
+        expected_sha = GAMES[GALAXY_ID].variants["aarch64"].sha256
     info = os.fstat(stream.fileno())
     if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
             or not 0 < info.st_size <= BINARY_LIMIT
@@ -392,7 +394,7 @@ def verify_executable(stream, output=None):
             output.write(block)
         remaining -= len(block)
     after = os.fstat(stream.fileno())
-    if (stream.read(1) or digest.hexdigest() != GAMES[GALAXY_ID].variants["aarch64"].sha256
+    if (stream.read(1) or digest.hexdigest() != expected_sha
             or (after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
             != (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)):
         raise ValueError("Unaccredited Galaxy executable")
@@ -406,6 +408,29 @@ def stage_executable(parent, target):
             verify_executable(source, output)
             output.flush()
             os.fchmod(output.fileno(), 0o555)
+
+
+def stage_packaged_engine(runtime, snapshot, target):
+    """Read only the package-selected executable; never use content as a fallback."""
+    with runtime.open() as (fd, current):
+        if current != snapshot or runtime.root / ENGINE not in current:
+            raise PermissionError("Packaged engine changed")
+        with os.fdopen(os.open("SHA256SUMS", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                               dir_fd=fd), "rb") as stream:
+            digest = parse_manifest(stream.read(262145))[ENGINE]
+        with os.fdopen(os.open(ENGINE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                               dir_fd=fd), "rb") as source:
+            info = os.fstat(source.fileno())
+            snap = current[runtime.root / ENGINE]
+            if (descriptor_mount(source.fileno()) != snap[0].mount_id or info.st_ino != snap[1]
+                    or info.st_mode != snap[2] or info.st_uid != snap[3] or info.st_gid != snap[4]
+                    or (info.st_size, info.st_mtime_ns, info.st_ctime_ns) != snap[5]):
+                raise PermissionError("Packaged engine inode changed")
+            with target.open("xb") as output:
+                verify_executable(source, output, expected_sha=digest)
+                output.flush()
+                os.fchmod(output.fileno(), 0o555)
+        runtime.verify(snapshot)
 
 
 def ram_lane(lane):
@@ -525,19 +550,19 @@ def prepare_usb_state(lane, personal, identity):
 
 
 @contextmanager
-def projection(tree, expected, variant, verify_retired, *, usb_state=None):
+def projection(tree, expected, variant, verify_retired, *, usb_state=None, packaged_engine=None):
     """Pin two data trees; USB ELF is verified in RAM, LOCAL retains three RO binds."""
     lane = RUN_ROOT / ("masqelec-native-" + secrets.token_hex(8))
     lane.mkdir(mode=0o755)
     lane.chmod(0o755)
     try:
-        if usb_state is not None:
+        if usb_state is not None or packaged_engine is not None:
             ram_lane(lane)
         galaxy_audio_profile(lane)
         if usb_state is not None:
             personal, identity = usb_state
             prepare_usb_state(lane, personal, identity)
-        else:
+        elif packaged_engine is None:
             (lane / "galaxy.aarch64").touch(mode=0o644, exist_ok=False)
         for directory in ("gamedata", "embedded"):
             (lane / directory).mkdir(mode=0o755)
@@ -550,9 +575,11 @@ def projection(tree, expected, variant, verify_retired, *, usb_state=None):
             if current != expected:
                 raise PermissionError("Prepared native content changed")
             binds = []
-            if usb_state is not None:
+            if packaged_engine is not None:
+                stage_packaged_engine(*packaged_engine, lane / "galaxy.aarch64")
+            elif usb_state is not None:
                 stage_executable(fd, lane / "galaxy.aarch64")
-            for name in (MEMBERS if usb_state is None else MEMBERS[1:]):
+            for name in (MEMBERS if usb_state is None and packaged_engine is None else MEMBERS[1:]):
                 member = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=fd)
                 stack.callback(os.close, member)
                 info = os.fstat(member)
@@ -597,7 +624,7 @@ class NativeSession(Session):
             return None
         try:
             runtime = bundle(root, restore_modes=True)
-            tree, expected, variant = content_tree(content)
+            tree, expected, variant = content_tree(content, packaged=root / ENGINE in runtime[1])
         except (OSError, ValueError, RuntimeError) as error:
             print("EmuELEC: R22 native port unavailable: " + str(error), flush=True)
             return None
@@ -615,7 +642,7 @@ class NativeSession(Session):
         source = candidates[0]
         try:
             runtime = bundle(root, restore_modes=True)
-            tree, expected, variant = usb_content(source)
+            tree, expected, variant = usb_content(source, packaged=root / ENGINE in runtime[1])
         except (OSError, ValueError, RuntimeError) as error:
             print("EmuELEC: native USB unavailable: " + str(error), flush=True)
             return None
@@ -705,6 +732,8 @@ class NativeSession(Session):
                 return False
             platform.retire_game_unit()
             options = {}
+            if isinstance(self.runtime_snapshot, dict) and self.runtime_snapshot and self.runtime.root / ENGINE in self.runtime_snapshot:
+                options["packaged_engine"] = (self.runtime, self.runtime_snapshot)
             personal = None
             if self.usb_source is not None:
                 if any(RUN_ROOT.glob("masqelec-native-*/unsaved-state")):

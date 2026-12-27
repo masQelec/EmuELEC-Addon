@@ -11,6 +11,8 @@ from path_trust import TrustedTree
 BASE = "native-runtime"
 RECEIPT = BASE + "/receipt.json"
 LAUNCHER = "runtime/native-galaxy-launch"
+ENGINE = BASE + "/engines/galaxy.aarch64"
+ENGINE_LIMIT = 32 * 1024 * 1024
 LIBRARIES = (
     "ld-linux-aarch64.so.1", "libMali.so", "libSDL2-2.0.so.0",
     "libasound.so.2", "libc.so.6", "libdl.so.2", "libgcc_s.so.1",
@@ -19,7 +21,7 @@ LIBRARIES = (
 )
 ALIASES = ("libEGL.so.1", "libGLESv2.so.2")
 LIB = BASE + "/lib/"
-EXECUTABLES = (LAUNCHER, LIB + LIBRARIES[0])
+EXECUTABLES = (LAUNCHER, LIB + LIBRARIES[0], ENGINE)
 PACKAGE_FILES = (LAUNCHER, *(LIB + name for name in LIBRARIES + ALIASES))
 # Already audited R12 NG provider and private ARM64 loader.
 PINNED = {
@@ -67,15 +69,28 @@ def bundle(root, *, restore_modes=False):
     if not isinstance(receipt, dict):
         raise ValueError("Invalid native runtime receipt")
     records = receipt.get("files")
-    if (receipt.get("schema") != "emuelec-native-runtime/1"
+    # An advertised engine is mandatory; never silently fall back if it is missing.
+    has_engine = (ENGINE in checksums or os.path.lexists(root / ENGINE)
+                  or isinstance(records, dict) and ENGINE in records)
+    files = PACKAGE_FILES + ((ENGINE,) if has_engine else ())
+    if has_engine:
+        tree = TrustedTree(root, ("platform.txt", "SHA256SUMS", RECEIPT, *files))
+        extended = tree.verify()
+        if any(extended.get(path) != value for path, value in expected.items()):
+            raise PermissionError("Native runtime changed during admission")
+        expected = extended
+    executables = tuple(name for name in EXECUTABLES if name in files)
+    if (receipt.get("schema") != ("emuelec-native-runtime/2" if has_engine else "emuelec-native-runtime/1")
             or receipt.get("platform") != "ng"
-            or not isinstance(records, dict) or set(records) != set(PACKAGE_FILES)
+            or not isinstance(records, dict) or set(records) != set(files)
             or sha(root / RECEIPT) != checksums.get(RECEIPT)):
         raise ValueError("Invalid native runtime receipt")
     if any(records.get(name) != digest for name, digest in PINNED.items()):
         raise ValueError("Native runtime provider does not match R12")
-    for name in PACKAGE_FILES:
+    for name in files:
         path = root / name
+        if name == ENGINE and not 64 <= path.stat().st_size <= ENGINE_LIMIT:
+            raise ValueError("Invalid packaged engine size")
         if records[name] != checksums.get(name) or sha(path) != records[name]:
             raise ValueError("Native runtime integrity mismatch: " + name)
         if name in tuple(LIB + alias for alias in ALIASES):
@@ -89,7 +104,7 @@ def bundle(root, *, restore_modes=False):
     if restore_modes:
         # Kodi may strip Unix execute bits. Only restore after the full
         # manifest and trust gate, and never permit writable/hardlinked files.
-        for name in EXECUTABLES:
+        for name in executables:
             fd = os.open(root / name, os.O_RDONLY | os.O_NOFOLLOW)
             try:
                 info = os.fstat(fd)
@@ -102,6 +117,6 @@ def bundle(root, *, restore_modes=False):
             finally:
                 os.close(fd)
         expected = tree.verify()
-    if any(not os.access(root / name, os.X_OK) for name in EXECUTABLES):
+    if any(not os.access(root / name, os.X_OK) for name in executables):
         raise ValueError("Native launcher or interpreter is not executable")
     return tree, expected

@@ -1,6 +1,6 @@
 """Admit an explicit locally supplied, accredited R12 ARM64 runtime.
 
-No game executables or prepared content are packaged.
+Only explicitly authorized local engine builds may be packaged; never game data.
 """
 from pathlib import Path
 import hashlib
@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "addon/runtime"))
 from native_registry import elf_abi
-from native_runtime import LIBRARIES, ALIASES, LIB, LAUNCHER, RECEIPT, PINNED, parse_manifest
+from native_runtime import LIBRARIES, ALIASES, LIB, LAUNCHER, RECEIPT, PINNED, parse_manifest, ENGINE, ENGINE_LIMIT
 
 
 def identity(info):
@@ -49,7 +49,9 @@ def static_arm64(data):
         raise ValueError("Native launcher must be statically linked")
 
 
-def verified_files(runtime, runtime_sha, launcher, launcher_sha, arch):
+def verified_files(runtime, runtime_sha, launcher, launcher_sha, arch, *, engine=None, engine_sha=None):
+    if (engine is None) != (engine_sha is None):
+        raise ValueError("Packaged engine and SHA256 must be supplied together")
     if arch != "ng":
         raise ValueError("Native runtime overlay is NG-only until NE is physically qualified")
     runtime, launcher = runtime.absolute(), launcher.absolute()
@@ -74,7 +76,14 @@ def verified_files(runtime, runtime_sha, launcher, launcher_sha, arch):
     # namespace; no duplicate 44 MiB driver and no package symlink.
     for name in ALIASES:
         output[LIB + name] = b""
-    receipt = {"schema": "emuelec-native-runtime/1", "platform": arch,
+    if engine is not None:
+        data = read_checked(engine.absolute(), engine_sha)
+        if not 64 <= len(data) <= ENGINE_LIMIT or elf_abi(data[:64]) != "aarch64":
+            raise ValueError("Invalid packaged engine ABI or size")
+        if struct.unpack_from("<H", data, 16)[0] not in {2, 3}:
+            raise ValueError("Packaged engine must be ELF executable or PIE")
+        output[ENGINE] = data
+    receipt = {"schema": "emuelec-native-runtime/2" if engine is not None else "emuelec-native-runtime/1", "platform": arch,
                "source_manifest_sha256": runtime_sha,
                "files": {name: hashlib.sha256(data).hexdigest() for name, data in output.items()}}
     output[RECEIPT] = (json.dumps(receipt, sort_keys=True, indent=2) + "\n").encode()

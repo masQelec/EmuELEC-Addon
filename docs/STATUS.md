@@ -607,3 +607,13 @@ No install or client distribution from this source change.
 - Piloto opcional 1.0.21: runtime ARM64 privado, selección local y juego aislado; sin IPC native-ports/1.
 - Pruebas sintéticas del overlay y del ciclo de unidad; compilación ARM64 y pruebas físicas pendientes.
 - Véase [R22-GALAXY-LOCAL.md](R22-GALAXY-LOCAL.md). NextOS no está habilitado.
+
+
+## R25 — separación de motores de ports (27/12/2026)
+
+Decisión y ACK saliente: [R25-PORTS-ARCHITECTURE.md](R25-PORTS-ARCHITECTURE.md).
+Se introduce el overlay opcional de motor local acreditado R25 en NG,
+manteniendo compatibilidad explícita con el runtime /1. No habilita
+Galaxy NE o GamingCloud, no modifica el idioma español ya validado ni
+recompila los componentes R24. Menú, mandos, compilación del motor,
+regresión Ubuntu, empaquetado 1.0.29 y homologación física pendientes.

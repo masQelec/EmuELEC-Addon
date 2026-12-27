@@ -296,6 +296,8 @@ def main():
     parser.add_argument("--native-runtime-manifest-sha256")
     parser.add_argument("--native-launcher", type=Path, help="locally rebuilt static ARM64 launcher")
     parser.add_argument("--native-launcher-sha256")
+    parser.add_argument("--native-engine", type=Path, help="authorized locally built Galaxy ARM64 engine")
+    parser.add_argument("--native-engine-sha256")
     args = parser.parse_args()
     if args.retroarch_vulkan_build and not args.vulkan_provider:
         parser.error("Experimental Vulkan engine requires an explicit provider")
@@ -307,10 +309,12 @@ def main():
                    args.native_launcher, args.native_launcher_sha256)
     if any(native_args) and not all(native_args):
         parser.error("Native runtime requires all four explicitly verified inputs")
+    if (args.native_engine is None) != (args.native_engine_sha256 is None) or (args.native_engine and not all(native_args)):
+        parser.error("Native engine requires a SHA256 and all four runtime inputs")
     native = {}
     if all(native_args):
         from native_runtime_overlay import verified_files as native_files
-        native = native_files(*native_args, args.arch)
+        native = native_files(*native_args, args.arch, engine=args.native_engine, engine_sha=args.native_engine_sha256)
     if private and not native:
         parser.error("Private NG Vulkan requires the verified native runtime")
     from mame_overlay import verified_files

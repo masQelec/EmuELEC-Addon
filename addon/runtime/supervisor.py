@@ -1050,6 +1050,9 @@ def verify_trusted_install(root, *, pilot=False):
     if (root / "native-runtime/receipt.json").is_file():
         paths.extend(("runtime/native_session.py", "runtime/native_runtime.py",
                       "native-runtime/receipt.json", "runtime/native-galaxy-launch"))
+        from native_runtime import ENGINE
+        if os.path.lexists(root / ENGINE):
+            paths.append(ENGINE)
     if pilot:
         paths.extend(("runtime/cloud_pilot.py", "cores/mgba_libretro.so", "config/nes.cfg"))
     tree = TrustedTree(root, paths)
