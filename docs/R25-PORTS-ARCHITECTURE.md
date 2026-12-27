@@ -56,3 +56,34 @@ no se activa con este cambio. No se amplía el catálogo.
 - Acordar contrato de recursos Cloud y probar ejecución remota.
 - Empaquetar NG/NE y comprobar físicamente en cada dispositivo; no afirmar
   homologación por compilación. No instalar ni distribuir automáticamente.
+
+## R25-B — tema activo de EmulationStation (aprobado)
+
+El menú universal y las transiciones deben heredar el tema activo, variante,
+idioma y resolución del perfil privado de ES. La fuente de selección es
+es_settings.cfg (ThemeSet) y la configuración de rutas de emulationstation.ini;
+no se impone iconic-es si el usuario ha seleccionado otro tema.
+Resolver los elementos de menú del tema con sus includes y variantes reales;
+no interpretar arbitrariamente elementos de las vistas de juegos como menú.
+Adaptar fondo, colores, selección, tipografía e iconos cuando sean compatibles.
+Los elementos ausentes usan valores de respaldo legibles. No prometer paridad
+con animaciones ni shaders específicos de ES.
+
+Generar recursos locales antes de liberar el frontend, con caché invalidada
+por tema, dependencias, variante, idioma, resolución y versión del formato.
+Publicación atómica, límites de tamaño y resolución, sin red ni ejecución de
+código del tema; rechazar rutas fuera de raíces autorizadas y referencias
+cíclicas. No mantener un segundo proceso gráfico durante el juego. Mantener
+el atlas R24 como respaldo y no cambiar su ABI sin adaptar sus consumidores.
+RetroArch GLES/Vulkan y Galaxy consumen la misma presentación lógica, con
+acciones según capacidades; recompilar solo los consumidores que lo necesiten.
+No modificar saves/settings.txt por cambios de tema o idioma del frontend.
+
+ACK complementario a Cloud: la selección, interpretación, caché y renderizado
+del tema son responsabilidad exclusiva de EmuELEC, independientemente de
+LOCAL, USB o GamingCloud. No ampliar IPC, catálogo ni manifiestos por el tema.
+
+Estado: diseño aprobado, implementación y homologación pendientes. Regresión
+base cf9cbbc reportada por el mantenedor: 366 pruebas, 352 PASS, 14 omitidas.
+Validar iconic-es y al menos otro tema, cambio de variante, idiomas, recursos
+inválidos, funcionamiento offline, legibilidad y coste en NG/NE.
