@@ -22,7 +22,7 @@ SCRAPER_UNITS = ("HttpReq.cpp", "ScreenScraper.cpp", "Scraper.cpp", "ScraperSear
                  "GuiScraperStart.cpp")
 UNITS = SCRAPER_UNITS + ("FileData.cpp", "SystemData.cpp", "ViewController.cpp", "ImageIO.cpp",
                           "GuiMenu.cpp", "GuiGameOptions.cpp", "GuiGamelistOptions.cpp", "SystemView.cpp",
-                          "Window.cpp")
+                          "Window.cpp", "Splash.cpp")
 
 
 def main():
@@ -89,7 +89,7 @@ def main():
     compiler = Path(link[0])
     subprocess.run([compiler.with_name(compiler.name.removesuffix("-g++") + "-ar"), "r",
                     core, replacements["HttpReq.cpp.o"], replacements["ImageIO.cpp.o"],
-                    replacements["Window.cpp.o"]], check=True)
+                    replacements["Window.cpp.o"], replacements["Splash.cpp.o"]], check=True)
     replacements[core.name] = core
     link = [str(replacements.get(Path(value).name, value)) for value in link]
     link[link.index("-o") + 1] = str(dest / "emulationstation")
@@ -113,3 +113,4 @@ def run(argv, cwd, evidence):
 
 if __name__ == "__main__":
     main()
+

@@ -16,60 +16,63 @@
      case 'E':return{31,16,16,30,16,16,31};case 'I':return{31,4,4,4,4,4,31};
      case 'M':return{17,27,21,21,17,17,17};case 'P':return{30,17,17,30,16,16,16};
      case 'R':return{30,17,17,30,20,18,17};case 'S':return{15,16,16,14,1,1,30};
-@@ -59,12 +61,52 @@
+@@ -59,12 +61,54 @@
          for(auto point:std::array<std::array<float,2>,6>{{{x,y},{x+width,y},{x+width,y+height},{x,y},{x+width,y+height},{x,y+height}}})result.push_back({point[0],point[1],color[0],color[1],color[2],255});
      };
-+    // R25 native pause: only bounded RGB rectangles, never theme paths or code.
-+    struct Rect { unsigned x,y,w,h; std::array<u8,3> rgb; };
-+    using Frames=std::array<std::vector<Rect>,5>;
-+    static const Frames themed=[]() -> Frames {
-+        Frames frames;
++    // R26 native pause: static bounded geometry, no allocations in GX draw.
++    struct Rect { unsigned short x,y,w,h; std::array<u8,3> rgb; };
++    struct Frame { unsigned count; std::array<Rect,4096> rects; };
++    using Frames=std::array<Frame,5>;
++    static Frames frames{};
++    static const bool valid=[]() {
 +        auto* file=std::fopen("pause-native.bin","rb");
-+        if(!file)return {};
++        if(!file)return false;
 +        struct Close { std::FILE* file; ~Close(){std::fclose(file);} } close{file};
 +        unsigned char header[8];
-+        if(std::fread(header,1,8,file)!=8||std::memcmp(header,"MQGEOM1",8)!=0)return {};
++        if(std::fread(header,1,8,file)!=8||std::memcmp(header,"MQGEOM1",8)!=0)return false;
 +        for(auto& frame:frames){
 +            unsigned char count[4];
-+            if(std::fread(count,1,4,file)!=4||count[2]||count[3])return {};
++            if(std::fread(count,1,4,file)!=4||count[2]||count[3])return false;
 +            const unsigned n=unsigned(count[0])|(unsigned(count[1])<<8);
-+            if(!n||n>10000)return {};
-+            frame.reserve(n);
++            if(!n||n>frame.rects.size())return false;
++            frame.count=n;
 +            for(unsigned i=0;i<n;++i){
 +                unsigned char b[11];
-+                if(std::fread(b,1,11,file)!=11)return {};
-+                auto le=[&](unsigned j){return unsigned(b[j])|(unsigned(b[j+1])<<8);};
++                if(std::fread(b,1,11,file)!=11)return false;
++                auto le=[&](unsigned j){return static_cast<unsigned short>(unsigned(b[j])|(unsigned(b[j+1])<<8));};
 +                Rect r{le(0),le(2),le(4),le(6),{b[8],b[9],b[10]}};
-+                if(!r.w||!r.h||r.x+r.w>640||r.y+r.h>360)return {};
-+                frame.push_back(r);
++                if(!r.w||!r.h||r.x+r.w>640||r.y+r.h>360)return false;
++                frame.rects[i]=r;
 +            }
 +        }
-+        if(std::fgetc(file)!=EOF||std::ferror(file))return {};
-+        return frames;
++        return std::fgetc(file)==EOF&&!std::ferror(file);
 +    }();
 +    const unsigned frame=menu.confirming&&menu.focus>0?menu.focus+2:menu.focus;
-+    if(frame<themed.size()&&!themed[frame].empty()){
-+        result.reserve(themed[frame].size()*6);
-+        for(const auto& r:themed[frame])
++    if(valid&&frame<frames.size()){
++        for(unsigned i=0;i<frames[frame].count;++i){
++            const auto& r=frames[frame].rects[i];
 +            rectangle(-1.f+2.f*r.x/640.f,1.f-2.f*(r.y+r.h)/360.f,
 +                      2.f*r.w/640.f,2.f*r.h/360.f,r.rgb);
++        }
 +        return result;
 +    }
      auto text=[&](const char* value,float center_y){
 -        const float wide=galaxy::platform::wide_screen_width()==832?.75f:608.f/float(galaxy::platform::wide_screen_width());const float dx=menu.wide?.025f*wide:.025f;constexpr float dy=.035f;const auto length=std::strlen(value);const float start=-float(length*6-1)*dx*.5f;
 +        const float wide=galaxy::platform::wide_screen_width()==832?.75f:608.f/float(galaxy::platform::wide_screen_width());const float dx=menu.wide?.019f*wide:.019f;constexpr float dy=.035f;const auto length=std::strlen(value);const float start=-float(length*6-1)*dx*.5f;
-         for(std::size_t n=0;n<length;++n){const auto rows=glyph(value[n]);for(unsigned row=0;row<7;++row)for(unsigned col=0;col<5;++col)if(rows[row]&(1u<<(4-col)))rectangle(start+float(n*6+col)*dx,center_y+(.5f*7-float(row+1))*dy,dx,dy,{240,244,250});}
+-        for(std::size_t n=0;n<length;++n){const auto rows=glyph(value[n]);for(unsigned row=0;row<7;++row)for(unsigned col=0;col<5;++col)if(rows[row]&(1u<<(4-col)))rectangle(start+float(n*6+col)*dx,center_y+(.5f*7-float(row+1))*dy,dx,dy,{240,244,250});}
++        for(std::size_t n=0;n<length;++n){const auto rows=glyph(value[n]);for(unsigned row=0;row<7;++row)for(unsigned col=0;col<5;++col)if(rows[row]&(1u<<(4-col)))rectangle(start+float(n*6+col)*dx,center_y+(.5f*7-float(row+1))*dy,dx,dy,{255,255,255});}
      };
 -    rectangle(-1,-1,2,2,{20,24,32});text("PAUSED",.70f);
 -    constexpr const char* labels[]{"RESUME","RESTART","EXIT"};
 -    for(unsigned i=0;i<3;++i){const float y=.20f-float(i)*.35f;rectangle(-.72f,y-.13f,1.44f,.26f,i==menu.focus?std::array<u8,3>{42,92,168}:std::array<u8,3>{40,46,56});text(menu.confirming&&i==menu.focus?"CONFIRM":labels[i],y);}
-+    // Bound the geometry before submitting to the GX 16-bit vertex counter.
-+    // Keep the existing menu as a fallback until the shared assets are staged.
-+    rectangle(-1,-1,2,2,{20,24,32});text(menu.confirming?(menu.focus==2?"SALIR?":"REINICIAR?"):"PAUSA",.70f);
++    rectangle(-1,-1,2,2,{0,0,0});
++    text(menu.confirming?(menu.focus==2?"SALIR?":"REINICIAR?"):"PAUSA",.60f);
 +    constexpr const char* labels[]{"CONTINUAR","REINICIAR","SALIR"};
-+    for(unsigned i=0;i<3;++i){const float y=.20f-float(i)*.35f;rectangle(-.72f,y-.13f,1.44f,.26f,i==menu.focus?std::array<u8,3>{42,92,168}:std::array<u8,3>{40,46,56});text(menu.confirming&&i==menu.focus?"CONFIRMAR":labels[i],y);}
-+    if(result.size()>65532u)throw std::logic_error("HOME menu vertex budget exceeded");
-+    // Each rectangle contributes two complete triangles.
++    for(unsigned i=0;i<3;++i){
++        const float y=.20f-float(i)*.36f;
++        text(menu.confirming&&i==menu.focus?"CONFIRMAR":labels[i],y);
++        if(i==menu.focus)rectangle(-.42f,y-.025f,.02f,.05f,{255,255,255});
++    }
      return result;
  }
  }

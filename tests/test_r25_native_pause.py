@@ -29,8 +29,9 @@ class NativePause(unittest.TestCase):
         palette = Palette(0x112233, 0x445566, 0xffffff, 0xffffff, 0xffffff)
         data = geometry(atlas(), palette)
         validate(data)
-        self.assertIn(RECT.pack(126, 110, 388, 52, 0x44, 0x55, 0x66), data)
-        for bad in (data[:-1], data+b"x", b"nope", MAGIC+struct.pack("<I", 10001),
+        self.assertEqual(data[12:23], RECT.pack(0, 0, 640, 360, 0, 0, 0))
+        self.assertEqual(data, geometry(atlas()))
+        for bad in (data[:-1], data+b"x", b"nope", MAGIC+struct.pack("<I", 4097),
                     data[:12]+RECT.pack(640, 0, 1, 1, 0, 0, 0)+data[23:]):
             with self.assertRaises(ValueError):
                 validate(bad)
@@ -39,8 +40,7 @@ class NativePause(unittest.TestCase):
         skin = SKIN_MAGIC + b"\1" + bytes([90, 100, 110, 255])*((SKIN_BYTES-9)//4)
         data = geometry(atlas(), FALLBACK, skin)
         validate(data)
-        self.assertIn(RECT.pack(80, 30, 480, 5, 90, 100, 110), data)
-        self.assertIn(RECT.pack(142, 124, 24, 1, 90, 100, 110), data)
+        self.assertEqual(data, geometry(atlas()))
 
     def test_private_transfer_cleanup_and_reject_links(self):
         with tempfile.TemporaryDirectory() as work:
@@ -65,7 +65,7 @@ class NativePause(unittest.TestCase):
     @unittest.skipUnless(shutil.which("g++"), "C++ compiler unavailable")
     def test_real_native_reader(self):
         patch = (ROOT/"tools/src/galaxy-menu-r23.patch").read_text().splitlines()
-        start = next(i for i, line in enumerate(patch) if line.startswith("+    // R25 native pause:"))
+        start = next(i for i, line in enumerate(patch) if line.startswith("+    // R26 native pause:"))
         end = next(i for i in range(start, len(patch)) if patch[i].startswith("     auto text="))
         code = "\n".join(line[1:] for line in patch[start:end] if line.startswith("+"))
         source = """
@@ -107,7 +107,7 @@ int main(int argc,char** argv){
             for i,(focus,confirm) in enumerate(((0,0),(1,0),(2,0),(1,1),(2,1))):
                 subprocess.run(["./reader",str(focus),str(confirm),str(counts[i])],
                                cwd=path, check=True)
-            for corrupt in (data[:-1], data+b"x", MAGIC+struct.pack("<I",10001),
+            for corrupt in (data[:-1], data+b"x", MAGIC+struct.pack("<I",4097),
                             data[:12]+RECT.pack(640,0,1,1,0,0,0)+data[23:]):
                 (path/NAME).write_bytes(corrupt)
                 subprocess.run(["./reader","0","0","0"],cwd=path,check=True)

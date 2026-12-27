@@ -546,7 +546,7 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
     core_options = n64_core_options(workspace, workspace_root) if engine == "mupen64plus-next" else None
     from native_i18n import profile_language, retroarch_language
     language = retroarch_language(profile_language(profile_home))
-    with ExitStack() as pause_files, tempfile.NamedTemporaryFile(mode="w", dir=workspace, suffix=".cfg") as extra:
+    with tempfile.NamedTemporaryFile(mode="w", dir=workspace, suffix=".cfg") as extra:
         extra.write(f'system_directory = "{bios}"\n'
                     f'savefile_directory = "{workspace}"\nsavestate_directory = "{workspace}"\n'
                     f'input_remapping_directory = "{remaps}"\n'
@@ -561,7 +561,7 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
         environment.pop("SDL_GAMECONTROLLERCONFIG", None)
         environment.pop("MASQELEC_PAUSE_ASSET", None)
         environment.pop("MASQELEC_PAUSE_HOTKEYS", None)
-        from pause_theme import ENV, SKIN_ENV, selected_theme, prepare_assets
+        from pause_theme import ENV, SKIN_ENV
         environment.pop(ENV, None)
         environment.pop(SKIN_ENV, None)
         if pause_asset is not None:
@@ -570,13 +570,6 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
             if hotkeys:
                 environment["MASQELEC_PAUSE_ASSET"] = str(pause_asset)
                 environment["MASQELEC_PAUSE_HOTKEYS"] = hotkeys
-                if asset_root is not None:
-                    theme = selected_theme(profile_home, asset_root)
-                    if theme is not None:
-                        environment[ENV] = theme.palette.encode()
-                        environment.update(prepare_assets(
-                            theme, pause_asset, profile_language(profile_home),
-                            asset_root, workspace, pause_files))
 
         if core_options is not None:
             extra.write(f'core_options_path = "{core_options}"\n')

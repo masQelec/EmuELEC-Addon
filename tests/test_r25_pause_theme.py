@@ -131,14 +131,12 @@ int main(int argc, char **argv)
     atlas[MQ_RESUME * MQ_LABEL_W * MQ_LABEL_H] = 255;
     mq_render(&menu, frame, atlas, 0);
     assert(argc == 2);
-    if (argv[1][0] == '1') {
-        assert(frame[30 * MQ_WIDTH + 112] == 0xffefefefu);
-        assert(frame[81 * MQ_WIDTH + 124] == 0xff001177u);
-        assert(frame[32 * MQ_WIDTH + 132] == 0xff223344u);
-        assert(frame[83 * MQ_WIDTH + 132] == 0xffffffffu);
-    } else {
-        assert(frame[30 * MQ_WIDTH + 112] == 0xff172332u);
-    }
+    (void)argv;
+    assert(frame[0] == 0xff000000u);
+    assert(frame[30 * MQ_WIDTH + 112] == 0xff000000u);
+    assert(frame[55 * MQ_WIDTH + 319] == 0xffffffffu);
+    assert(frame[120 * MQ_WIDTH + 319] == 0xffffffffu);
+    assert(frame[129 * MQ_WIDTH + 301] == 0xffffffffu);
     return 0;
 }
 """)
@@ -274,13 +272,10 @@ int main(int argc, char **argv)
     mq_step(&menu, 0);
     mq_render(&menu, frame, atlas, 0);
     assert(argc == 2);
-    if (argv[1][0] == '1') {
-        assert(frame[30 * MQ_WIDTH + 112] == 0xff122334u);
-        assert(frame[32 * MQ_WIDTH + 132] == 0xff172332u);
-        assert(frame[173 * MQ_WIDTH + 490] == 0xffd2500au);
-    } else {
-        assert(frame[30 * MQ_WIDTH + 112] == 0xff172332u);
-    }
+    (void)argv;
+    for (unsigned i=0; i<MQ_WIDTH*MQ_HEIGHT; ++i)
+        assert(frame[i] == 0xff000000u || frame[i] == 0xffffffffu);
+    assert(frame[30 * MQ_WIDTH + 112] == 0xff000000u);
     return 0;
 }
 """)

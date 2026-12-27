@@ -11,14 +11,12 @@ import struct
 import tempfile
 
 from path_trust import descriptor_mount
-from pause_theme import (FALLBACK, LABEL_W, LABEL_H, LABELS, PANEL_W, PANEL_H,
-                         ICON_SIZE, SKIN_MAGIC, SKIN_BYTES, rgb, selected_theme,
-                         skin_bytes, themed_atlas)
+from pause_theme import LABEL_W, LABEL_H, LABELS
 
 MAGIC = b"MQGEOM1\0"
 WIDTH, HEIGHT = 640, 360
 FRAMES = 5
-MAX_RECTS = 10000
+MAX_RECTS = 4096
 RECT = struct.Struct("<HHHHBBB")
 LIMIT = len(MAGIC) + FRAMES * (4 + MAX_RECTS * RECT.size)
 NAME = "pause-native.bin"
@@ -51,85 +49,51 @@ def validate(data):
         raise ValueError("Trailing native pause geometry")
 
 
-def blend(bg, fg, alpha):
-    return tuple((b * (255-alpha) + f * alpha)//255 for b, f in zip(bg, fg))
+def geometry(atlas, palette=None, skin=None):
+    """Same opaque black and centered white text on every engine.
 
-
-def geometry(atlas, palette=FALLBACK, skin=None):
+    Legacy palette/skin arguments are intentionally ignored. Monochrome runs
+    avoid the per-pixel themed artwork and keep the GX budget predictable.
+    """
     if len(atlas) != LABEL_W * LABEL_H * len(LABELS):
         raise ValueError("Invalid native pause atlas")
-    if skin is not None and (len(skin) != SKIN_BYTES or not skin.startswith(SKIN_MAGIC)):
-        raise ValueError("Invalid native pause skin")
-    panel, focus, normal, selected, title = map(rgb, (palette.panel, palette.focus,
-                                                     palette.text, palette.selected, palette.title))
-    start = len(SKIN_MAGIC) + 1
     data = bytearray(MAGIC)
     for active, confirming in ((0, False), (1, False), (2, False), (1, True), (2, True)):
         rects = []
-        def rect(x, y, w, h, color):
+        def rect(x, y, w, h, color=(255, 255, 255)):
             rects.append(RECT.pack(x, y, w, h, *color))
-        def runs(x, y, pixels, step, height):
-            left = 0
-            while left < len(pixels):
-                right = left + 1
-                while right < len(pixels) and pixels[right] == pixels[left]:
-                    right += 1
-                if pixels[left] is not None:
-                    rect(x + left*step, y, (right-left)*step, height, pixels[left])
-                left = right
-        def label(index, cy, bg, fg, x=170):
+        def label(index, cy, selected=False):
             strip = atlas[index*LABEL_W*LABEL_H:(index+1)*LABEL_W*LABEL_H]
-            used = [i % LABEL_W for i, v in enumerate(strip) if v >= 32]
+            used = [i % LABEL_W for i, v in enumerate(strip) if v >= 128]
             if not used:
                 return
             lo, hi = min(used), max(used)+1
-            x += (LABEL_W-(hi-lo))//2
+            x = (WIDTH-(hi-lo))//2
+            y = cy-LABEL_H//2
             for row in range(LABEL_H):
-                pixels = []
-                for a in strip[row*LABEL_W+lo:row*LABEL_W+hi]:
-                    a = min(255, ((a+42)//85)*85)
-                    pixels.append(blend(bg, fg, a) if a else None)
-                runs(x, cy - LABEL_H//2 + row, pixels, 1, 1)
-        def icon(index, x, y, bg):
-            if skin is None:
-                return
-            off = start + PANEL_W*PANEL_H*4 + index*ICON_SIZE**2*4
-            for row in range(ICON_SIZE):
-                pixels = []
-                for col in range(ICON_SIZE):
-                    p = off + (row*ICON_SIZE+col)*4
-                    r, g, b, a = skin[p:p+4]
-                    pixels.append(blend(bg, (r,g,b), a) if a else None)
-                runs(x, y+row, pixels, 1, 1)
-        rect(0, 0, WIDTH, HEIGHT, panel)
-        if skin is not None and skin[len(SKIN_MAGIC)] == 1:
-            # Decimate artwork only. Keep the localized font at native atlas resolution.
-            for row in range(60):
-                pixels = []
-                for col in range(80):
-                    p = start + ((row*PANEL_H//60)*PANEL_W + col*PANEL_W//80)*4
-                    pixels.append(tuple(skin[p:p+3]))
-                runs(80, 30+row*5, pixels, 6, 5)
-        rect(126, 48, 388, 46, panel)
-        label((5 if active == 1 else 6) if confirming else 0, 71, panel, title)
+                pixels = strip[row*LABEL_W+lo:row*LABEL_W+hi]
+                left = 0
+                while left < len(pixels):
+                    right = left + 1
+                    bright = pixels[left] >= 128
+                    while right < len(pixels) and (pixels[right] >= 128) == bright:
+                        right += 1
+                    if bright:
+                        rect(x+left, y+row, right-left, 1)
+                    left = right
+            if selected:
+                for i in range(13):
+                    rect(x-18, y+9+i, 2+min(i, 12-i), 1)
+        rect(0, 0, WIDTH, HEIGHT, (0, 0, 0))
         if confirming:
-            rect(126, 123, 388, 50, focus)
-            label(7, 148, focus, selected)
-            icon(7, 142, 136, focus)
-            rect(126, 190, 388, 50, panel)
-            label(8, 215, panel, normal)
-            icon(8, 142, 203, panel)
+            label(5 if active == 1 else 6, 99)
+            label(7, 173, True)
+            label(8, 219)
         else:
+            label(0, 71)
             for i, index in enumerate((1, 5, 6)):
-                y = 110 + i*65
-                bg, fg = (focus, selected) if i == active else (panel, normal)
-                rect(126, y, 388, 52, bg)
-                label(index, y+26, bg, fg)
-                icon(index, 142, y+14, bg)
+                label(index, 136+i*65, i == active)
         if len(rects) > MAX_RECTS:
-            # Hostile/dense font or artwork cannot exceed the GX vertex count.
-            if skin is not None:
-                return geometry(atlas, palette)
             raise ValueError("Native pause geometry exceeds budget")
         data.extend(struct.pack("<I", len(rects)))
         data.extend(b"".join(rects))
@@ -139,22 +103,7 @@ def geometry(atlas, palette=FALLBACK, skin=None):
 
 
 def generate(home, root, atlas, language):
-    original = atlas.read_bytes()
-    theme = selected_theme(home, root)
-    if theme is None:
-        return geometry(original)
-    try:
-        glyphs = themed_atlas(theme, original, language, root / "resources/locale")
-    except (ImportError, OSError, ValueError, AttributeError, TypeError):
-        glyphs = original
-    try:
-        skin = skin_bytes(theme)
-    except (ImportError, OSError, ValueError, SyntaxError, RuntimeError, AttributeError, TypeError):
-        skin = None
-    try:
-        return geometry(glyphs, theme.palette, skin)
-    except ValueError:
-        return geometry(original, theme.palette)
+    return geometry(atlas.read_bytes())
 
 
 @contextmanager

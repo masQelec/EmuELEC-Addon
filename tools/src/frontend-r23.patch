@@ -43,10 +43,13 @@ index 6140efb..4fb39d2 100644
 +    if (const char* background = std::getenv("MASQELEC_RETURN_BACKGROUND"))
 +      if (Utils::FileSystem::exists(background))
 +        return background;
-@@ -943 +959 @@ void Window::setCustomSplashScreen(std::string imagePath, std::string customText
+@@ -943,2 +959,4 @@ void Window::setCustomSplashScreen(std::string imagePath, std::string customText
 -	if (!Utils::FileSystem::exists(imagePath))
-+	if ((startupSplash && std::getenv("MASQELEC_KODIELEC_MODE")) || !Utils::FileSystem::exists(imagePath))
-@@ -968 +984,12 @@ void Window::closeSplashScreen()
++	if (startupSplash && std::getenv("MASQELEC_KODIELEC_MODE"))
++		mSplash = std::make_shared<Splash>(this, getCustomSplashScreenImage(), true);
++	else if (!Utils::FileSystem::exists(imagePath))
+ 		mSplash = std::make_shared<Splash>(this, getCustomSplashScreenImage(), false, bindable);
+@@ -968 +986,12 @@ void Window::closeSplashScreen()
 -	mSplash = nullptr;
 +	if (!returningToKodi)
 +	{
@@ -66,3 +69,62 @@ index 0baa30f..2edbcba 100644
 +++ b/es-core/src/Window.h
 @@ -78,0 +79 @@ public:
 +	void beginKodiReturn();
+diff --git a/es-core/src/Splash.cpp b/es-core/src/Splash.cpp
+--- a/es-core/src/Splash.cpp
++++ b/es-core/src/Splash.cpp
+@@ -6,6 +6,7 @@
+ #include <algorithm>
+ #include <SDL_events.h>
+ #include "BindingManager.h"
++#include <cstdlib>
+ 
+ Splash::Splash(Window* window, const std::string image, bool fullScreenBackGround, IBindable* bindable) :
+ 	mBackground(window),
+@@ -16,6 +17,22 @@
+ 	mBackgroundColor = 0x000000FF;
+ 	mRoundCorners = 0.01;
+ 	mPercent = -1;
++	// R26: addon-owned startup artwork, not a theme splash or progress widget.
++	// Sentinel is private to this instance; no class layout/ABI changes.
++	const char* approved = std::getenv("MASQELEC_RETURN_BACKGROUND");
++	if (fullScreenBackGround && std::getenv("MASQELEC_KODIELEC_MODE")
++		&& approved && image == approved)
++	{
++		mPercent = -2;
++		mBackground.setOrigin(0.5f, 0.5f);
++		mBackground.setPosition(Renderer::getScreenWidth() / 2.f, Renderer::getScreenHeight() / 2.f);
++		mBackground.setMinSize(Renderer::getScreenWidth(), Renderer::getScreenHeight());
++		auto maxSize = mBackground.getMaxSizeInfo();
++		mTexture = TextureResource::get(image, false, true, true, false, false, &maxSize);
++		mBackground.setImage(mTexture);
++		SDL_GL_SetSwapInterval(0);
++		return;
++	}
+ 
+ 	bool useOldSplashLayout = OLD_SPLASH_LAYOUT;
+ 
+@@ -259,12 +276,24 @@
+ 
+ void Splash::update(std::string text, float percent)
+ {
++	if (mPercent == -2) return;
+ 	mText.setText(text);
+ 	mPercent = percent;
+ }
+ 
+ void Splash::render(float opacity, bool swapBuffers)
+ {
++	if (mPercent == -2)
++	{
++		// Keep the full opaque artwork through theme/catalog preload.
++		const auto trans = Transform4x4f::Identity();
++		Renderer::setMatrix(trans);
++		Renderer::drawRect(0, 0, Renderer::getScreenWidth(), Renderer::getScreenHeight(), 0x000000FF);
++		mBackground.setOpacity(255);
++		mBackground.render(trans);
++		if (swapBuffers) Renderer::swapBuffers();
++		return;
++	}
+ 	if (opacity == 0)
+ 		return;
+ 

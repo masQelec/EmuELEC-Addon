@@ -692,7 +692,7 @@ class NativeSession(Session):
         try:
             if (RUNTIME / key(self.secret)).is_file():
                 stage(RUNTIME, self.secret, lane, frontend_identity(platform))
-                print("R25 NATIVE_PAUSE=THEMED", flush=True)
+                print("R26 NATIVE_PAUSE=MONOCHROME", flush=True)
         except (OSError, ValueError, RuntimeError):
             print("R25 NATIVE_PAUSE=FALLBACK", flush=True)
         from controller_profiles import optional_mapping

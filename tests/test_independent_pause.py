@@ -150,12 +150,8 @@ class PauseTest(unittest.TestCase):
                 env = kwargs["env"]
                 self.assertEqual(env["MASQELEC_PAUSE_ASSET"], str(atlas))
                 self.assertEqual(env["MASQELEC_PAUSE_HOTKEYS"], GUID + ":10;")
-                self.assertEqual(env["MASQELEC_PAUSE_PALETTE"], "112233eeeeeeffffff000000ffffff")
-                from pause_theme import SKIN_ENV, SKIN_MAGIC, SKIN_BYTES
-                staged.append(Path(env[SKIN_ENV]))
-                data = staged[-1].read_bytes()
-                self.assertEqual(len(data), SKIN_BYTES)
-                self.assertEqual(data[:13], SKIN_MAGIC + b"\x01\x33\x66\x99\xff")
+                self.assertNotIn("MASQELEC_PAUSE_PALETTE", env)
+                self.assertNotIn("MASQELEC_PAUSE_SKIN", env)
                 self.assertNotIn("SDL_GAMECONTROLLERCONFIG", env)
                 self.assertIn('input_menu_toggle_gamepad_combo = "4"',
                               Path(command[command.index("--appendconfig")+1]).read_text())
@@ -167,7 +163,7 @@ class PauseTest(unittest.TestCase):
                                        "SDL_GAMECONTROLLERCONFIG": "foreign"},
                                       "snes9x", {}, capture,
                                       asset_root=root, asset_records=records), 0)
-            self.assertTrue(staged and all(not p.exists() for p in staged))
+            self.assertFalse(staged)
             atlas.write_bytes(b"corrupt")
             with self.assertRaises(ValueError):
                 retroarch(["retroarch"], None, workspace, home, {}, "snes9x", {}, capture,
