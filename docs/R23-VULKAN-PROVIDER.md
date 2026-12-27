@@ -1,6 +1,7 @@
 # R23 — Private Vulkan provider / architecture gate
 
 The physical VK31E test of VK27C, SDL2 2.32.10 with Mali FBDEV Vulkan
+> La ruta experimental NG posterior está documentada en [R24-NG-VULKAN.md](R24-NG-VULKAN.md). Las restricciones NE-only descritas aquí corresponden al estado previo.
 callbacks and the private 1.3.280 loader presented 600 frames, with two
 swapchain images, at 60.249 FPS on PanVK-G31 MC1. Six legacy KBASE ioctl
 messages were observed; normal services recovered. This qualifies the

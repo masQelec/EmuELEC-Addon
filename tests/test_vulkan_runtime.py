@@ -85,8 +85,9 @@ class GraphicsRuntime(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "no disponible"):
                         graphics_launch(*args)
                 (root / "platform.txt").write_text(NG)
-                with self.assertRaisesRegex(ValueError, "no disponible"):
-                    graphics_launch(*args)
+                with patch("vulkan_runtime.validate", return_value=False):
+                    with self.assertRaisesRegex(ValueError, "no disponible"):
+                        graphics_launch(*args)
             self.assertEqual(graphics_launch(command, env, "auto", "snes9x", None, None, None, None)[2], "gles")
             self.assertEqual(graphics_launch(command, env, "gles", "snes9x", None, None, None, None)[2], "gles")
             with self.assertRaisesRegex(ValueError, "no disponible"):

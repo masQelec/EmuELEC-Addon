@@ -490,8 +490,8 @@ def n64_core_options(workspace, workspace_root):
 
 def graphics_launch(command, environment, requested, engine, selection, root, records, pause_asset):
     from graphics_policy import resolve
-    from vulkan_runtime import (ENGINE, eligible, environment_for, firmware_mali,
-                                validate, physical_display)
+    from vulkan_runtime import (ENGINE, NG, NG_CORE, NG_LOADER, NG_MALI, eligible, environment_for, firmware_mali,
+                                validate, physical_display, private_library_path)
     command = list(command)
     environment = environment_for(environment)
     if requested != "vulkan":
@@ -507,15 +507,27 @@ def graphics_launch(command, environment, requested, engine, selection, root, re
                 # Disallow a test launch that would lose the configured independent menu.
                 reason = "pause-controller-or-display"
                 if pause_asset is not None and environment.get("MASQELEC_PAUSE_HOTKEYS") and physical_display():
-                    mali = firmware_mali(elf)
+                    private = platform == NG
+                    mali = (artifacts(root, records, NG_MALI, (2, 183))
+                            if private else firmware_mali(elf))
                     reason = "firmware-egl"
                     if mali is not None:
-                        command[0] = str(root / ENGINE)
-                        environment = environment_for(environment, root, mali)
+                        if private:
+                            # Replace executable AND core together; never pass ARM32 to ARM64.
+                            if command.count("-L") != 1 or command.index("-L") + 1 >= len(command):
+                                raise ValueError("Invalid private Libretro command")
+                            command[command.index("-L") + 1] = str(root / NG_CORE)
+                            command[0] = str(root / ENGINE)
+                            command = [str(root / NG_LOADER), "--inhibit-cache",
+                                       "--library-path", private_library_path(root), *command]
+                        else:
+                            command[0] = str(root / ENGINE)
+                        environment = environment_for(environment, root, mali, private=private)
                         renderer, reason = resolve(requested, available=("gles", "vulkan"))
-    print(f"R23 GRAPHICS requested={requested} effective={renderer} reason={reason}", flush=True)
     if renderer != "vulkan":
+        print(f"R23 GRAPHICS requested={requested} effective=none reason={reason}", flush=True)
         resolve(requested, available=("gles",))
+    print(f"R23 GRAPHICS requested={requested} effective={renderer} reason={reason}", flush=True)
     return command, environment, renderer
 
 
@@ -576,6 +588,9 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
             command, environment, native.get("renderer", "auto"), engine,
             video_selection, asset_root, asset_records, pause_asset)
         if renderer == "vulkan":
+            from vulkan_runtime import NG_LOADER, private_dependency_check
+            if asset_root is not None and command[0] == str(asset_root / NG_LOADER):
+                private_dependency_check(asset_root, asset_records, environment)
             extra.write('video_driver = "vulkan"\nvideo_context_driver = "khr_display"\n'
                         'video_threaded = "false"\n')
         extra.flush()

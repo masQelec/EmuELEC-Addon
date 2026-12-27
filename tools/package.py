@@ -287,14 +287,22 @@ def main():
     parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
     parser.add_argument("--retroarch-build", required=True, type=Path, help="verified R23 engine build")
     parser.add_argument("--vulkan-provider", type=Path, help="explicit clean ARM64 provider")
-    parser.add_argument("--retroarch-vulkan-build", type=Path, help="NE-only experimental engine")
+    parser.add_argument("--retroarch-vulkan-build", type=Path, help="architecture-specific experimental ARM64 engine")
+    parser.add_argument("--vulkan-ng-ne-runtime", type=Path, help="pinned NE base for the ARM64 SNES core")
+    parser.add_argument("--vulkan-ng-closure", type=Path, help="original verified VK18B8 dependency tree")
+    parser.add_argument("--vulkan-ng-closure-sha256")
+    parser.add_argument("--ng-dual-launcher", type=Path, help="verified ARM32/AArch64 seccomp and canary build")
     parser.add_argument("--native-runtime", type=Path, help="accredited local R12 ARM64 runtime (NG pilot)")
     parser.add_argument("--native-runtime-manifest-sha256")
     parser.add_argument("--native-launcher", type=Path, help="locally rebuilt static ARM64 launcher")
     parser.add_argument("--native-launcher-sha256")
     args = parser.parse_args()
-    if args.retroarch_vulkan_build and (not args.vulkan_provider or args.arch != "ne"):
-        parser.error("Experimental Vulkan engine requires NE and an explicit provider")
+    if args.retroarch_vulkan_build and not args.vulkan_provider:
+        parser.error("Experimental Vulkan engine requires an explicit provider")
+    private = args.arch == "ng" and args.retroarch_vulkan_build is not None
+    private_args = (args.vulkan_ng_ne_runtime, args.vulkan_ng_closure, args.vulkan_ng_closure_sha256, args.ng_dual_launcher)
+    if (private and not all(private_args)) or (not private and any(private_args)):
+        parser.error("Private NG engine requires the pinned NE runtime and VK18 closure manifest")
     native_args = (args.native_runtime, args.native_runtime_manifest_sha256,
                    args.native_launcher, args.native_launcher_sha256)
     if any(native_args) and not all(native_args):
@@ -303,6 +311,8 @@ def main():
     if all(native_args):
         from native_runtime_overlay import verified_files as native_files
         native = native_files(*native_args, args.arch)
+    if private and not native:
+        parser.error("Private NG Vulkan requires the verified native runtime")
     from mame_overlay import verified_files
     mame = verified_files(args.mame_build, args.arch) if args.mame_build else {}
     from platform_overlay import verified_files as platform_files
@@ -326,7 +336,14 @@ def main():
         from vulkan_overlay import verified_files as vulkan_files
         vulkan = vulkan_files(args.vulkan_provider.resolve(strict=True),
                               args.retroarch_vulkan_build.resolve(strict=True) if args.retroarch_vulkan_build else None,
-                              args.arch, base / "bin/retroarch")
+                              args.arch, base / "bin/retroarch", native=native,
+                              ne_runtime=args.vulkan_ng_ne_runtime.resolve(strict=True) if private else None,
+                              extra_runtime=args.vulkan_ng_closure.resolve(strict=True) if private else None,
+                              extra_sha=args.vulkan_ng_closure_sha256)
+    dual = {}
+    if private:
+        from ng_dual_launcher import verified_files as dual_files
+        dual = dual_files(args.ng_dual_launcher.resolve(strict=True), base / "runtime/seccomp-launch")
     frontend = frontend_bytes(args.frontend_build.resolve(strict=True), args.arch)
     locales = frontend_locales(args.es_source.resolve(strict=True))
     records = {name: digest for name, digest in records.items()
@@ -352,6 +369,11 @@ def main():
     install_data(out, records, "bin/retroarch", retroarch)
     (out / "bin/retroarch").chmod(0o755)
     print("RETROARCH_R23_OVERLAY=PASS", flush=True)
+    for name, data in dual.items():
+        install_data(out, records, name, data)
+        (out / name).chmod(0o755)
+    if dual:
+        print("NG_DUAL_LAUNCHER_OVERLAY=PASS", flush=True)
     install_data(out, records, "bin/emulationstation", frontend)
     (out / "bin/emulationstation").chmod(0o755)
     for name, data in locales.items():
@@ -365,7 +387,7 @@ def main():
         if original.get(name) != digest:
             raise ValueError(f"Invalid pinned engine registry: {name}")
         if records.get(name) != digest:
-            if name not in {"bin/emulationstation", "bin/retroarch"} and (name not in {"config/nes.cfg", "config/pcsx.cfg"} or not (ADDON / name).is_file()):
+            if name not in {"bin/emulationstation", "bin/retroarch"} | dual.keys() and (name not in {"config/nes.cfg", "config/pcsx.cfg"} or not (ADDON / name).is_file()):
                 raise ValueError(f"Unexpected engine overlay: {name}")
             registry["sha256"][name] = records[name]
     overlays = (mame, platforms, discs, pce)
@@ -395,7 +417,10 @@ def main():
             (out / name).chmod(0o755 if name in EXECUTABLES else 0o644)
         print("NATIVE_RUNTIME_NG_OVERLAY=PASS", flush=True)
     if vulkan:
-        from vulkan_runtime import ENGINE
+        from vulkan_runtime import ENGINE, NG_SHARED
+        if private:
+            for name in NG_SHARED:
+                registry["sha256"][name] = records[name]
         for name, data in vulkan.items():
             if name in records or name in registry["sha256"]:
                 raise ValueError(f"Vulkan runtime overlay collision: {name}")

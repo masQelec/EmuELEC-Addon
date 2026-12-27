@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # Build the pinned engine in a new directory, without modifying the accredited runtime.
 set -euo pipefail
-arch=${1:?ng or ne}
+arch=${1:?ng, ne or ng-vulkan}
+private=false
+if [[ "$arch" = ng-vulkan ]]; then
+  private=true
+  arch=ne
+  test "$#" -eq 6
+  glibc=$(realpath "$5")
+  private_lib=$(realpath "$6")
+fi
 lab=$(realpath "${2:?laboratory root}")
 out=$(realpath -m "${3:?new output directory}")
 case "$arch" in ng|ne) ;; *) exit 2 ;; esac
@@ -12,7 +20,7 @@ provider=""
 backend_flags=(--disable-vulkan)
 artifact=retroarch
 if [[ $# -ge 4 ]]; then
-  test "$#" -eq 4
+  if ! $private; then test "$#" -eq 4; fi
   test "$arch" = ne
   provider=$(realpath "$4")
   PYTHONPATH="$tools" python3 -c \
@@ -55,12 +63,25 @@ if [[ -n "$provider" ]]; then
   export LDFLAGS="$LDFLAGS -L$out/tools/vulkan -Wl,-rpath-link,$provider"
 fi
 cd "$out/src"
+graphics_flags=(--enable-mali_fbdev --enable-egl --enable-opengles)
+required_flags=(MALI_FBDEV EGL OPENGLES ALSA UDEV SDL2)
+if $private; then
+  export CFLAGS="$CFLAGS -mno-outline-atomics" CXXFLAGS="$CXXFLAGS -mno-outline-atomics"
+  graphics_flags=(--disable-mali_fbdev --disable-egl --disable-opengles)
+  required_flags=(ALSA UDEV SDL2 SLANG GLSLANG SPIRV_CROSS)
+  ./configure --help > "$out/configure-help.txt"
+  for option in pulse ssa freetype fontconfig xkbcommon v4l2 videoprocessor; do
+    if grep -q -- "--disable-$option " "$out/configure-help.txt"; then
+      graphics_flags+=("--disable-$option")
+    fi
+  done
+fi
 ./configure --host="$tuple" --prefix=/usr \
-  --enable-mali_fbdev --enable-egl --enable-opengles --enable-alsa --enable-udev \
+  "${graphics_flags[@]}" --enable-alsa --enable-udev \
   --enable-sdl2 --disable-kms --disable-qt --disable-x11 --disable-wayland \
   "${backend_flags[@]}" --disable-opengl --disable-opengl1 --disable-opengl_core \
   --disable-discord --disable-ffmpeg --disable-accessibility --disable-online_updater
-for flag in MALI_FBDEV EGL OPENGLES ALSA UDEV SDL2; do
+for flag in "${required_flags[@]}"; do
   grep -Ei "^HAVE_${flag}[[:space:]]*=[[:space:]]*1" config.mk
 done
 if [[ -n "$provider" ]]; then
@@ -71,7 +92,14 @@ fi
 make -j"$jobs" GLOBAL_CONFIG_DIR=/etc ASSETS_DIR=/usr/share/retroarch \
   FILTERS_DIR=/usr/share/retroarch CORE_INFO_DIR=/usr/share/retroarch \
   SDL2_LIBS="-L$sdl/lib -lSDL2" retroarch
-install -m 755 retroarch "$out/$artifact"
+if $private; then
+  make -n -W retroarch.c retroarch SDL2_LIBS="-L$sdl/lib -lSDL2" > "$out/private-link.txt"
+  export CC CXX
+  python3 "$tools/ng_vulkan_link.py" "$out/private-link.txt" "$glibc" "$private_lib" "$out/$artifact"
+  chmod 755 "$out/$artifact"
+else
+  install -m 755 retroarch "$out/$artifact"
+fi
 readelf -W -h -A -l -d -V "$out/$artifact" > "$out/$artifact.elf.txt"
 if grep -Eq '\((RUNPATH|RPATH)\)' "$out/$artifact.elf.txt"; then
   echo "Unexpected embedded library search path" >&2; exit 1
@@ -80,18 +108,18 @@ if [[ -z "$provider" ]]; then
   python3 "$tools/retroarch_overlay.py" "$arch" "$out"
   echo "RETROARCH_R23_BUILD=$out"
 else
-  PYTHONPATH="$tools" python3 - "$out" "$provider" <<'PY2'
+  PYTHONPATH="$tools" python3 - "$out" "$provider" "$private" <<'PY2'
 from pathlib import Path
 import json
 import sys
 from vulkan_overlay import engine_receipt
 from vulkan_provider import verified_build_provider
-out, provider = map(Path, sys.argv[1:])
-information, _ = engine_receipt(out, verified_build_provider(provider))
+out, provider = map(Path, sys.argv[1:3])
+information, _ = engine_receipt(out, verified_build_provider(provider), private=sys.argv[3] == "true")
 with (out / "vulkan-engine-build.json").open("x") as file:
     json.dump(information, file, indent=2, sort_keys=True)
     file.write("\n")
 print(json.dumps(information, sort_keys=True))
 PY2
-  echo "RETROARCH_VULKAN_NE_BUILD=$out"
+  if $private; then echo "RETROARCH_VULKAN_NG_BUILD=$out"; else echo "RETROARCH_VULKAN_NE_BUILD=$out"; fi
 fi

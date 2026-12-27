@@ -586,6 +586,10 @@ class Systemd:
                 or namespaces[1].removeprefix("net=") == os.readlink("/proc/1/ns/net")
                 or not any(line.startswith("PASS herencia execve y fork:") for line in lines)):
             raise RuntimeError("La unidad canario no acreditó filtro y namespaces")
+        if ((self.root / "vulkan-runtime/retroarch-vulkan").is_file()
+                and (self.root / "platform.txt").read_text().strip() == "Amlogic-ng.arm"
+                and "MASQELEC_NG_DUAL_ABI=PASS" not in lines):
+            raise RuntimeError("El filtro heredado ARM64 no está acreditado")
 
     def check_pvr(self):
         for unit, pid in self.pvr_pids.items():
@@ -633,6 +637,13 @@ class Systemd:
             raise RuntimeError("ABI del paquete distinta al destino del firmware")
         if not (self.root / "bin/emulationstation").is_file():
             raise RuntimeError("Falta EmulationStation en el paquete")
+        if expected == "Amlogic-ng.arm" and (self.root / "vulkan-runtime/retroarch-vulkan").is_file():
+            # Kodi may strip the private loader's execute bit. Restore only
+            # after authenticated R12 bundle verification, independently of
+            # whether the user also owns native ports.
+            verify_trusted_install(self.root)
+            from native_runtime import bundle
+            bundle(self.root, restore_modes=True)
         self.probe_isolation()
 
     def prepare_usb_library(self, gate):
@@ -1030,6 +1041,12 @@ def verify_trusted_install(root, *, pilot=False):
                       "vulkan-runtime/lib/libvulkan.so.1", "vulkan-runtime/lib/libvulkan_panfrost.so"))
         if os.path.lexists(root / "vulkan-runtime/retroarch-vulkan"):
             paths.append("vulkan-runtime/retroarch-vulkan")
+            if (root / "platform.txt").read_text().strip() == "Amlogic-ng.arm":
+                from vulkan_runtime import NG_CORE, NG_SHARED, NG_EXTRA
+                paths.extend(("runtime/seccomp-arm64-canary", NG_CORE, *NG_SHARED))
+                extra = root / NG_EXTRA
+                if extra.is_dir():
+                    paths.extend(str(p.relative_to(root)) for p in sorted(extra.iterdir()))
     if (root / "native-runtime/receipt.json").is_file():
         paths.extend(("runtime/native_session.py", "runtime/native_runtime.py",
                       "native-runtime/receipt.json", "runtime/native-galaxy-launch"))

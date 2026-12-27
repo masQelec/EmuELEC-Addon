@@ -69,26 +69,8 @@ static bool close_extra_fds(void)
     return closedir(dir) == 0 && !error;
 }
 
-static int load_filter(bool simulate_failure)
+static int add_rules(scmp_filter_ctx filter, uint32_t expected)
 {
-#if defined(__arm__)
-    const uint32_t expected = SCMP_ARCH_ARM;
-#elif defined(__aarch64__)
-    const uint32_t expected = SCMP_ARCH_AARCH64;
-#elif defined(__x86_64__) && !defined(__ILP32__)
-    const uint32_t expected = SCMP_ARCH_X86_64; /* Host laboratory only. */
-#else
-#error Unsupported launcher ABI
-#endif
-    if (seccomp_arch_native() != expected)
-        return -EINVAL;
-    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))
-        return -errno;
-
-    scmp_filter_ctx filter = seccomp_init(SCMP_ACT_ALLOW);
-    if (!filter)
-        return -ENOMEM;
-
     static const char *const blocked[] = {
         "mount", "umount", "umount2", "pivot_root", "chroot", "open_tree",
         "move_mount", "fsopen", "fsconfig", "fsmount", "fspick", "mount_setattr",
@@ -109,7 +91,7 @@ static int load_filter(bool simulate_failure)
     for (size_t i = 0; rc == 0 && i < sizeof(blocked) / sizeof(*blocked); ++i) {
         int number = seccomp_syscall_resolve_name_arch(expected, blocked[i]);
         if (number >= 0)
-            rc = seccomp_rule_add(filter, DENY, number, 0);
+            rc = seccomp_rule_add(filter, DENY, seccomp_syscall_resolve_name(blocked[i]), 0);
     }
     const unsigned long namespace_flags[] = {
         CLONE_NEWNS, CLONE_NEWUTS, CLONE_NEWIPC, CLONE_NEWUSER,
@@ -126,6 +108,46 @@ static int load_filter(bool simulate_failure)
         rc = seccomp_rule_add(filter, DENY, SCMP_SYS(socket), 1, SCMP_A0(SCMP_CMP_NE, AF_UNIX, 0));
     if (rc == 0)
         rc = seccomp_rule_add(filter, DENY, SCMP_SYS(socketpair), 1, SCMP_A0(SCMP_CMP_NE, AF_UNIX, 0));
+    return rc;
+}
+
+static int load_filter(bool simulate_failure)
+{
+#if defined(__arm__)
+    const uint32_t expected = SCMP_ARCH_ARM;
+#elif defined(__aarch64__)
+    const uint32_t expected = SCMP_ARCH_AARCH64;
+#elif defined(__x86_64__) && !defined(__ILP32__)
+    const uint32_t expected = SCMP_ARCH_X86_64; /* Host laboratory only. */
+#else
+#error Unsupported launcher ABI
+#endif
+    if (seccomp_arch_native() != expected)
+        return -EINVAL;
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))
+        return -errno;
+    scmp_filter_ctx filter = seccomp_init(SCMP_ACT_ALLOW);
+    if (!filter)
+        return -ENOMEM;
+    int rc = add_rules(filter, expected);
+#if defined(__arm__) && defined(MASQELEC_NG_DUAL_ABI)
+    /* The ARM32 filter is inherited across execve. Build an independent
+     * AArch64 filter with the same deny policy and merge before loading.
+     * Never add an unfiltered architecture to an existing context. */
+    scmp_filter_ctx arm64 = NULL;
+    if (rc == 0) {
+        arm64 = seccomp_init(SCMP_ACT_ALLOW);
+        if (!arm64) rc = -ENOMEM;
+    }
+    if (rc == 0) rc = seccomp_arch_add(arm64, SCMP_ARCH_AARCH64);
+    if (rc == 0) rc = seccomp_arch_remove(arm64, SCMP_ARCH_ARM);
+    if (rc == 0) rc = add_rules(arm64, SCMP_ARCH_AARCH64);
+    if (rc == 0) {
+        rc = seccomp_merge(filter, arm64);
+        if (rc == 0) arm64 = NULL; /* merge consumes the source context */
+    }
+    if (arm64) seccomp_release(arm64);
+#endif
     if (rc == 0)
         rc = seccomp_load(simulate_failure ? NULL : filter);
     seccomp_release(filter);
@@ -325,6 +347,28 @@ int main(int argc, char **argv)
     }
     if (!filtered())
         return refuse("filtro efectivo no verificado");
+#if defined(__arm__) && defined(MASQELEC_NG_DUAL_ABI)
+    if (unit_probe) {
+        const char *canary = "/storage/.kodi/addons/script.emuelec.masqelec/runtime/seccomp-arm64-canary";
+        if (!immutable(canary, false))
+            return refuse("ARM64 canary unavailable");
+        pid_t arm64 = fork();
+        if (arm64 < 0)
+            return refuse("ARM64 canary fork failed");
+        if (arm64 == 0) {
+            char *args[] = { (char *)canary, NULL };
+            execve(canary, args, env);
+            _exit(125);
+        }
+        int result;
+        pid_t waited;
+        do { waited = waitpid(arm64, &result, 0); } while (waited < 0 && errno == EINTR);
+        if (waited != arm64 || !WIFEXITED(result) || WEXITSTATUS(result) != 0)
+            return refuse("ARM64 inherited filter rejected");
+        puts("MASQELEC_NG_DUAL_ABI=PASS");
+        fflush(stdout);
+    }
+#endif
     if (runtime) {
         char *frontend[] = { "/bin/sh", script, catalog ? argv[2] : "--diagnostic", NULL };
         execve(frontend[0], frontend, env);
