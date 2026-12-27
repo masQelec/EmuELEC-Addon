@@ -8,7 +8,7 @@
      case 'E':return{31,16,16,30,16,16,31};case 'I':return{31,4,4,4,4,4,31};
      case 'M':return{17,27,21,21,17,17,17};case 'P':return{30,17,17,30,16,16,16};
      case 'R':return{30,17,17,30,20,18,17};case 'S':return{15,16,16,14,1,1,30};
-@@ -59,12 +60,12 @@
+@@ -59,12 +60,16 @@
          for(auto point:std::array<std::array<float,2>,6>{{{x,y},{x+width,y},{x+width,y+height},{x,y},{x+width,y+height},{x,y+height}}})result.push_back({point[0],point[1],color[0],color[1],color[2],255});
      };
      auto text=[&](const char* value,float center_y){
@@ -19,9 +19,13 @@
 -    rectangle(-1,-1,2,2,{20,24,32});text("PAUSED",.70f);
 -    constexpr const char* labels[]{"RESUME","RESTART","EXIT"};
 -    for(unsigned i=0;i<3;++i){const float y=.20f-float(i)*.35f;rectangle(-.72f,y-.13f,1.44f,.26f,i==menu.focus?std::array<u8,3>{42,92,168}:std::array<u8,3>{40,46,56});text(menu.confirming&&i==menu.focus?"CONFIRM":labels[i],y);}
++    // Bound the geometry before submitting to the GX 16-bit vertex counter.
++    // Keep the existing menu as a fallback until the shared assets are staged.
 +    rectangle(-1,-1,2,2,{20,24,32});text(menu.confirming?(menu.focus==2?"SALIR?":"REINICIAR?"):"PAUSA",.70f);
 +    constexpr const char* labels[]{"CONTINUAR","REINICIAR","SALIR"};
 +    for(unsigned i=0;i<3;++i){const float y=.20f-float(i)*.35f;rectangle(-.72f,y-.13f,1.44f,.26f,i==menu.focus?std::array<u8,3>{42,92,168}:std::array<u8,3>{40,46,56});text(menu.confirming&&i==menu.focus?"CONFIRMAR":labels[i],y);}
++    if(result.size()>65532u)throw std::logic_error("HOME menu vertex budget exceeded");
++    // Each rectangle contributes two complete triangles.
      return result;
  }
  }
