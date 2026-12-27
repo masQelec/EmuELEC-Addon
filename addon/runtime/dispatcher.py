@@ -561,12 +561,18 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
         environment.pop("SDL_GAMECONTROLLERCONFIG", None)
         environment.pop("MASQELEC_PAUSE_ASSET", None)
         environment.pop("MASQELEC_PAUSE_HOTKEYS", None)
+        from pause_theme import ENV, selected_palette
+        environment.pop(ENV, None)
         if pause_asset is not None:
             from controller_profiles import optional_pause_hotkeys
             hotkeys = optional_pause_hotkeys(profile_home)
             if hotkeys:
                 environment["MASQELEC_PAUSE_ASSET"] = str(pause_asset)
                 environment["MASQELEC_PAUSE_HOTKEYS"] = hotkeys
+                if asset_root is not None:
+                    palette = selected_palette(profile_home, asset_root)
+                    if palette is not None:
+                        environment[ENV] = palette.encode()
 
         if core_options is not None:
             extra.write(f'core_options_path = "{core_options}"\n')

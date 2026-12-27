@@ -116,10 +116,10 @@ index c04453b..594460e 100644
     MENU_ENUM_SUBLABEL_CLOSE_CONTENT,
 diff --git a/masqelec_pause.h b/masqelec_pause.h
 new file mode 100644
-index 0000000..285f14d
+index 0000000..57d4788
 --- /dev/null
 +++ b/masqelec_pause.h
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,229 @@
 +/* masQelec independent in-game menu, GPL-3.0-or-later.
 + * No frontend menu state, core, video or controller ownership is changed here. */
 +#ifndef MASQELEC_PAUSE_H
@@ -128,6 +128,8 @@ index 0000000..285f14d
 +#include <stdbool.h>
 +#include <stdint.h>
 +#include <stddef.h>
++#include <stdlib.h>
++#include <string.h>
 +
 +enum mq_button {
 +   MQ_GUIDE = 1, MQ_OK = 2, MQ_BACK = 4,
@@ -240,8 +242,36 @@ index 0000000..285f14d
 +#define MQ_LABEL_W 300
 +#define MQ_LABEL_H 32
 +#define MQ_ATLAS_BYTES (MQ_LABEL_COUNT * MQ_LABEL_W * MQ_LABEL_H)
-+#define MQ_PANEL 0xff172332u
-+#define MQ_FOCUS 0xff245e83u
++typedef struct mq_palette {
++   uint32_t panel, focus, text, selected, title, accent;
++} mq_palette;
++
++/* Five opaque RGB colors, exactly 30 hexadecimal digits. No file paths or
++ * rendering directives enter the engine. Invalid values use the R24 style. */
++static mq_palette mq_style(void)
++{
++   const mq_palette fallback = {0xff172332u, 0xff245e83u,
++      0xffffffffu, 0xffffffffu, 0xffffffffu, 0xff50b6e8u};
++   const char *raw = getenv("MASQELEC_PAUSE_PALETTE");
++   uint32_t values[5] = {0};
++   unsigned i;
++   if (!raw || strlen(raw) != 30)
++      return fallback;
++   for (i = 0; i < 30; ++i)
++   {
++      unsigned char c = raw[i];
++      unsigned n;
++      if (c >= '0' && c <= '9')
++         n = c - '0';
++      else if (c >= 'a' && c <= 'f')
++         n = c - 'a' + 10;
++      else
++         return fallback;
++      values[i / 6] = (values[i / 6] << 4) | n;
++   }
++   return (mq_palette){0xff000000u | values[0], 0xff000000u | values[1],
++      0xff000000u | values[2], 0xff000000u | values[3], 0xff000000u | values[4], 0xff000000u | values[1]};
++}
 +
 +static void mq_rect(uint32_t *frame, unsigned x, unsigned y,
 +                    unsigned w, unsigned h, uint32_t color)
@@ -255,7 +285,7 @@ index 0000000..285f14d
 +/* Blend an antialiased glyph strip on an opaque panel. All geometry is fixed
 + * and every atlas is an exact-size bounded asset supplied by the addon. */
 +static void mq_text(uint32_t *frame, const uint8_t *atlas,
-+                    unsigned label, unsigned x, unsigned y, unsigned width)
++                    unsigned label, unsigned x, unsigned y, unsigned width, uint32_t fg)
 +{
 +   unsigned i, j;
 +   for (j = 0; j < MQ_LABEL_H; ++j)
@@ -264,56 +294,58 @@ index 0000000..285f14d
 +         unsigned a = atlas[(label * MQ_LABEL_H + j) * MQ_LABEL_W + i];
 +         uint32_t *dst = frame + (y + j) * MQ_WIDTH + x + i;
 +         uint32_t bg = *dst;
-+         unsigned r = (((bg >> 16) & 255) * (255 - a) + 255 * a) / 255;
-+         unsigned g = (((bg >> 8) & 255) * (255 - a) + 255 * a) / 255;
-+         unsigned b = ((bg & 255) * (255 - a) + 255 * a) / 255;
++         unsigned r = (((bg >> 16) & 255) * (255 - a) + ((fg >> 16) & 255) * a) / 255;
++         unsigned g = (((bg >> 8) & 255) * (255 - a) + ((fg >> 8) & 255) * a) / 255;
++         unsigned b = ((bg & 255) * (255 - a) + (fg & 255) * a) / 255;
 +         *dst = 0xff000000u | (r << 16) | (g << 8) | b;
 +      }
 +}
 +static void mq_number(uint32_t *frame, const uint8_t *atlas, int slot,
-+                      unsigned x, unsigned y)
++                      unsigned x, unsigned y, uint32_t fg)
 +{
 +   /* Reserve a fixed width for any signed 32-bit slot, including auto (-1). */
 +   unsigned n = slot < 0 ? 0u - (unsigned)slot : (unsigned)slot;
 +   do {
-+      mq_text(frame, atlas, MQ_ZERO + n % 10, x, y, 16);
++      mq_text(frame, atlas, MQ_ZERO + n % 10, x, y, 16, fg);
 +      x -= 16;
 +      n /= 10;
 +   } while (n);
 +   if (slot < 0)
-+      mq_text(frame, atlas, MQ_MINUS, x, y, 16);
++      mq_text(frame, atlas, MQ_MINUS, x, y, 16, fg);
 +}
 +static void mq_render(const mq_menu *menu, uint32_t *frame,
 +                      const uint8_t *atlas, int slot)
 +{
 +   unsigned i;
++   mq_palette style = mq_style();
 +   mq_rect(frame, 0, 0, MQ_WIDTH, MQ_HEIGHT, 0xad080e17u);
-+   mq_rect(frame, 112, 22, 416, 316, MQ_PANEL);
-+   mq_rect(frame, 112, 22, 416, 3, 0xff50b6e8u);
-+   mq_text(frame, atlas, MQ_PAUSE, 132, 32, MQ_LABEL_W);
++   mq_rect(frame, 112, 22, 416, 316, style.panel);
++   mq_rect(frame, 112, 22, 416, 3, style.accent);
++   mq_text(frame, atlas, MQ_PAUSE, 132, 32, MQ_LABEL_W, style.title);
 +   if (menu->confirm)
 +   {
-+      mq_text(frame, atlas, mq_row_label(menu), 132, 99, MQ_LABEL_W);
-+      mq_rect(frame, 124, menu->confirm_yes ? 151 : 197, 392, 40, MQ_FOCUS);
-+      mq_text(frame, atlas, MQ_CONFIRM, 132, 155, MQ_LABEL_W);
-+      mq_text(frame, atlas, MQ_CANCEL, 132, 201, MQ_LABEL_W);
++      mq_text(frame, atlas, mq_row_label(menu), 132, 99, MQ_LABEL_W, style.text);
++      mq_rect(frame, 124, menu->confirm_yes ? 151 : 197, 392, 40, style.focus);
++      mq_text(frame, atlas, MQ_CONFIRM, 132, 155, MQ_LABEL_W, menu->confirm_yes ? style.selected : style.text);
++      mq_text(frame, atlas, MQ_CANCEL, 132, 201, MQ_LABEL_W, menu->confirm_yes ? style.text : style.selected);
 +      return;
 +   }
 +   for (i = 0; i < mq_count(menu); ++i)
 +   {
 +      mq_menu row = *menu;
 +      unsigned y = 81 + i * 40;
++      uint32_t fg = i == menu->row ? style.selected : style.text;
 +      row.row = i;
 +      if (i == menu->row)
-+         mq_rect(frame, 124, y, 392, 36, MQ_FOCUS);
++         mq_rect(frame, 124, y, 392, 36, style.focus);
 +      if (mq_row_label(&row) == MQ_SLOT)
 +      {
 +         /* Slot uses smaller atlas text and a dedicated right-hand number. */
-+         mq_text(frame, atlas, MQ_SLOT, 132, y + 2, 198);
-+         mq_number(frame, atlas, slot, 493, y + 2);
++         mq_text(frame, atlas, MQ_SLOT, 132, y + 2, 198, fg);
++         mq_number(frame, atlas, slot, 493, y + 2, fg);
 +      }
 +      else
-+         mq_text(frame, atlas, mq_row_label(&row), 132, y + 2, MQ_LABEL_W);
++         mq_text(frame, atlas, mq_row_label(&row), 132, y + 2, MQ_LABEL_W, fg);
 +   }
 +}
 +#endif

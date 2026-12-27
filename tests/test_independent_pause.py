@@ -115,8 +115,18 @@ class PauseTest(unittest.TestCase):
             es = home / ".emulationstation"
             es.mkdir(mode=0o700)
             (es / "es_input.cfg").write_bytes(config())
-            (es / "es_settings.cfg").write_text(
-                '<config><string name="system.language" value="es_ES" /></config>')
+            settings = es / "es_settings.cfg"
+            settings.write_text('<config><string name="ThemeSet" value="example"/></config>')
+            settings.chmod(0o600)
+            theme = root / "bin/themes/example"
+            theme.mkdir(parents=True, mode=0o700)
+            theme_xml = theme / "theme.xml"
+            theme_xml.write_text(
+                '<theme><view name="menu"><menuBackground name="menubg">'
+                '<color>112233</color></menuBackground><menuText name="menutext">'
+                '<selectorColor>eeeeee</selectorColor><selectedColor>000000</selectedColor>'
+                '</menuText></view></theme>')
+            theme_xml.chmod(0o600)
             name = "resources/locale/es/pause-menu.mask"
             atlas = root / name
             from package import install_pause_assets, install_data
@@ -135,12 +145,14 @@ class PauseTest(unittest.TestCase):
                 env = kwargs["env"]
                 self.assertEqual(env["MASQELEC_PAUSE_ASSET"], str(atlas))
                 self.assertEqual(env["MASQELEC_PAUSE_HOTKEYS"], GUID + ":10;")
+                self.assertEqual(env["MASQELEC_PAUSE_PALETTE"], "112233eeeeeeffffff000000ffffff")
                 self.assertNotIn("SDL_GAMECONTROLLERCONFIG", env)
                 self.assertIn('input_menu_toggle_gamepad_combo = "4"',
                               Path(command[command.index("--appendconfig")+1]).read_text())
                 return SimpleNamespace(returncode=0)
             self.assertEqual(retroarch(["retroarch"], None, workspace, home,
                                       {"MASQELEC_PAUSE_ASSET": "/foreign",
+                                       "MASQELEC_PAUSE_PALETTE": "foreign",
                                        "SDL_GAMECONTROLLERCONFIG": "foreign"},
                                       "snes9x", {}, capture,
                                       asset_root=root, asset_records=records), 0)

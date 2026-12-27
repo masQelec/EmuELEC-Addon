@@ -87,3 +87,24 @@ Estado: diseño aprobado, implementación y homologación pendientes. Regresión
 base cf9cbbc reportada por el mantenedor: 366 pruebas, 352 PASS, 14 omitidas.
 Validar iconic-es y al menos otro tema, cambio de variante, idiomas, recursos
 inválidos, funcionamiento offline, legibilidad y coste en NG/NE.
+
+### R25-B.1 — primera integración funcional de colores
+
+El lanzador obtiene una paleta del tema seleccionado para el menú independiente
+de RetroArch (el mismo renderizador para GLES y Vulkan). Admite colores opacos
+de los elementos explícitos `menuBackground`, `menuText` y `menuTitle`, includes
+relativos y subsets reconocidos cuando su selección está escrita en ES.
+Mejora el contraste si la combinación elegida no permite leer el texto.
+No interpreta vistas de juego, imágenes, fuentes ni expresiones del tema.
+Los paneles de progreso reutilizan estos colores sin modificar los splash
+de inicio/retorno a Kodi. El atlas localizado mantiene su formato R24.
+La paleta se resuelve de nuevo en cada lanzamiento/creación del panel; no hay
+caché persistente ni assets adicionales que invalidar en esta etapa.
+El permiso del perfil, los límites del XML, los includes y la frontera de
+montaje se comprueban; si no es compatible, se mantiene el estilo anterior.
+
+Pendientes: contrastar el esquema con el tema Iconic ES real y una segunda
+familia de temas, implementar recursos visuales y tipografía, integrar el
+adaptador de los ports nativos y verificar las transiciones restantes.
+Se necesita recompilar RetroArch NG/NE y sus variantes Vulkan porque
+cambia la huella del parche R23. No se altera Cloud ni el idioma del juego.

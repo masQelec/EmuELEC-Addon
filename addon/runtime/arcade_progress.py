@@ -1,4 +1,4 @@
-"""Bounded black transition screen after ES or the game has exited.
+"""Bounded opaque transition screen after ES or the game has exited.
 
 No new renderer, service, network or privileges. The frontend receives only
 validated phase/count messages from its authenticated supervisor socket.
@@ -58,20 +58,23 @@ def dimensions(width, height):
     return width, height // 4
 
 
-def panel_frame(image, width, height, progress):
+def panel_frame(image, width, height, progress, palette=None):
     if len(image) != width * height * 4:
         raise ValueError("Panel arcade inválido")
-    mutable = bytearray(image)
+    from pause_theme import bgra, tint_panel
+    mutable = tint_panel(image, palette) if palette else bytearray(image)
     if progress is not None and progress["bytes_total"]:
         done = progress["bytes_ready"] + progress["bytes_inflight"]
         track = width * 4 // 5
         filled = track * done // progress["bytes_total"]
         x = (width - track) // 2
         y = height * 7 // 10
+        fill = bgra(palette.focus) if palette else b"\x75\xc9\x29\xff"
+        empty = bgra(palette.panel) if palette else b"\x45\x45\x45\xff"
         for line in range(y, y + max(4, height // 24)):
             offset = (line * width + x) * 4
             mutable[offset:offset + track * 4] = (
-                b"\x75\xc9\x29\xff" * filled + b"\x45\x45\x45\xff" * (track - filled))
+                fill * filled + empty * (track - filled))
     return mutable
 
 
@@ -91,13 +94,14 @@ def panel_targets(variable, fixed, layout):
         yield width, height, page, stride
 
 
-def centered_frame(panel, width, height):
-    """Compose a full visible black viewport from a compact packaged strip."""
+def centered_frame(panel, width, height, palette=None):
+    """Compose a full visible opaque viewport from a compact packaged strip."""
     w, h = dimensions(width, height)
     if w != width or len(panel) != w * h * 4:
         raise ValueError("Panel de transición inválido")
     top = (height - h) // 2
-    black = b"\x00\x00\x00\xff"
+    from pause_theme import bgra
+    black = bgra(palette.panel) if palette else b"\x00\x00\x00\xff"
     return black * (width * top) + bytes(panel) + black * (width * (height - top - h))
 
 
@@ -105,6 +109,8 @@ class Display:
     def __init__(self, resources, *, language=None):
         self.resources = resources
         self.language = language or profile_language()
+        from pause_theme import runtime_palette
+        self.palette = runtime_palette(resources.parent)
         self.last = None
         self.available = True
 
@@ -137,10 +143,10 @@ class Display:
                 w, h = dimensions(width, height)
                 asset = self.resources / f"arcade-{phase}-{width}x{height}.bgra"
                 image = read_localized(asset, w * h * 4, self.language)
-                panel = panel_frame(image, w, h, progress)
-                # Paint an opaque black screen, not a grey overlay or stale
+                panel = panel_frame(image, w, h, progress, self.palette)
+                # Paint an opaque screen, not a translucent overlay or stale
                 # game image. Keep the compact assets; compose in memory.
-                frame = centered_frame(panel, width, height)
+                frame = centered_frame(panel, width, height, self.palette)
                 targets = tuple(panel_targets(variable, fixed, layout))
                 for target in targets:
                     write_frame(fd, frame, target)
