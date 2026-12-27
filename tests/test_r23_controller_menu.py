@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from controller_profiles import sdl_mappings, optional_mapping
+from controller_profiles import sdl_mappings, optional_mapping, optional_pause_hotkeys
 from retroarch_overlay import receipt, verified_bytes
 import json
 import struct
@@ -42,14 +42,16 @@ class Controller(unittest.TestCase):
             file = es / "es_input.cfg"
             file.write_bytes(config())
             self.assertIn("guide:b10", optional_mapping(home))
+            self.assertEqual(optional_pause_hotkeys(home), GUID + ":10;")
             file.rename(es / "real")
             file.symlink_to(es / "real")
             self.assertEqual(optional_mapping(home), "")
+            self.assertEqual(optional_pause_hotkeys(home), "")
 
     def test_engine_receipt_wrong_abi_and_stale_patch(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
-            data = bytearray(64)
+            data = bytearray(64) + b"MASQELEC_UNIVERSAL_MENU_V1"
             data[:7] = b"\x7fELF\x01\x01\x01"
             struct.pack_into("<H", data, 18, 40)
             struct.pack_into("<I", data, 36, 0x400)
@@ -67,5 +69,13 @@ class Controller(unittest.TestCase):
     def test_patch_preserves_original_menu(self):
         patch_text = (ROOT / "tools/src/retroarch-r23.patch").read_text()
         self.assertIn("intl/msg_hash_es.h", patch_text)
-        for name in ("runloop.c", "menu_driver.c", "menu_cbs_ok.c", "sdl_joypad.c"):
+        for name in ("menu_driver.c", "menu_cbs_ok.c", "gfx/drivers/gl2.c"):
             self.assertNotIn(name, patch_text)
+
+        self.assertIn("masqelec_pause.h", patch_text)
+        self.assertIn("CMD_EVENT_SAVE_STATE", patch_text)
+        self.assertIn("RUNLOOP_STATE_POLLED_AND_SLEEP", patch_text)
+        self.assertIn("SDL_JoystickInstanceID", patch_text)
+        self.assertNotIn("SDL_GameControllerAddMapping", patch_text)
+        self.assertNotIn("retroarch_menu_running_finished(", "\n".join(
+            line[1:] for line in patch_text.splitlines() if line.startswith("+")))

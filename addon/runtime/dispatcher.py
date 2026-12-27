@@ -397,10 +397,17 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
                     target = bios / relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     durable_replace(target, artifacts(asset_root, records, name).read_bytes())
+        pause_asset = None
+        if asset_root is not None and asset_records is not None:
+            from native_i18n import profile_language, asset_language
+            locale = asset_language(profile_language(home))
+            name = f"resources/locale/{locale}/pause-menu.mask"
+            if name in asset_records:
+                pause_asset = artifacts(asset_root, asset_records, name)
         return run_retroarch(command, content, workspace, environment, run, bios,
                              workspace_root or home, portable, home=home,
                              video_selection=video_selection, local_progress=local_progress,
-                             engine=engine)
+                             engine=engine, pause_asset=pause_asset)
 
 
 def broker_gba_save_paths(workspace):
@@ -481,7 +488,7 @@ def n64_core_options(workspace, workspace_root):
 
 
 def run_retroarch(command, content, workspace, environment, run, bios, workspace_root, portable, *,
-                  home=None, video_selection=None, local_progress=False, engine=None):
+                  home=None, video_selection=None, local_progress=False, engine=None, pause_asset=None):
     remaps = workspace / "remaps"
     remaps.mkdir(mode=0o700, exist_ok=True)
     directory(remaps, workspace_root)
@@ -507,6 +514,15 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
         environment = dict(environment)
         environment.pop("MASQELEC_R23_MENU", None)
         environment.pop("SDL_GAMECONTROLLERCONFIG", None)
+        environment.pop("MASQELEC_PAUSE_ASSET", None)
+        environment.pop("MASQELEC_PAUSE_HOTKEYS", None)
+        if pause_asset is not None:
+            from controller_profiles import optional_pause_hotkeys
+            hotkeys = optional_pause_hotkeys(profile_home)
+            if hotkeys:
+                environment["MASQELEC_PAUSE_ASSET"] = str(pause_asset)
+                environment["MASQELEC_PAUSE_HOTKEYS"] = hotkeys
+
         if core_options is not None:
             extra.write(f'core_options_path = "{core_options}"\n')
         # USB captures travel with the save archive; Cloud captures remain private locally.

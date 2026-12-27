@@ -1,5 +1,10 @@
 # R23 — control y confirmación de salida (EmuELEC 1.0.26)
 
+> Documento histórico de 1.0.26. La implementación 255 y apertura del menú rápido descrita
+> abajo fue retirada tras la incidencia física. El nuevo adaptador es independiente del menú
+> RetroArch; véase [Estado actual](STATUS.md). No reutilizar el binario anterior ni instalar
+> un paquete 1.0.26/1.0.27 como solución al bloqueo.
+
 Estado: implementación del candidato, sin homologación física. Se reutilizan
 los cambios R23 de transición Kodi/ES ya incorporados en 1.0.25.
 

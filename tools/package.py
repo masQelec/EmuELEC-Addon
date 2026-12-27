@@ -380,6 +380,9 @@ def main():
         install_data(out, records, name, data)
     for name, data in localized_transition_assets(out / "resources/fanart.jpg"):
         install_data(out, records, name, data)
+    from pause_menu_assets import assets as pause_assets
+    for name, data in pause_assets():
+        install_data(out, records, name, data)
     # Each bundled theme is self-contained when copied into userdata.
     if args.iconic_theme:
         from iconic_theme import assets

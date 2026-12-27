@@ -28,6 +28,8 @@ def receipt(directory, arch):
         raise ValueError("RetroArch ARM hard-float required")
     if b"Salir del juego?\nAceptar: salir\nAtras: cancelar" in data:
         raise ValueError("Obsolete R23 confirmation implementation found")
+    if b"MASQELEC_UNIVERSAL_MENU_V1" not in data:
+        raise ValueError("Missing independent pause menu in RetroArch build")
     return {"arch": arch, "source": SOURCE, "patch_sha256": digest(PATCH.read_bytes()),
             "sha256": digest(data)}, data
 

@@ -1,6 +1,102 @@
+diff --git a/input/drivers_joypad/sdl_joypad.c b/input/drivers_joypad/sdl_joypad.c
+index 1dd08cd..d46d6ba 100644
+--- a/input/drivers_joypad/sdl_joypad.c
++++ b/input/drivers_joypad/sdl_joypad.c
+@@ -52,6 +52,89 @@ static sdl_joypad_t sdl_pads[MAX_USERS];
+ static bool g_has_haptic                = false;
+ #endif
+
++#if defined(HAVE_SDL2) && defined(HAVE_MENU)
++#include <stdlib.h>
++#include <string.h>
++
++/* Read the already-open controller. Never remap the SDL database. The addon
++ * supplies only GUIDs with one dedicated (non-gameplay) ES hotkey. */
++bool masqelec_pause_buttons(unsigned port, bool navigation, int32_t *instance, unsigned *buttons)
++{
++   sdl_joypad_t *pad;
++   const char *p;
++   char guid[33];
++   unsigned raw = 0;
++   bool found = false;
++   if (port >= MAX_USERS)
++      return false;
++   pad = &sdl_pads[port];
++   if (!pad->joypad || !pad->controller || !SDL_JoystickGetAttached(pad->joypad))
++      return false;
++   p = getenv("MASQELEC_PAUSE_HOTKEYS");
++   if (!p)
++      return false;
++   SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(pad->joypad), guid, sizeof(guid));
++   /* Format: 32 lowercase hex characters, colon, 1-3 digit button, semicolon. */
++   while (*p)
++   {
++      const char *end = strchr(p, ';');
++      const char *q;
++      unsigned value = 0;
++      if (!end || end - p < 34 || end - p > 36 || p[32] != ':')
++         return false;
++      for (q = p + 33; q < end; ++q)
++      {
++         if (*q < '0' || *q > '9')
++            return false;
++         value = value * 10 + (unsigned)(*q - '0');
++      }
++      if (!strncmp(p, guid, 32))
++      {
++         if (found || value > 255 || SDL_JoystickNumButtons(pad->joypad) <= 0 ||
++             value >= (unsigned)SDL_JoystickNumButtons(pad->joypad))
++            return false;
++         found = true;
++         raw = value;
++      }
++      p = end + 1;
++   }
++   if (!found)
++      return false;
++   *instance = SDL_JoystickInstanceID(pad->joypad);
++   if (*instance < 0)
++      return false;
++   *buttons = SDL_JoystickGetButton(pad->joypad, (int)raw) ? 1u : 0u;
++   if (!navigation && !*buttons)
++      return true;
++   /* SDL's existing logical controls must be usable. Reject guide aliases
++    * to any mapped gameplay control, even if the ES file has no alias. */
++   {
++      int i;
++      for (i = 0; i < SDL_CONTROLLER_BUTTON_MAX; ++i)
++      {
++         SDL_GameControllerButtonBind bind;
++         if (i == SDL_CONTROLLER_BUTTON_GUIDE)
++            continue;
++         bind = SDL_GameControllerGetBindForButton(pad->controller, (SDL_GameControllerButton)i);
++         if (bind.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON && bind.value.button == (int)raw)
++            return false;
++         if ((i == SDL_CONTROLLER_BUTTON_A || i == SDL_CONTROLLER_BUTTON_B ||
++              i == SDL_CONTROLLER_BUTTON_DPAD_UP || i == SDL_CONTROLLER_BUTTON_DPAD_DOWN) &&
++              bind.bindType == SDL_CONTROLLER_BINDTYPE_NONE)
++            return false;
++      }
++   }
++   *buttons |= 0u
++      | (SDL_GameControllerGetButton(pad->controller, SDL_CONTROLLER_BUTTON_A) ? 2u : 0u)
++      | (SDL_GameControllerGetButton(pad->controller, SDL_CONTROLLER_BUTTON_B) ? 4u : 0u)
++      | (SDL_GameControllerGetButton(pad->controller, SDL_CONTROLLER_BUTTON_DPAD_UP) ? 8u : 0u)
++      | (SDL_GameControllerGetButton(pad->controller, SDL_CONTROLLER_BUTTON_DPAD_DOWN) ? 16u : 0u)
++      | (SDL_GameControllerGetButton(pad->controller, SDL_CONTROLLER_BUTTON_DPAD_LEFT) ? 32u : 0u)
++      | (SDL_GameControllerGetButton(pad->controller, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) ? 64u : 0u);
++   return true;
++}
++#endif
++
+ static const char *sdl_joypad_name(unsigned pad)
+ {
+    if (pad >= MAX_USERS)
+diff --git a/intl/msg_hash_es.h b/intl/msg_hash_es.h
+index c04453b..594460e 100644
 --- a/intl/msg_hash_es.h
 +++ b/intl/msg_hash_es.h
-@@ -211,7 +211,7 @@
+@@ -211,7 +211,7 @@ MSG_HASH(
     )
  MSG_HASH(
     MENU_ENUM_LABEL_VALUE_QUIT_RETROARCH,
@@ -9,7 +105,7 @@
     )
  MSG_HASH(
     MENU_ENUM_SUBLABEL_QUIT_RETROARCH,
-@@ -9121,7 +9121,7 @@
+@@ -9121,7 +9121,7 @@ MSG_HASH(
     )
  MSG_HASH(
     MENU_ENUM_LABEL_VALUE_CLOSE_CONTENT,
@@ -18,3 +114,442 @@
     )
  MSG_HASH(
     MENU_ENUM_SUBLABEL_CLOSE_CONTENT,
+diff --git a/masqelec_pause.h b/masqelec_pause.h
+new file mode 100644
+index 0000000..285f14d
+--- /dev/null
++++ b/masqelec_pause.h
+@@ -0,0 +1,197 @@
++/* masQelec independent in-game menu, GPL-3.0-or-later.
++ * No frontend menu state, core, video or controller ownership is changed here. */
++#ifndef MASQELEC_PAUSE_H
++#define MASQELEC_PAUSE_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include <stddef.h>
++
++enum mq_button {
++   MQ_GUIDE = 1, MQ_OK = 2, MQ_BACK = 4,
++   MQ_UP = 8, MQ_DOWN = 16, MQ_LEFT = 32, MQ_RIGHT = 64
++};
++enum mq_label {
++   MQ_PAUSE, MQ_RESUME, MQ_SLOT, MQ_SAVE, MQ_LOAD, MQ_RESTART, MQ_EXIT,
++   MQ_CONFIRM, MQ_CANCEL, MQ_MINUS, MQ_ZERO, MQ_LABEL_COUNT = MQ_ZERO + 10
++};
++enum mq_action {
++   MQ_NONE, MQ_CLOSE, MQ_SLOT_PREV, MQ_SLOT_NEXT, MQ_DO_SAVE, MQ_DO_LOAD,
++   MQ_DO_RESTART, MQ_DO_EXIT
++};
++typedef struct mq_menu {
++   bool active, gate, closing, states, confirm;
++   unsigned row, previous;
++   bool confirm_yes;
++} mq_menu;
++
++static unsigned mq_count(const mq_menu *menu)
++{
++   return menu->states ? 6 : 3;
++}
++static unsigned mq_row_label(const mq_menu *menu)
++{
++   static const unsigned labels[] = {MQ_RESUME, MQ_SLOT, MQ_SAVE, MQ_LOAD, MQ_RESTART, MQ_EXIT};
++   return labels[menu->states || menu->row == 0 ? menu->row : menu->row + 3];
++}
++static void mq_open(mq_menu *menu, bool states, unsigned buttons)
++{
++   *menu = (mq_menu){0};
++   menu->active = true;
++   menu->states = states;
++   menu->gate = true;
++   menu->previous = buttons;
++}
++/* Release all navigation buttons between entry, confirmation and resume.
++ * One edge produces one operation; ambiguous simultaneous presses do nothing. */
++static enum mq_action mq_step(mq_menu *menu, unsigned buttons)
++{
++   unsigned pressed = buttons & ~menu->previous;
++   menu->previous = buttons;
++   if (menu->closing)
++      return buttons ? MQ_NONE : MQ_CLOSE;
++   if (menu->gate)
++   {
++      if (!buttons)
++         menu->gate = false;
++      return MQ_NONE;
++   }
++   if (!pressed || (buttons & (buttons - 1)))
++      return MQ_NONE;
++   if (pressed == MQ_GUIDE || pressed == MQ_BACK)
++   {
++      if (menu->confirm)
++      {
++         menu->confirm = false;
++         menu->gate = true;
++      }
++      else
++         menu->closing = true;
++      return MQ_NONE;
++   }
++   if (menu->confirm)
++   {
++      if (pressed == MQ_UP || pressed == MQ_DOWN ||
++          pressed == MQ_LEFT || pressed == MQ_RIGHT)
++         menu->confirm_yes = !menu->confirm_yes;
++      else if (pressed == MQ_OK)
++      {
++         unsigned label = mq_row_label(menu);
++         menu->confirm = false;
++         menu->gate = true;
++         if (!menu->confirm_yes)
++            return MQ_NONE;
++         if (label == MQ_EXIT)
++            return MQ_DO_EXIT;
++         if (label == MQ_RESTART)
++            return MQ_DO_RESTART;
++         if (label == MQ_SAVE)
++            return MQ_DO_SAVE;
++         if (label == MQ_LOAD)
++            return MQ_DO_LOAD;
++      }
++      return MQ_NONE;
++   }
++   if (pressed == MQ_UP)
++      menu->row = (menu->row + mq_count(menu) - 1) % mq_count(menu);
++   else if (pressed == MQ_DOWN)
++      menu->row = (menu->row + 1) % mq_count(menu);
++   else if (mq_row_label(menu) == MQ_SLOT &&
++            (pressed == MQ_LEFT || pressed == MQ_RIGHT || pressed == MQ_OK))
++      return pressed == MQ_LEFT ? MQ_SLOT_PREV : MQ_SLOT_NEXT;
++   else if (pressed == MQ_OK)
++   {
++      if (mq_row_label(menu) == MQ_RESUME)
++         menu->closing = true;
++      else
++      {
++         menu->confirm = true;
++         menu->confirm_yes = false;
++         menu->gate = true;
++      }
++   }
++   return MQ_NONE;
++}
++
++#define MQ_WIDTH 640
++#define MQ_HEIGHT 360
++#define MQ_LABEL_W 300
++#define MQ_LABEL_H 32
++#define MQ_ATLAS_BYTES (MQ_LABEL_COUNT * MQ_LABEL_W * MQ_LABEL_H)
++#define MQ_PANEL 0xff172332u
++#define MQ_FOCUS 0xff245e83u
++
++static void mq_rect(uint32_t *frame, unsigned x, unsigned y,
++                    unsigned w, unsigned h, uint32_t color)
++{
++   unsigned i, j;
++   for (j = y; j < y + h; ++j)
++      for (i = x; i < x + w; ++i)
++         frame[j * MQ_WIDTH + i] = color;
++}
++
++/* Blend an antialiased glyph strip on an opaque panel. All geometry is fixed
++ * and every atlas is an exact-size bounded asset supplied by the addon. */
++static void mq_text(uint32_t *frame, const uint8_t *atlas,
++                    unsigned label, unsigned x, unsigned y, unsigned width)
++{
++   unsigned i, j;
++   for (j = 0; j < MQ_LABEL_H; ++j)
++      for (i = 0; i < width; ++i)
++      {
++         unsigned a = atlas[(label * MQ_LABEL_H + j) * MQ_LABEL_W + i];
++         uint32_t *dst = frame + (y + j) * MQ_WIDTH + x + i;
++         uint32_t bg = *dst;
++         unsigned r = (((bg >> 16) & 255) * (255 - a) + 255 * a) / 255;
++         unsigned g = (((bg >> 8) & 255) * (255 - a) + 255 * a) / 255;
++         unsigned b = ((bg & 255) * (255 - a) + 255 * a) / 255;
++         *dst = 0xff000000u | (r << 16) | (g << 8) | b;
++      }
++}
++static void mq_number(uint32_t *frame, const uint8_t *atlas, int slot,
++                      unsigned x, unsigned y)
++{
++   /* Reserve a fixed width for any signed 32-bit slot, including auto (-1). */
++   unsigned n = slot < 0 ? 0u - (unsigned)slot : (unsigned)slot;
++   do {
++      mq_text(frame, atlas, MQ_ZERO + n % 10, x, y, 16);
++      x -= 16;
++      n /= 10;
++   } while (n);
++   if (slot < 0)
++      mq_text(frame, atlas, MQ_MINUS, x, y, 16);
++}
++static void mq_render(const mq_menu *menu, uint32_t *frame,
++                      const uint8_t *atlas, int slot)
++{
++   unsigned i;
++   mq_rect(frame, 0, 0, MQ_WIDTH, MQ_HEIGHT, 0xad080e17u);
++   mq_rect(frame, 112, 22, 416, 316, MQ_PANEL);
++   mq_rect(frame, 112, 22, 416, 3, 0xff50b6e8u);
++   mq_text(frame, atlas, MQ_PAUSE, 132, 32, MQ_LABEL_W);
++   if (menu->confirm)
++   {
++      mq_text(frame, atlas, mq_row_label(menu), 132, 99, MQ_LABEL_W);
++      mq_rect(frame, 124, menu->confirm_yes ? 151 : 197, 392, 40, MQ_FOCUS);
++      mq_text(frame, atlas, MQ_CONFIRM, 132, 155, MQ_LABEL_W);
++      mq_text(frame, atlas, MQ_CANCEL, 132, 201, MQ_LABEL_W);
++      return;
++   }
++   for (i = 0; i < mq_count(menu); ++i)
++   {
++      mq_menu row = *menu;
++      unsigned y = 81 + i * 40;
++      row.row = i;
++      if (i == menu->row)
++         mq_rect(frame, 124, y, 392, 36, MQ_FOCUS);
++      if (mq_row_label(&row) == MQ_SLOT)
++      {
++         /* Slot uses smaller atlas text and a dedicated right-hand number. */
++         mq_text(frame, atlas, MQ_SLOT, 132, y + 2, 198);
++         mq_number(frame, atlas, slot, 493, y + 2);
++      }
++      else
++         mq_text(frame, atlas, mq_row_label(&row), 132, y + 2, MQ_LABEL_W);
++   }
++}
++#endif
+diff --git a/runloop.c b/runloop.c
+index 42641c1..8fa62a1 100644
+--- a/runloop.c
++++ b/runloop.c
+@@ -5575,6 +5575,189 @@ static INLINE bool runloop_is_libretro_running(runloop_state_t* runloop_st, bool
+       &&    runloop_st->flags & RUNLOOP_FLAG_CORE_RUNNING);
+ }
+
++#if defined(HAVE_MENU) && defined(HAVE_SDL2)
++#include "masqelec_pause.h"
++extern bool masqelec_pause_buttons(unsigned port, bool navigation, int32_t *instance, unsigned *buttons);
++static mq_menu mq_state;
++static uint8_t mq_atlas[MQ_ATLAS_BYTES];
++static uint32_t mq_frame[MQ_WIDTH * MQ_HEIGHT];
++static int32_t mq_owner = -1;
++static bool mq_armed[MAX_USERS];
++static int32_t mq_instances[MAX_USERS];
++static bool mq_assets_loaded;
++static bool mq_assets_failed;
++
++static bool mq_load_assets(void)
++{
++   FILE *file;
++   const char *path = getenv("MASQELEC_PAUSE_ASSET");
++   if (mq_assets_loaded)
++      return true;
++   if (!path || mq_assets_failed)
++      return false;
++   file = fopen(path, "rb");
++   if (file)
++   {
++      mq_assets_loaded = fread(mq_atlas, 1, sizeof(mq_atlas), file) == sizeof(mq_atlas)
++         && fgetc(file) == EOF && !ferror(file);
++      fclose(file);
++   }
++   mq_assets_failed = !mq_assets_loaded;
++   if (mq_assets_failed)
++      RARCH_ERR("MASQELEC_UNIVERSAL_MENU_V1 invalid atlas\n");
++   return mq_assets_loaded;
++}
++static void mq_hide(video_driver_state_t *video_st, runloop_state_t *runloop_st)
++{
++   if (mq_state.active && video_st->poke && video_st->poke->set_texture_enable && video_st->data)
++      video_st->poke->set_texture_enable(video_st->data, false, false);
++   mq_state.active = false;
++   mq_owner = -1;
++   runloop_st->frame_time_last = 0;
++   runloop_st->frame_limit_last_time = 0;
++}
++/* Returns -1 for normal RetroArch processing, 0 to sleep without running
++ * the core, 1 for the standard orderly quit. Called only on the main thread. */
++static int mq_tick(input_driver_state_t *input_st, video_driver_state_t *video_st,
++                   runloop_state_t *runloop_st, settings_t *settings,
++                   bool native_menu, bool focused)
++{
++   unsigned i, buttons = 0;
++   int32_t owner = -1;
++   bool owner_found = false;
++   enum mq_action action;
++   bool dirty = false;
++   mq_menu before = mq_state;
++   int previous_slot = settings->ints.state_slot;
++   bool enabled = getenv("MASQELEC_PAUSE_HOTKEYS") && getenv("MASQELEC_PAUSE_ASSET")
++      && input_st->primary_joypad == &sdl_joypad
++      && (runloop_st->flags & RUNLOOP_FLAG_IS_INITED)
++      && (runloop_st->flags & RUNLOOP_FLAG_CORE_RUNNING)
++      && runloop_st->current_core_type != CORE_TYPE_DUMMY
++      && !(runloop_st->flags & RUNLOOP_FLAG_PAUSED)
++      && !native_menu && focused
++      && video_st->data && video_st->current_video
++      && string_is_equal(video_st->current_video->ident, "gl")
++      && !VIDEO_DRIVER_IS_THREADED_INTERNAL(video_st)
++      && video_st->frame_cache_data
++      && video_st->poke && video_st->poke->set_texture_enable && video_st->poke->set_texture_frame;
++#ifdef HAVE_NETWORKING
++   enabled = enabled && !netplay_driver_ctl(RARCH_NETPLAY_CTL_IS_ENABLED, NULL);
++#endif
++#ifdef HAVE_CHEEVOS
++   enabled = enabled && !rcheevos_hardcore_active();
++#endif
++   if (!enabled)
++   {
++      if (mq_state.active)
++         mq_hide(video_st, runloop_st);
++      memset(mq_armed, 0, sizeof(mq_armed));
++      return -1;
++   }
++   /* While paused the normal core input polling no longer runs. */
++   if (mq_state.active)
++      input_driver_poll();
++   for (i = 0; i < MAX_USERS; ++i)
++   {
++      unsigned pressed;
++      int32_t instance;
++      if (!masqelec_pause_buttons(i, mq_state.active, &instance, &pressed))
++      {
++         mq_armed[i] = false;
++         continue;
++      }
++      if (mq_instances[i] != instance)
++      {
++         mq_instances[i] = instance;
++         mq_armed[i] = false;
++      }
++      if (mq_state.active && instance == mq_owner)
++      {
++         owner_found = true;
++         buttons = pressed;
++      }
++      if (!mq_state.active && mq_armed[i] && pressed == MQ_GUIDE && owner < 0)
++      {
++         owner = instance;
++         buttons = pressed;
++      }
++      /* Do not reopen from a held key, or if a device arrived holding it. */
++      mq_armed[i] = !(pressed & MQ_GUIDE);
++   }
++   if (!mq_state.active)
++   {
++      if (owner < 0 || !mq_load_assets())
++         return -1;
++      mq_owner = owner;
++      mq_open(&mq_state, core_serialize_size() > 0 && !settings->bools.savestate_auto_index, buttons);
++      dirty = true;
++      RARCH_LOG("MASQELEC_UNIVERSAL_MENU_V1 opened\n");
++   }
++   else if (!owner_found)
++   {
++      mq_hide(video_st, runloop_st);
++      RARCH_LOG("MASQELEC_UNIVERSAL_MENU_V1 owner disconnected\n");
++      memset(mq_armed, 0, sizeof(mq_armed));
++      return 0;
++   }
++   action = mq_step(&mq_state, buttons);
++   switch (action)
++   {
++      case MQ_CLOSE:
++         mq_hide(video_st, runloop_st);
++         RARCH_LOG("MASQELEC_UNIVERSAL_MENU_V1 resumed\n");
++         return 0;
++      case MQ_DO_EXIT:
++         mq_hide(video_st, runloop_st);
++         RARCH_LOG("MASQELEC_UNIVERSAL_MENU_V1 confirmed exit\n");
++         return 1;
++      case MQ_SLOT_PREV:
++      case MQ_SLOT_NEXT:
++         {
++            int slot = settings->ints.state_slot;
++            /* Keep this menu in the ordinary 0..9 slot range; do not
++             * accidentally wrap an out-of-range slot into a destructive action. */
++            if (slot < 0 || slot > 9)
++               slot = 0;
++            else
++               slot = (slot + (action == MQ_SLOT_PREV ? 9 : 1)) % 10;
++            configuration_set_int(settings, settings->ints.state_slot, slot);
++         }
++         break;
++      case MQ_DO_SAVE:
++      case MQ_DO_LOAD:
++      case MQ_DO_RESTART:
++         /* Ask RetroArch to perform its own state/reset operation. Its
++          * notifications and save queues remain authoritative. Close the
++          * independent menu after release so the result is visible. */
++         {
++            bool accepted = false;
++            if (action == MQ_DO_RESTART || core_serialize_size() > 0)
++               accepted = command_event(action == MQ_DO_SAVE ? CMD_EVENT_SAVE_STATE :
++                                        action == MQ_DO_LOAD ? CMD_EVENT_LOAD_STATE : CMD_EVENT_RESET, NULL);
++            RARCH_LOG("MASQELEC_UNIVERSAL_MENU_V1 %s request %s\n",
++                  action == MQ_DO_SAVE ? "save" : action == MQ_DO_LOAD ? "load" : "restart",
++                  accepted ? "accepted" : "rejected");
++         }
++         mq_state.closing = true;
++         break;
++      default:
++         break;
++   }
++   if (dirty || before.row != mq_state.row ||
++       before.confirm != mq_state.confirm || before.confirm_yes != mq_state.confirm_yes ||
++       previous_slot != settings->ints.state_slot)
++   {
++      mq_render(&mq_state, mq_frame, mq_atlas, settings->ints.state_slot);
++      video_st->poke->set_texture_frame(video_st->data, mq_frame, true, MQ_WIDTH, MQ_HEIGHT, 1.0f);
++      video_st->poke->set_texture_enable(video_st->data, true, true);
++   }
++   video_driver_cached_frame();
++   runloop_st->frame_time_last = 0;
++   return 0;
++}
++#endif
++
+ static enum runloop_state_enum runloop_check_state(
+       input_driver_state_t *input_st,
+       audio_driver_state_t *audio_st,
+@@ -5649,6 +5832,13 @@ static enum runloop_state_enum runloop_check_state(
+       input_st->flags |= INP_FLAG_BLOCK_HOTKEY;
+
+    input_driver_collect_system_input(input_st, settings, &current_bits);
++#if defined(HAVE_MENU) && defined(HAVE_SDL2)
++   /* Handle input ourselves while our menu is open. Do not execute the
++    * native menu, reset or quit hotkeys underneath the overlay. */
++   if (mq_state.active)
++      BIT256_CLEAR_ALL(current_bits);
++#endif
++
+
+ #ifdef HAVE_MENU
+    last_input                       = current_bits;
+@@ -6003,6 +6193,17 @@ static enum runloop_state_enum runloop_check_state(
+       }
+    }
+
++#if defined(HAVE_MENU) && defined(HAVE_SDL2)
++   {
++      int mq_result = mq_tick(input_st, video_st, runloop_st, settings,
++            !!(menu_st->flags & MENU_ST_FLAG_ALIVE), is_alive && is_focused);
++      if (mq_result == 1)
++         return RUNLOOP_STATE_QUIT;
++      if (mq_result == 0)
++         return RUNLOOP_STATE_POLLED_AND_SLEEP;
++   }
++#endif
++
+ #ifdef HAVE_MENU
+    /* Check menu hotkey */
+    {
+@@ -7192,6 +7393,9 @@ int runloop_iterate(void)
+          || (menu_pause_libretro && (menu_state_get_ptr()->flags & MENU_ST_FLAG_ALIVE));
+ #else
+    bool core_paused                       = (runloop_st->flags & RUNLOOP_FLAG_PAUSED) ? true : false;
++#endif
++#if defined(HAVE_MENU) && defined(HAVE_SDL2)
++   core_paused = core_paused || mq_state.active;
+ #endif
+    float slowmotion_ratio                 = settings->floats.slowmotion_ratio;
+ #ifdef HAVE_CHEEVOS

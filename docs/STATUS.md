@@ -1,5 +1,15 @@
 # Estado de EmuELEC
 
+## R23-FIX — menú independiente de RetroArch (27/12/2026)
+
+- Adaptador implementado en la revisión fijada de RetroArch. El PS/Hotkey dedicado de ES se autoriza por GUID y botón crudo; no se modifica la base SDL ni se reserva el índice 255. Se conserva Select+Start y el menú RGUI original.
+- El menú independiente reutiliza el contexto GL del motor. El bucle principal deja de ejecutar el núcleo, mantiene el sondeo SDL, y usa el framebuffer cacheado. No crea una segunda ventana/superficie; salida por el cierre normal de RetroArch. Reanudar, reiniciar y salir; ranuras 0–9 y guardar/cargar estado si el núcleo ofrece serialización y no usa índice automático. Confirmación predeterminada en cancelar, liberación del mando antes de ejecutar/reanudar, cierre seguro si se desconecta el mando propietario. Los avisos y la persistencia siguen siendo los de RetroArch.
+- Admisión condicionada a SDL2, mando configurado sin alias de juego, GL2 no multihilo, contenido inicializado y sin netplay/hardcore. Los demás caminos conservan el menú habitual. SNES/Snes9x participa por la misma ruta Libretro. El adaptador aún no es una implementación para Vulkan o motores autónomos.
+- Nueve atlas de texto (192.000 bytes por idioma), seleccionados desde el perfil ES y verificados con SHA256. Inglés como alternativa para idiomas sin catálogo nativo. Sin copias en /run. El empaquetador exige un binario compilado que contenga el marcador del menú nuevo y preserve ABI y dependencias de la base.
+- Pruebas: estado/navegación/renderizado C con UBSan, atlas de idiomas, despacho de SNES con perfil real simulado, rechazo del atlas corrupto, perfiles de mando y recibo de build. Parche comprobado sin fuzz sobre los extractos del pin suministrado. Regresión host: 351 pruebas, 322 superadas, 13 omitidas, 15 errores y un fallo idénticos a la base de 348 pruebas; no se acredita la suite integral en este entorno. No se ha compilado el binario completo NG/NE ni ejecutado en KodiELEC; no se publica ZIP 1.0.29.
+- Pendiente: build NG/NE en Ubuntu y homologación física, adaptadores de ports (Galaxy incluido), proveedor Vulkan ARM64 y su compatibilidad real por motor. No forzar Vulkan en NG ARM32.
+
+
 ## R23-FIX — integración de idioma y transición (27/12/2026)
 
 - Continúa el desarrollo sobre 1.0.28. No se publica todavía un ZIP 1.0.29.

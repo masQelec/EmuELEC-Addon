@@ -164,3 +164,20 @@ def optional_mapping(home):
         return load_sdl_mappings(home)
     except (OSError, ValueError, ElementTree.ParseError):
         return ""
+
+def optional_pause_hotkeys(home):
+    """Dedicated, unambiguous ES hotkeys; never change RetroArch SDL mappings.
+
+    Only fully mapped controllers are admitted, and the engine additionally
+    checks its own SDL gameplay bindings before using the raw button.
+    """
+    lines = optional_mapping(home)
+    if not lines:
+        return ""
+    records = []
+    for line in lines.splitlines():
+        guid, _, rest = line.split(",", 2)
+        guide = next((part[7:] for part in rest.split(",") if part.startswith("guide:b")), "")
+        if GUID.fullmatch(guid) and re.fullmatch(r"[0-9]{1,3}", guide) and int(guide) <= 255:
+            records.append(f"{guid}:{int(guide)};")
+    return "".join(records)
