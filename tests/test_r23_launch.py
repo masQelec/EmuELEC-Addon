@@ -94,6 +94,7 @@ class Startup(unittest.TestCase):
             root = Path(work)
             runtime = root / "runtime"
             runtime.mkdir()
+            runtime.chmod(0o755)
             rows = []
             for name in LAUNCH_FILES:
                 path = runtime / name
@@ -101,6 +102,7 @@ class Startup(unittest.TestCase):
                 path.chmod(0o644)
                 rows.append(f"{hashlib.sha256(name.encode()).hexdigest()}  runtime/{name}\n")
             (root / "SHA256SUMS").write_text("".join(rows))
+            (root / "SHA256SUMS").chmod(0o644)
             corrupt = runtime / LAUNCH_FILES[-1]
             corrupt.write_bytes(b"unexpected content")
             fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
