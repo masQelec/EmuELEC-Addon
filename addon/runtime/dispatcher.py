@@ -726,6 +726,8 @@ def main():
                           "engines": sorted(engine_plan["sha256"].keys())}))
         return 0
     if action == "prepare":
+        from ram_budget import require_space
+        require_space(run_dir, 16 * 1024 * 1024)
         from presentation import defaults
 
         defaults(home, root)
@@ -754,6 +756,8 @@ def main():
         raise ValueError("Unexpected R09 marker path")
     token = consume_marker(Path(options[0]))
     entry = select(entries, token, mixed=mixed is not None)
+    from ram_budget import require_space
+    require_space(run_dir, 32 * 1024 * 1024)
     if entry.source == "cloud":
         if not cloud_launchable(entry):
             raise ValueError("Este juego Cloud aún no está disponible para ejecución")
