@@ -575,10 +575,19 @@ class Systemd:
 
     def probe_isolation(self):
         verify_trusted_install(self.root)
-        result = self.call(SYSTEMD_RUN, "--wait", "--pipe", "--collect", f"--unit={ISOLATION}",
-                           *self.runtime_options(), "--property=TimeoutStartSec=15s",
-                           "--property=RuntimeMaxSec=15s",
-                           str(self.root / "runtime/seccomp-launch"), "--unit-probe", timeout=20)
+        try:
+            result = self.call(SYSTEMD_RUN, "--wait", "--pipe", "--collect", f"--unit={ISOLATION}",
+                               *self.runtime_options(), "--property=TimeoutStartSec=15s",
+                               "--property=RuntimeMaxSec=15s",
+                               str(self.root / "runtime/seccomp-launch"), "--unit-probe", timeout=20)
+        except subprocess.CalledProcessError as error:
+            # systemd-run --pipe captures the canary's reason instead of sending
+            # it to the journal. Keep the bounded diagnostic and fail closed.
+            detail = (error.stderr or "").strip()[-2048:]
+            if detail:
+                print(f"EmuELEC: aislamiento rechazado ({error.returncode}): {detail}",
+                      file=sys.stderr, flush=True)
+            raise
         lines = result.stdout.splitlines()
         namespaces = next((line.split() for line in lines if line.startswith("mnt=")), [])
         if (len(namespaces) != 2 or not namespaces[1].startswith("net=")
@@ -1149,6 +1158,8 @@ def main():
         Path(LOCK_PATH).mkdir(mode=0o700, parents=True, exist_ok=True)
         with (Path(LOCK_PATH) / "session.lock").open("a") as lockfile:
             fcntl.flock(lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            from recovery_units import restore_launch_modes
+            restore_launch_modes(root)
             Systemd(root).isolation_preflight()
         print("PASS unidad canario de aislamiento")
         return 0

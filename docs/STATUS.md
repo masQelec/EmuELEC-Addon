@@ -1,5 +1,14 @@
 # Estado de EmuELEC
 
+## R25-FIX — aislamiento dual y permisos Kodi (27/12/2026)
+
+- Los candidatos 1.0.29 NG/NE se empaquetaron con 16 núcleos por arquitectura. En MASTER NG la extracción desde Kodi perdió permisos de ejecución y el filtro dual rechazó la regla `clone3` con `-EFAULT` antes de iniciar el frontend.
+- Diagnóstico físico aportado por el mantenedor: el SDK ARM antiguo define `SCMP_SYS(clone3)` como -10217, mientras la biblioteca resuelve 435 en ARM32 y AArch64. Se resuelve dinámicamente por nombre, se comprueba la disponibilidad en ambas ABI y se conserva la acción ENOSYS. El binario diagnóstico corregido obtuvo `MASQELEC_NG_DUAL_ABI=PASS`, aislamiento exit 0 y Kodi/Cloud activos. No se elimina ninguna regla ni se altera la política de dispositivos, red o namespaces.
+- Se amplía la restauración de permisos desde el manifiesto confiable a los ejecutables fijos de frontend/supervisor y los opcionales instalados, incluido el canario ARM64 y RetroArch Vulkan. Se rechazan archivos alterados, enlaces duros/simbólicos, permisos inseguros y cambios de montaje. El cargador y motor nativo mantienen su gate de recibo independiente. El ZIP verifica sus modos Unix; las bibliotecas no se hacen ejecutables de forma indiscriminada.
+- El supervisor registra el stderr acotado del canario antes de propagar el fallo. Se actualiza a 1.0.30. El launcher NG dual requiere recompilación; NE conserva el launcher nativo del runtime acreditado, sin introducir el filtro dual.
+- Regresión del entorno parcial: 391 pruebas, 360 superadas, 13 omitidas, 17 errores y 1 fallo idénticos a la base de 387 pruebas (montaje raíz no acreditado, fuentes/recursos externos y límites del entorno). Las 12 pruebas dirigidas de seccomp, permisos y R23 pasan. No se declara PASS integral en este entorno.
+- Receta reproducible: `bash tools/prepare-r25-fix.sh` en Ubuntu. Reutiliza frontend, RetroArch, núcleos y motor local acreditados; ejecuta la suite completa antes de construir el launcher y empaquetar NG/NE. No despliega ni reinicia servicios. Los ZIP 1.0.30, el arranque físico de ES y el retorno a Kodi siguen pendientes de verificación.
+
 ## R23-FIX — menú independiente de RetroArch (27/12/2026)
 
 - Adaptador implementado en la revisión fijada de RetroArch. El PS/Hotkey dedicado de ES se autoriza por GUID y botón crudo; no se modifica la base SDL ni se reserva el índice 255. Se conserva Select+Start y el menú RGUI original.

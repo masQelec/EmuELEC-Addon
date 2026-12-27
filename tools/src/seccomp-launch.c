@@ -102,8 +102,17 @@ static int add_rules(scmp_filter_ctx filter, uint32_t expected)
         rc = seccomp_rule_add(filter, DENY, SCMP_SYS(clone), 1,
                              SCMP_A0(SCMP_CMP_MASKED_EQ, flag, flag));
     }
-    if (rc == 0)
-        rc = seccomp_rule_add(filter, SCMP_ACT_ERRNO(ENOSYS), SCMP_SYS(clone3), 0);
+    if (rc == 0) {
+        /* Older firmware headers expose clone3 as a pseudo-syscall. Resolve
+         * its native number through libseccomp before cross-ABI translation.
+         * Refuse the filter if either ABI cannot represent the rule. */
+        int native = seccomp_syscall_resolve_name("clone3");
+        int target = seccomp_syscall_resolve_name_arch(expected, "clone3");
+        if (native < 0 || target < 0)
+            rc = -EINVAL;
+        else
+            rc = seccomp_rule_add(filter, SCMP_ACT_ERRNO(ENOSYS), native, 0);
+    }
     if (rc == 0)
         rc = seccomp_rule_add(filter, DENY, SCMP_SYS(socket), 1, SCMP_A0(SCMP_CMP_NE, AF_UNIX, 0));
     if (rc == 0)

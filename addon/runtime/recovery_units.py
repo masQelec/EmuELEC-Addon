@@ -22,16 +22,34 @@ BOOT_RECOVERY_UNIT = "masqelec-retro-boot-recovery.service"
 # Exact 1.0.14 unit; never overwrite a local customization.
 OLD_BOOT_RECOVERY_SHA256 = "9d09354c624b195ee0e0420065ff5b5c0339bc898ba5a72517054e20d2ae0eac"
 LAUNCH_FILES = ("seccomp-launch", "retro-kodi-launch", "frontend.sh")
+# Fixed paths owned by this package, never inferred from content or filenames
+# in a catalogue. Native engine/loader modes have their own receipt gate.
+BASE_LAUNCH_PATHS = tuple("runtime/" + name for name in LAUNCH_FILES)
+REQUIRED_LAUNCH_PATHS = BASE_LAUNCH_PATHS + (
+    "runtime/supervisor.py", "bin/emulationstation", "bin/retroarch",
+)
+OPTIONAL_LAUNCH_PATHS = (
+    "runtime/seccomp-arm64-canary", "vulkan-runtime/retroarch-vulkan",
+    "runtime/close-editorial.sh", "runtime/launch-master.sh",
+    "ports/chocolate-doom/chocolate-doom",
+)
 
 
-def verify_launch_modes(root_fd):
-    """Restore only the manifest-verified modes Kodi strips under runtime/."""
-    manifest_fd = os.open("SHA256SUMS", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=root_fd)
+def verify_launch_modes(root_fd, paths=BASE_LAUNCH_PATHS):
+    """Restore only fixed, manifest-verified package executable paths."""
+    manifest_fd = os.open("SHA256SUMS", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW,
+                          dir_fd=root_fd)
     with os.fdopen(manifest_fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_nlink != 1 or info.st_mode & 0o7022):
+            raise PermissionError("Manifiesto EmuELEC no verificable")
         raw = stream.read(262145)
     if len(raw) > 262144:
         raise ValueError("Manifiesto EmuELEC demasiado grande")
-    expected_names = {"runtime/" + name for name in LAUNCH_FILES}
+    expected_names = set(paths)
+    if not expected_names <= set(REQUIRED_LAUNCH_PATHS + OPTIONAL_LAUNCH_PATHS):
+        raise ValueError("Ejecutable EmuELEC no autorizado")
     checksums = {}
     for row in raw.decode("utf-8").splitlines():
         hash_value, _, name = row.partition("  ")
@@ -40,29 +58,42 @@ def verify_launch_modes(root_fd):
                 raise ValueError("Entrada ejecutable duplicada en el manifiesto")
             checksums[name] = hash_value
     with ExitStack() as stack:
-        runtime = os.open("runtime", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
-        stack.callback(os.close, runtime)
         restore = []
-        for name in LAUNCH_FILES:
-            fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=runtime)
+        for name in paths:
+            # Keep each directory and file descriptor anchored at the trusted
+            # package root; never follow links or cross package mounts.
+            parent = root_fd
+            parts = Path(name).parts
+            for part in parts[:-1]:
+                parent = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                 dir_fd=parent)
+                stack.callback(os.close, parent)
+                info = os.fstat(parent)
+                if (info.st_uid != os.geteuid() or info.st_mode & 0o7022
+                        or descriptor_mount(parent) != descriptor_mount(root_fd)):
+                    raise PermissionError("Directorio ejecutable EmuELEC no verificable")
+            fd = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
             stream = stack.enter_context(os.fdopen(fd, "rb"))
             info = os.fstat(fd)
             mode = stat.S_IMODE(info.st_mode)
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
                     or info.st_nlink != 1 or mode not in {0o644, 0o755}
-                    or hashlib.file_digest(stream, "sha256").hexdigest() != checksums.get("runtime/" + name)):
-                raise PermissionError("Ejecutable EmuELEC sin integridad acreditada")
+                    or descriptor_mount(fd) != descriptor_mount(root_fd)
+                    or hashlib.file_digest(stream, "sha256").hexdigest() != checksums.get(name)):
+                raise PermissionError("Ejecutable EmuELEC sin integridad acreditada: " + name)
             if mode == 0o644:
                 restore.append(fd)
+        # No modes change until every selected executable has been verified.
         for fd in restore:
             os.fchmod(fd, 0o755)
             os.fsync(fd)
 
 
 def restore_launch_modes(package):
-    paths = ("SHA256SUMS", *("runtime/" + name for name in LAUNCH_FILES))
-    with TrustedTree(package, paths).open() as (root_fd, _):
-        verify_launch_modes(root_fd)
+    paths = REQUIRED_LAUNCH_PATHS + tuple(
+        name for name in OPTIONAL_LAUNCH_PATHS if os.path.lexists(package / name))
+    with TrustedTree(package, ("SHA256SUMS", *paths)).open() as (root_fd, _):
+        verify_launch_modes(root_fd, paths)
 
 
 def secure_unit_directory(fd, uid, gid):

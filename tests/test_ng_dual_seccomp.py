@@ -13,6 +13,14 @@ class Compare(C.Structure):
 
 
 class DualFilter(unittest.TestCase):
+    def test_clone3_is_resolved_dynamically_in_production(self):
+        source = (Path(__file__).resolve().parents[1] / "tools/src/seccomp-launch.c").read_text()
+        self.assertNotIn("SCMP_SYS(clone3)", source)
+        self.assertIn('seccomp_syscall_resolve_name("clone3")', source)
+        self.assertIn('seccomp_syscall_resolve_name_arch(expected, "clone3")', source)
+        self.assertIn('if (native < 0 || target < 0)', source)
+        self.assertIn('seccomp_rule_add(filter, SCMP_ACT_ERRNO(ENOSYS), native, 0)', source)
+
     def test_both_architectures_have_the_deny_policy(self):
         library = find_library("seccomp")
         if not library:
@@ -56,7 +64,10 @@ class DualFilter(unittest.TestCase):
                              0x20000000, 0x40000000, 0x2000000):
                     comparison = Compare(0, 7, flag, flag)
                     self.assertEqual(rule(ctx, 0x50001, resolve(b"clone"), 1, C.byref(comparison)), 0)
-                self.assertEqual(rule(ctx, 0x50026, resolve(b"clone3"), 0, None), 0)
+                clone3 = resolve(b"clone3")
+                self.assertGreaterEqual(clone3, 0)
+                self.assertEqual(resolve_arch(arch, b"clone3"), 435)
+                self.assertEqual(rule(ctx, 0x50026, clone3, 0, None), 0)
                 for name in (b"socket", b"socketpair"):
                     comparison = Compare(0, 1, 1, 0)
                     self.assertEqual(rule(ctx, 0x50001, resolve(name), 1, C.byref(comparison)), 0)
@@ -71,6 +82,7 @@ class DualFilter(unittest.TestCase):
             for part in parts:
                 for name in ("mount", "ptrace", "clone", "clone3", "socket", "socketpair"):
                     self.assertRegex(part, r'filter for syscall "' + name + '"')
+                self.assertRegex(part, r'(?s)filter for syscall "clone3" \(435\).*?action ERRNO\(38\);')
         finally:
             for context in contexts:
                 release(context)

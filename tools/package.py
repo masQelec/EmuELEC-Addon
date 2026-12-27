@@ -173,6 +173,9 @@ def pack(out, records):
         if archive.namelist() != members or archive.testzip() is not None:
             raise ValueError("Invalid Kodi ZIP")
         for name, member in zip(files, members):
+            if (stat.S_IMODE(archive.getinfo(member).external_attr >> 16)
+                    != stat.S_IMODE((out / name).stat().st_mode)):
+                raise ValueError(f"ZIP mode mismatch: {member}")
             with archive.open(member) as file:
                 if hashlib.file_digest(file, "sha256").hexdigest() != sha(out / name):
                     raise ValueError(f"ZIP digest mismatch: {member}")
