@@ -26,8 +26,8 @@ def receipt(directory, arch):
         raise ValueError("RetroArch ABI mismatch")
     if arch == "ng" and struct.unpack_from("<I", data, 36)[0] & 0x600 != 0x400:
         raise ValueError("RetroArch ARM hard-float required")
-    if b"Salir del juego?\nAceptar: salir\nAtras: cancelar" not in data:
-        raise ValueError("R23 confirmation implementation not found")
+    if b"Salir del juego?\nAceptar: salir\nAtras: cancelar" in data:
+        raise ValueError("Obsolete R23 confirmation implementation found")
     return {"arch": arch, "source": SOURCE, "patch_sha256": digest(PATCH.read_bytes()),
             "sha256": digest(data)}, data
 

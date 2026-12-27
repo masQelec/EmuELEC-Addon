@@ -53,7 +53,6 @@ class Controller(unittest.TestCase):
             data[:7] = b"\x7fELF\x01\x01\x01"
             struct.pack_into("<H", data, 18, 40)
             struct.pack_into("<I", data, 36, 0x400)
-            data += b"Salir del juego?\nAceptar: salir\nAtras: cancelar"
             (folder / "retroarch").write_bytes(data)
             result, _ = receipt(folder, "ng")
             (folder / "retroarch-build.json").write_text(json.dumps(result))
@@ -65,10 +64,8 @@ class Controller(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verified_bytes(folder, "ng")
 
-    def test_patch_explicit_confirmation_and_no_raw_button(self):
+    def test_patch_preserves_original_menu(self):
         patch_text = (ROOT / "tools/src/retroarch-r23.patch").read_text()
-        self.assertIn("SDL_CONTROLLER_BUTTON_GUIDE", patch_text)
-        self.assertIn("input_driver_flushing_input = 2", patch_text)
-        self.assertIn("action == MENU_ACTION_OK", patch_text)
-        self.assertIn("command_event(CMD_EVENT_QUIT, NULL)", patch_text)
-        self.assertIn("BIT256_CLEAR(current_bits, RARCH_QUIT_KEY)", patch_text)
+        self.assertIn("intl/msg_hash_es.h", patch_text)
+        for name in ("runloop.c", "menu_driver.c", "menu_cbs_ok.c", "sdl_joypad.c"):
+            self.assertNotIn(name, patch_text)

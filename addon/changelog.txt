@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.28 · R23-FIX (no homologado)
+
+- RetroArch: restaura menú original y Select + Options; retira la interceptación GUIDE y los diálogos R23. Mantiene deshabilitada la salida directa por combinación.
+- Requiere recompilar RetroArch NG/NE. Menú universal propio pendiente; no se modifica Cloud ni Galaxy.
+- 1.0.27 fue un candidato local SDL2; su integración Vulkan no forma parte de este cambio de fuente.
+
 ## 1.0.26 · Candidato de desarrollo (no homologado)
 
 - R23: mapa SDL desde EmulationStation, menú y confirmación de salida RetroArch.

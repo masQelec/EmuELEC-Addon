@@ -503,30 +503,10 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
                     'user_language = "3"\n'
                     'sort_savefiles_enable = "false"\nsort_savestates_enable = "false"\n'
                     'input_menu_toggle_gamepad_combo = "4"\ninput_quit_gamepad_combo = "0"\n'
-                    'input_menu_toggle_btn = "255"\ninput_enable_hotkey_btn = "255"\n'
-                    'input_hotkey_block_delay = "0"\n'
-                    'input_exit_emulator = "nul"\ninput_exit_emulator_btn = "nul"\n'
-                    'input_exit_emulator_axis = "nul"\nquit_press_twice = "true"\n'
-                    'menu_pause_libretro = "true"\nquick_menu_show_close_content = "true"\n'
-                    'quick_menu_show_savestate_submenu = "false"\n'
-                    'quick_menu_show_save_load_state = "true"\n'
-                    'quick_menu_show_resume_content = "true"\n'
-                    'quick_menu_show_restart_content = "true"\n'
-                    'quick_menu_show_replay = "false"\n'
-                    'quick_menu_show_add_to_favorites = "false"\n'
-                    'quick_menu_show_add_to_playlist = "false"\n'
-                    'quick_menu_show_start_recording = "false"\n'
-                    'quick_menu_show_start_streaming = "false"\n'
-                    'quick_menu_show_cheats = "false"\n'
-                    'quick_menu_show_information = "false"\n')
-        from controller_profiles import optional_mapping
-        mapping = optional_mapping(profile_home)
+                    'quit_press_twice = "true"\n')
         environment = dict(environment)
+        environment.pop("MASQELEC_R23_MENU", None)
         environment.pop("SDL_GAMECONTROLLERCONFIG", None)
-        environment["MASQELEC_R23_MENU"] = "1"
-        if mapping:
-            environment["SDL_GAMECONTROLLERCONFIG"] = mapping
-            print("R23 CONTROLLER_MAPPING=ES", flush=True)
         if core_options is not None:
             extra.write(f'core_options_path = "{core_options}"\n')
         # USB captures travel with the save archive; Cloud captures remain private locally.

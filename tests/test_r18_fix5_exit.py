@@ -22,8 +22,8 @@ class RetroArchExitTests(unittest.TestCase):
                 self.assertIn('quit_press_twice = "true"', settings)
                 save = Path(command[command.index("--save") + 1])
                 self.assertEqual(save, workspace / "game.srm")
-                self.assertEqual(kwargs["env"]["MASQELEC_R23_MENU"], "1")
-                self.assertIn('input_menu_toggle_btn = "255"', settings)
+                self.assertNotIn("MASQELEC_R23_MENU", kwargs["env"])
+                self.assertNotIn('input_menu_toggle_btn = "255"', settings)
                 self.assertFalse(kwargs["check"])
                 return SimpleNamespace(returncode=0)
 
