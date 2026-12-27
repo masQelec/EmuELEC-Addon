@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 
+SOURCE_COMMIT = "2f43c3a4bac4773242bd7ee6424bde26b2a1bfff"
 FILES = {"libvulkan.so.1": "libvulkan.so.1",
          "libvulkan_panfrost.so": None}
 
@@ -47,6 +48,28 @@ def receipt(directory, commit, driver_sha, loader_sha):
     return {"schema": "emuelec-vulkan-provider/1", "abi": "aarch64",
             "source": "https://github.com/masQelec/mali-panvk",
             "commit": commit, "files": files}
+
+
+def verified_build_provider(directory):
+    """Check the local build receipt before an isolated experimental engine build.
+
+    It is intentionally not an admission to the production runtime.
+    """
+    path = directory / "receipt.json"
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Missing Vulkan build receipt")
+    stored = json.loads(path.read_bytes())
+    if not isinstance(stored, dict) or stored.get("commit") != SOURCE_COMMIT:
+        raise ValueError("Unexpected Vulkan source commit")
+    files = stored.get("files")
+    if not isinstance(files, dict) or set(files) != set(FILES):
+        raise ValueError("Unexpected Vulkan build files")
+    actual = receipt(directory, SOURCE_COMMIT,
+                     files["libvulkan_panfrost.so"]["sha256"],
+                     files["libvulkan.so.1"]["sha256"])
+    if actual != stored:
+        raise ValueError("Vulkan build receipt mismatch")
+    return actual
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 from pathlib import Path
 import tempfile
 import hashlib
+import json
 from types import SimpleNamespace
 import shutil
 import subprocess
@@ -118,10 +119,18 @@ class PauseTest(unittest.TestCase):
                 '<config><string name="system.language" value="es_ES" /></config>')
             name = "resources/locale/es/pause-menu.mask"
             atlas = root / name
-            atlas.parent.mkdir(parents=True)
-            data = dict(assets())[name]
-            atlas.write_bytes(data)
-            records = {name: hashlib.sha256(data).hexdigest()}
+            from package import install_pause_assets, install_data
+            manifest = {}
+            registry = {"sha256": {}}
+            install_pause_assets(root, manifest, registry)
+            install_data(root, manifest, "engines.json", json.dumps(registry).encode())
+            records = json.loads((root / "engines.json").read_bytes())["sha256"]
+            self.assertEqual(set(records), set(dict(assets())))
+            for asset, digest in records.items():
+                self.assertEqual(digest, manifest[asset])
+                self.assertEqual(digest, hashlib.sha256((root / asset).read_bytes()).hexdigest())
+            with self.assertRaises(ValueError):
+                install_pause_assets(root, manifest, registry)
             def capture(command, **kwargs):
                 env = kwargs["env"]
                 self.assertEqual(env["MASQELEC_PAUSE_ASSET"], str(atlas))

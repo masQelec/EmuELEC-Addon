@@ -151,6 +151,16 @@ def install_data(out, records, name, data):
     records[str(name)] = hashlib.sha256(data).hexdigest()
 
 
+def install_pause_assets(out, records, registry):
+    """The launchers authenticate the atlas against the engine registry."""
+    from pause_menu_assets import assets
+    for name, data in assets():
+        if name in records or name in registry["sha256"]:
+            raise ValueError(f"Unexpected pause asset collision: {name}")
+        install_data(out, records, name, data)
+        registry["sha256"][name] = records[name]
+
+
 def pack(out, records):
     version = XML.parse(out / "addon.xml").getroot().get("version")
     destination = out.parent / f"{out.name}-{version}.zip"
@@ -374,14 +384,12 @@ def main():
             install_data(out, records, name, data)
             (out / name).chmod(0o755 if name in EXECUTABLES else 0o644)
         print("NATIVE_RUNTIME_NG_OVERLAY=PASS", flush=True)
+    install_pause_assets(out, records, registry)
     install_data(out, records, registry_name,
                  (json.dumps(registry, indent=2, sort_keys=True) + "\n").encode())
     for name, data in transition_assets(out / "resources/fanart.jpg"):
         install_data(out, records, name, data)
     for name, data in localized_transition_assets(out / "resources/fanart.jpg"):
-        install_data(out, records, name, data)
-    from pause_menu_assets import assets as pause_assets
-    for name, data in pause_assets():
         install_data(out, records, name, data)
     # Each bundled theme is self-contained when copied into userdata.
     if args.iconic_theme:
