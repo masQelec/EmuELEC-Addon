@@ -20,6 +20,10 @@ class InstallModes(unittest.TestCase):
         for name in paths:
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
+            for parent in path.parents:
+                if parent == root:
+                    break
+                parent.chmod(0o755)
             data = name.encode()
             path.write_bytes(data)
             path.chmod(0o644)
