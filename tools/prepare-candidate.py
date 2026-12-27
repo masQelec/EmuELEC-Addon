@@ -70,11 +70,15 @@ def main():
     parser.add_argument("--pce-build", type=Path, help="explicit verified Beetle PCE Fast build")
     parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
     parser.add_argument("--retroarch-build", type=Path, required=True)
+    parser.add_argument("--vulkan-provider", type=Path)
+    parser.add_argument("--retroarch-vulkan-build", type=Path)
     parser.add_argument("--native-runtime", type=Path)
     parser.add_argument("--native-runtime-manifest-sha256")
     parser.add_argument("--native-launcher", type=Path)
     parser.add_argument("--native-launcher-sha256")
     args = parser.parse_args()
+    if args.retroarch_vulkan_build and (not args.vulkan_provider or args.arch != "ne"):
+        parser.error("Experimental Vulkan engine requires NE and an explicit provider")
     native_args = (args.native_runtime, args.native_runtime_manifest_sha256,
                    args.native_launcher, args.native_launcher_sha256)
     if any(native_args) and (not all(native_args) or args.arch != "ng"):
@@ -122,6 +126,10 @@ def main():
         command.extend(["--pce-build", str(args.pce_build.resolve(strict=True))])
     if args.iconic_theme:
         command.extend(["--iconic-theme", str(args.iconic_theme.resolve(strict=True))])
+    for flag, path in (("--vulkan-provider", args.vulkan_provider),
+                       ("--retroarch-vulkan-build", args.retroarch_vulkan_build)):
+        if path:
+            command.extend([flag, str(path.resolve(strict=True))])
     if args.native_runtime:
         command.extend(["--native-runtime", str(args.native_runtime.resolve(strict=True)),
                         "--native-runtime-manifest-sha256", args.native_runtime_manifest_sha256,
@@ -145,7 +153,9 @@ def main():
                "platform_lab_overlay": bool(args.platform_build),
                "disc_lab_overlay": bool(args.disc_build),
                "pce_lab_overlay": bool(args.pce_build),
-               "native_runtime_ng_overlay": bool(args.native_runtime)}
+               "native_runtime_ng_overlay": bool(args.native_runtime),
+               "private_vulkan_provider": bool(args.vulkan_provider),
+               "experimental_vulkan_engine": bool(args.retroarch_vulkan_build)}
     (output / "candidate.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
     print(f"ZIP={archive}\nBUILD_COMPLETE=1", flush=True)
 

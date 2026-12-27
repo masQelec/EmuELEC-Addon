@@ -15,8 +15,8 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def receipt(directory, arch):
-    binary = directory / "retroarch"
+def receipt(directory, arch, filename="retroarch"):
+    binary = directory / filename
     if binary.is_symlink() or not binary.is_file():
         raise ValueError("Invalid RetroArch binary")
     data = binary.read_bytes()
@@ -43,6 +43,8 @@ def needed(path):
 
 def verified_bytes(directory, arch, reference=None):
     expected, data = receipt(directory, arch)
+    if b"MASQELEC_VULKAN_MENU_V1" in data:
+        raise ValueError("Experimental Vulkan binary cannot replace GLES")
     path = directory / "retroarch-build.json"
     if path.is_symlink() or json.loads(path.read_bytes()) != expected:
         raise ValueError("Incorrect RetroArch build receipt")

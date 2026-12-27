@@ -407,7 +407,8 @@ def retroarch(command, content, workspace, home, environment, engine, profile, r
         return run_retroarch(command, content, workspace, environment, run, bios,
                              workspace_root or home, portable, home=home,
                              video_selection=video_selection, local_progress=local_progress,
-                             engine=engine, pause_asset=pause_asset)
+                             engine=engine, pause_asset=pause_asset,
+                             asset_root=asset_root, asset_records=asset_records)
 
 
 def broker_gba_save_paths(workspace):
@@ -487,8 +488,38 @@ def n64_core_options(workspace, workspace_root):
     return path
 
 
+def graphics_launch(command, environment, requested, engine, selection, root, records, pause_asset):
+    from graphics_policy import resolve
+    from vulkan_runtime import (ENGINE, eligible, environment_for, firmware_mali,
+                                validate, physical_display)
+    command = list(command)
+    environment = environment_for(environment)
+    if requested != "vulkan":
+        # Auto is deliberately GLES until the experimental device gate passes.
+        return command, environment, resolve(requested)[0]
+    renderer = "gles"
+    reason = "platform-or-engine"
+    if root is not None and records is not None and selection is not None:
+        platform = (root / "platform.txt").read_text().strip() if (root / "platform.txt").is_file() else ""
+        if eligible(platform, selection[0], engine):
+            reason = "missing-experimental-engine"
+            if validate(root, records, platform, artifacts):
+                # Disallow a test launch that would lose the configured independent menu.
+                reason = "pause-controller-or-display"
+                if pause_asset is not None and environment.get("MASQELEC_PAUSE_HOTKEYS") and physical_display():
+                    mali = firmware_mali(elf)
+                    reason = "firmware-egl"
+                    if mali is not None:
+                        command[0] = str(root / ENGINE)
+                        environment = environment_for(environment, root, mali)
+                        renderer, reason = resolve(requested, available=("gles", "vulkan"))
+    print(f"R23 GRAPHICS requested={requested} effective={renderer} reason={reason}", flush=True)
+    return command, environment, renderer
+
+
 def run_retroarch(command, content, workspace, environment, run, bios, workspace_root, portable, *,
-                  home=None, video_selection=None, local_progress=False, engine=None, pause_asset=None):
+                  home=None, video_selection=None, local_progress=False, engine=None, pause_asset=None,
+                  asset_root=None, asset_records=None):
     remaps = workspace / "remaps"
     remaps.mkdir(mode=0o700, exist_ok=True)
     directory(remaps, workspace_root)
@@ -539,6 +570,12 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
             native = {}
             print("EmuELEC: preferencias de vídeo ES no válidas", flush=True)
         extra.write(launch_directives(legacy, native))
+        command, environment, renderer = graphics_launch(
+            command, environment, native.get("renderer", "auto"), engine,
+            video_selection, asset_root, asset_records, pause_asset)
+        if renderer == "vulkan":
+            extra.write('video_driver = "vulkan"\nvideo_context_driver = "khr_display"\n'
+                        'video_threaded = "false"\n')
         extra.flush()
         save, state = workspace / "game.srm", workspace / "game.state"
         broker_gba = portable and content is not None and Path(content).name == "content.gba"
@@ -736,6 +773,8 @@ def main():
         for name in engine_plan["sha256"]:
             is_elf = name in native_elfs or name.startswith(("cores/", "bin/"))
             artifacts(root, engine_plan["sha256"], name, abi if is_elf else None)
+        from vulkan_runtime import validate as validate_vulkan
+        validate_vulkan(root, engine_plan["sha256"], engine_plan["platform"], artifacts)
         print(json.dumps({"platform": engine_plan["platform"],
                           "sources": [source.identity for source in available],
                           "entries": len(entries),

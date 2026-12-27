@@ -31,6 +31,9 @@ mkdir -p "$out/src" "$out/tmp" "$out/tools"
 export TMPDIR="$out/tmp"
 tar -xf "$lab/sources/$archive" --strip-components=1 -C "$out/src"
 patch --batch --forward --fuzz=0 -p1 -d "$out/src" < "$tools/src/retroarch-r23.patch"
+if [[ -n "$provider" ]]; then
+  patch --batch --forward --fuzz=0 -p1 -d "$out/src" < "$tools/src/retroarch-vulkan-menu.patch"
+fi
 export R05_SDL_PREFIX="$sdl"
 cat > "$out/tools/pkg-config" <<'WRAPPER'
 #!/usr/bin/env bash
@@ -81,13 +84,10 @@ else
 from pathlib import Path
 import json
 import sys
-from retroarch_overlay import receipt, digest
+from vulkan_overlay import engine_receipt
 from vulkan_provider import verified_build_provider
 out, provider = map(Path, sys.argv[1:])
-information, _ = receipt(out / "src", "ne")
-assert digest((out / "retroarch-vulkan").read_bytes()) == information["sha256"]
-information["mode"] = "experimental-khr-display"
-information["provider"] = verified_build_provider(provider)
+information, _ = engine_receipt(out, verified_build_provider(provider))
 with (out / "vulkan-engine-build.json").open("x") as file:
     json.dump(information, file, indent=2, sort_keys=True)
     file.write("\n")

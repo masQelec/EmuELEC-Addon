@@ -16,7 +16,8 @@ PLATFORM_PATCH = PATCH.with_name("catalog-platforms.patch")
 MEDIA_PATCH = PATCH.with_name("editorial-image.patch")
 R21_PATCH = PATCH.with_name("frontend-r21.patch")
 R23_PATCH = PATCH.with_name("frontend-r23.patch")
-PATCHES = (PATCH, PLATFORM_PATCH, MEDIA_PATCH, R21_PATCH, R23_PATCH)
+R24_PATCH = PATCH.with_name("frontend-r24-graphics.patch")
+PATCHES = (PATCH, PLATFORM_PATCH, MEDIA_PATCH, R21_PATCH, R23_PATCH, R24_PATCH)
 SCRAPER_UNITS = ("HttpReq.cpp", "ScreenScraper.cpp", "Scraper.cpp", "ScraperSearchComponent.cpp",
                  "GuiScraperStart.cpp")
 UNITS = SCRAPER_UNITS + ("FileData.cpp", "SystemData.cpp", "ViewController.cpp", "ImageIO.cpp",

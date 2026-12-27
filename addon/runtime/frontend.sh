@@ -115,6 +115,19 @@ run_es() {
     MASQELEC_PREPARE_LABEL=$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" prepare)
     MASQELEC_RETURN_LABEL=$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" return)
     export MASQELEC_PREPARE_LABEL MASQELEC_RETURN_LABEL
+    IFS='|' read -r MASQELEC_VIDEO_GROUP MASQELEC_VIDEO_AUTO MASQELEC_VIDEO_AUTO_FULL \
+        MASQELEC_VIDEO_INHERIT MASQELEC_VIDEO_FULL MASQELEC_VIDEO_CORE MASQELEC_VIDEO_VSYNC \
+        MASQELEC_VIDEO_RENDERER MASQELEC_VIDEO_VULKAN <<EOF
+$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" video)
+EOF
+    export MASQELEC_VIDEO_GROUP MASQELEC_VIDEO_AUTO MASQELEC_VIDEO_AUTO_FULL MASQELEC_VIDEO_INHERIT
+    export MASQELEC_VIDEO_FULL MASQELEC_VIDEO_CORE MASQELEC_VIDEO_VSYNC MASQELEC_VIDEO_RENDERER MASQELEC_VIDEO_VULKAN
+    unset MASQELEC_VULKAN_EXPERIMENT
+    if [ "$(cat "$root/platform.txt")" = Amlogic-ne.aarch64 ] &&
+       [ -x "$root/vulkan-runtime/retroarch-vulkan" ] &&
+       [ -f "$root/vulkan-runtime/receipt.json" ]; then
+        export MASQELEC_VULKAN_EXPERIMENT=1
+    fi
     # The pinned native ES initializes gettext from ./locale/lang. Keep all
     # locale changes in this child only and preserve the user's language choice.
     if [ -r "$root/bin/locale/lang/es_ES/LC_MESSAGES/emulationstation2.mo" ] &&

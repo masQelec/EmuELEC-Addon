@@ -53,7 +53,8 @@ def directives(values):
 # through verbatim to RetroArch.  Old preferences.json remains authoritative
 # for its existing fields unless a user explicitly selects an ES override.
 VIDEO_KEYS = {"ratio": {"full", "core", "4/3", "16/9"},
-              "integerscale": {"0", "1"}, "smooth": {"0", "1"}, "vsync": {"0", "1"}}
+              "integerscale": {"0", "1"}, "smooth": {"0", "1"}, "vsync": {"0", "1"},
+              "renderer": {"auto", "gles", "vulkan"}}
 ES_CONFIG_LIMIT = 4 * 1024 * 1024
 
 

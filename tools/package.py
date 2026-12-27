@@ -32,7 +32,7 @@ LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
 REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
 FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
-FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch")
+FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch")
 
 ES_PO = "locale/lang/es_ES/LC_MESSAGES/emulationstation2.po"
 ES_PO_BLOB = "de476207ff585ddd89e7fb54b8000e1cc65a6023"
@@ -286,11 +286,15 @@ def main():
     parser.add_argument("--pce-build", type=Path, help="explicit verified Beetle PCE Fast build")
     parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
     parser.add_argument("--retroarch-build", required=True, type=Path, help="verified R23 engine build")
+    parser.add_argument("--vulkan-provider", type=Path, help="explicit clean ARM64 provider")
+    parser.add_argument("--retroarch-vulkan-build", type=Path, help="NE-only experimental engine")
     parser.add_argument("--native-runtime", type=Path, help="accredited local R12 ARM64 runtime (NG pilot)")
     parser.add_argument("--native-runtime-manifest-sha256")
     parser.add_argument("--native-launcher", type=Path, help="locally rebuilt static ARM64 launcher")
     parser.add_argument("--native-launcher-sha256")
     args = parser.parse_args()
+    if args.retroarch_vulkan_build and (not args.vulkan_provider or args.arch != "ne"):
+        parser.error("Experimental Vulkan engine requires NE and an explicit provider")
     native_args = (args.native_runtime, args.native_runtime_manifest_sha256,
                    args.native_launcher, args.native_launcher_sha256)
     if any(native_args) and not all(native_args):
@@ -317,6 +321,12 @@ def main():
     verify_tree(base, records)
     from retroarch_overlay import verified_bytes as retroarch_bytes
     retroarch = retroarch_bytes(args.retroarch_build.resolve(strict=True), args.arch, base / "bin/retroarch")
+    vulkan = {}
+    if args.vulkan_provider:
+        from vulkan_overlay import verified_files as vulkan_files
+        vulkan = vulkan_files(args.vulkan_provider.resolve(strict=True),
+                              args.retroarch_vulkan_build.resolve(strict=True) if args.retroarch_vulkan_build else None,
+                              args.arch, base / "bin/retroarch")
     frontend = frontend_bytes(args.frontend_build.resolve(strict=True), args.arch)
     locales = frontend_locales(args.es_source.resolve(strict=True))
     records = {name: digest for name, digest in records.items()
@@ -384,6 +394,15 @@ def main():
             install_data(out, records, name, data)
             (out / name).chmod(0o755 if name in EXECUTABLES else 0o644)
         print("NATIVE_RUNTIME_NG_OVERLAY=PASS", flush=True)
+    if vulkan:
+        from vulkan_runtime import ENGINE
+        for name, data in vulkan.items():
+            if name in records or name in registry["sha256"]:
+                raise ValueError(f"Vulkan runtime overlay collision: {name}")
+            install_data(out, records, name, data)
+            (out / name).chmod(0o755 if name == ENGINE else 0o644)
+            registry["sha256"][name] = records[name]
+        print("PRIVATE_VULKAN_OVERLAY=PASS", flush=True)
     install_pause_assets(out, records, registry)
     install_data(out, records, registry_name,
                  (json.dumps(registry, indent=2, sort_keys=True) + "\n").encode())

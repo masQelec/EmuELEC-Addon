@@ -1,0 +1,21 @@
+--- a/runloop.c
++++ b/runloop.c
+@@ -5637,7 +5637,8 @@
+       && !(runloop_st->flags & RUNLOOP_FLAG_PAUSED)
+       && !native_menu && focused
+       && video_st->data && video_st->current_video
+-      && string_is_equal(video_st->current_video->ident, "gl")
++      && (string_is_equal(video_st->current_video->ident, "gl")
++          || string_is_equal(video_st->current_video->ident, "vulkan"))
+       && !VIDEO_DRIVER_IS_THREADED_INTERNAL(video_st)
+       && video_st->frame_cache_data
+       && video_st->poke && video_st->poke->set_texture_enable && video_st->poke->set_texture_frame;
+@@ -5692,6 +5693,8 @@
+       mq_open(&mq_state, core_serialize_size() > 0 && !settings->bools.savestate_auto_index, buttons);
+       dirty = true;
+       RARCH_LOG("MASQELEC_UNIVERSAL_MENU_V1 opened\n");
++      if (string_is_equal(video_st->current_video->ident, "vulkan"))
++         RARCH_LOG("MASQELEC_VULKAN_MENU_V1 opened\n");
+    }
+    else if (!owner_found)
+    {

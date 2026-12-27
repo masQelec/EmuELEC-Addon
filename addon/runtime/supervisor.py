@@ -1022,6 +1022,14 @@ def verify_trusted_install(root, *, pilot=False):
                           "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
                           "runtime/cloud_pilot.py", "runtime/cloud_navigation.py", "runtime/remote_content.py",
                           "runtime/direct_content.py", "runtime/arcade_cache.py"))
+    for name in ("runtime/graphics_policy.py", "runtime/vulkan_runtime.py"):
+        if (root / name).exists() or (root / name).is_symlink():
+            paths.append(name)
+    if os.path.lexists(root / "vulkan-runtime"):
+        paths.extend(("vulkan-runtime/receipt.json", "vulkan-runtime/icd.json",
+                      "vulkan-runtime/lib/libvulkan.so.1", "vulkan-runtime/lib/libvulkan_panfrost.so"))
+        if os.path.lexists(root / "vulkan-runtime/retroarch-vulkan"):
+            paths.append("vulkan-runtime/retroarch-vulkan")
     if (root / "native-runtime/receipt.json").is_file():
         paths.extend(("runtime/native_session.py", "runtime/native_runtime.py",
                       "native-runtime/receipt.json", "runtime/native-galaxy-launch"))

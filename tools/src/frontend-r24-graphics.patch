@@ -1,0 +1,44 @@
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -3824,17 +3824,36 @@
+ 			}
+ 		});
+ 	};
+-	menu->addGroup("VIDEO (LIBRETRO)");
+-	const std::string inherited = global ? "AUTO (PREDETERMINADO)" : "HEREDAR";
++	auto label = [](const char* key, const char* fallback) {
++		const char* value = std::getenv(key);
++		return std::string(value && *value ? value : fallback);
++	};
++	menu->addGroup(label("MASQELEC_VIDEO_GROUP", "Video (Libretro)"));
++	const std::string inherited = global ? label("MASQELEC_VIDEO_AUTO", "Automatic") :
++		label("MASQELEC_VIDEO_INHERIT", "Inherit");
+ 	add(_("GAME ASPECT RATIO"), "ratio",
+-		{{global ? "AUTO (PANTALLA COMPLETA)" : inherited, "auto"}, {"PANTALLA COMPLETA", "full"}, {"ORIGINAL (NÚCLEO)", "core"},
+-		 {"4:3", "4/3"}, {"16:9", "16/9"}});
++		{{global ? label("MASQELEC_VIDEO_AUTO_FULL", "Automatic (fullscreen)") : inherited, "auto"},
++		 {label("MASQELEC_VIDEO_FULL", "Fullscreen"), "full"},
++		 {label("MASQELEC_VIDEO_CORE", "Original (core)"), "core"}, {"4:3", "4/3"}, {"16:9", "16/9"}});
+ 	add(_("INTEGER SCALING (PIXEL PERFECT)"), "integerscale",
+ 		{{inherited, "auto"}, {_("ON"), "1"}, {_("OFF"), "0"}});
+ 	add(_("SMOOTH GAMES (BILINEAR FILTERING)"), "smooth",
+ 		{{inherited, "auto"}, {_("ON"), "1"}, {_("OFF"), "0"}});
+-	add("SINCRONIZACIÓN VERTICAL (VSYNC)", "vsync",
++	add(label("MASQELEC_VIDEO_VSYNC", "Vertical synchronization (VSync)"), "vsync",
+ 		{{inherited, "auto"}, {_("ON"), "1"}, {_("OFF"), "0"}});
++	// The admitted experiment is NE SNES only. A global choice is valid,
++	// but every other core stays GLES; it never exposes an unsupported Vulkan core.
++	if (std::getenv("MASQELEC_VULKAN_EXPERIMENT") &&
++		(global || scope == "snes" || scope.find("snes[") == 0))
++	{
++		std::vector<std::pair<std::string, std::string>> renderers;
++		if (!global)
++			renderers.emplace_back(label("MASQELEC_VIDEO_INHERIT", "Inherit"), "inherit");
++		renderers.emplace_back(label("MASQELEC_VIDEO_AUTO", "Automatic"), "auto");
++		renderers.emplace_back("OpenGL ES", "gles");
++		renderers.emplace_back(label("MASQELEC_VIDEO_VULKAN", "Vulkan (experimental)") + (global ? " - SNES" : ""), "vulkan");
++		add(label("MASQELEC_VIDEO_RENDERER", "Graphics backend"), "renderer", renderers);
++	}
+ }
+ 
+ void GuiMenu::openGamesSettings() 

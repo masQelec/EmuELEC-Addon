@@ -75,10 +75,26 @@ def translator(language, locale_dir=None):
         return table.get(message, message) if translated == message else translated
     return translate
 
+VIDEO_LABELS = ("Video (Libretro)", "Automatic", "Automatic (fullscreen)", "Inherit",
+                "Fullscreen", "Original (core)", "Vertical synchronization (VSync)",
+                "Graphics backend", "Vulkan (experimental)")
+
+
+def video_labels(language):
+    translate = translator(language)
+    labels = [translate(label) for label in VIDEO_LABELS]
+    if any(not label or any(char in label for char in "|\r\n") for label in labels):
+        return "|".join(VIDEO_LABELS)
+    return "|".join(labels)
+
+
 if __name__ == "__main__":
     import sys
     sys.path.insert(0, str(Path(__file__).absolute().parent))
     labels = {"prepare": "Preparing game...", "return": "Returning to Kodi..."}
+    if sys.argv[1:] == ["video"]:
+        print(video_labels(profile_language()))
+        sys.exit(0)
     if len(sys.argv) != 2 or sys.argv[1] not in labels:
         sys.exit(2)
     print(translator(profile_language())(labels[sys.argv[1]]))
