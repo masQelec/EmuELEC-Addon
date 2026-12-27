@@ -9,6 +9,9 @@ mkdir -p "$out"
 (
  cd "$lab"
  source "$lab/scripts/cross-env.sh" ng
+ export STRIP="$sdk/bin/$tuple-strip"
+ test -x "$STRIP"
+ echo "NG_STRIP=$STRIP"
  bash "$tools/build-launcher.sh" ng-dual "$out/seccomp-launch"
 )
 (
