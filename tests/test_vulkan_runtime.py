@@ -101,6 +101,10 @@ class GraphicsRuntime(unittest.TestCase):
             file = home / "prototype.conf"
             file.write_text('global.renderer=vulkan\nsnes.renderer=gles\n'
                             f'snes["{token}.game"].renderer=auto\n')
+            file.chmod(0o664)
+            with self.assertRaisesRegex(ValueError, "Unsafe native video preferences"):
+                native_values(home, "snes", token)
+            file.chmod(0o600)
             self.assertEqual(native_values(home, "snes", token)["renderer"], "auto")
             self.assertEqual(native_values(home, "snes", "2" * 64)["renderer"], "gles")
             self.assertEqual(native_values(home, "nes", token)["renderer"], "vulkan")
