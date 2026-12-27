@@ -848,7 +848,20 @@ def main():
         return launch_selection(token)
     if entry.source == "native-local":
         from gaming_catalog import launch_selection
-        return launch_selection(token, credential_path=native_credential)
+        from native_i18n import asset_language, profile_language
+        from native_pause_skin import generate, publish
+        with ExitStack() as assets:
+            try:
+                language = profile_language(home)
+                name = f"resources/locale/{asset_language(language)}/pause-menu.mask"
+                atlas = artifacts(root, engine_plan["sha256"], name)
+                with native_credential.open("rb") as stream:
+                    credential = json.loads(stream.read(4097))
+                data = generate(home, root, atlas, language)
+                assets.enter_context(publish(run_dir, credential["secret"], data))
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+                print("R25 NATIVE_PAUSE=FALLBACK", flush=True)
+            return launch_selection(token, credential_path=native_credential)
     local_phase("VERIFYING_LOCAL")
     source, = (item for item in available if item.identity == entry.source)
     game_profile = {} if admitted == "USB" else settings.get("games", {}).get(token, {})

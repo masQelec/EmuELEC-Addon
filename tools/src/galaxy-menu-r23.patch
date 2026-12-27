@@ -1,6 +1,14 @@
 --- a/src/platform/native_home_menu.cpp
 +++ b/src/platform/native_home_menu.cpp
-@@ -19,6 +19,7 @@
+@@ -4,6 +4,7 @@
+ #include <revolution/gx.h>
+ #include <array>
++#include <cstdio>
+ #include <cstring>
+ #include <stdexcept>
+ #include <thread>
+ 
+@@ -19,6 +20,7 @@
      switch(c){
      case 'C':return{14,17,16,16,16,17,14};case 'F':return{31,16,16,30,16,16,16};case 'N':return{17,25,25,21,19,19,17};case 'O':return{14,17,17,17,17,17,14};
      case 'A':return{14,17,17,31,17,17,17};case 'D':return{30,17,17,17,17,17,30};
@@ -8,9 +16,45 @@
      case 'E':return{31,16,16,30,16,16,31};case 'I':return{31,4,4,4,4,4,31};
      case 'M':return{17,27,21,21,17,17,17};case 'P':return{30,17,17,30,16,16,16};
      case 'R':return{30,17,17,30,20,18,17};case 'S':return{15,16,16,14,1,1,30};
-@@ -59,12 +60,16 @@
+@@ -59,12 +61,52 @@
          for(auto point:std::array<std::array<float,2>,6>{{{x,y},{x+width,y},{x+width,y+height},{x,y},{x+width,y+height},{x,y+height}}})result.push_back({point[0],point[1],color[0],color[1],color[2],255});
      };
++    // R25 native pause: only bounded RGB rectangles, never theme paths or code.
++    struct Rect { unsigned x,y,w,h; std::array<u8,3> rgb; };
++    using Frames=std::array<std::vector<Rect>,5>;
++    static const Frames themed=[]() -> Frames {
++        Frames frames;
++        auto* file=std::fopen("pause-native.bin","rb");
++        if(!file)return {};
++        struct Close { std::FILE* file; ~Close(){std::fclose(file);} } close{file};
++        unsigned char header[8];
++        if(std::fread(header,1,8,file)!=8||std::memcmp(header,"MQGEOM1",8)!=0)return {};
++        for(auto& frame:frames){
++            unsigned char count[4];
++            if(std::fread(count,1,4,file)!=4||count[2]||count[3])return {};
++            const unsigned n=unsigned(count[0])|(unsigned(count[1])<<8);
++            if(!n||n>10000)return {};
++            frame.reserve(n);
++            for(unsigned i=0;i<n;++i){
++                unsigned char b[11];
++                if(std::fread(b,1,11,file)!=11)return {};
++                auto le=[&](unsigned j){return unsigned(b[j])|(unsigned(b[j+1])<<8);};
++                Rect r{le(0),le(2),le(4),le(6),{b[8],b[9],b[10]}};
++                if(!r.w||!r.h||r.x+r.w>640||r.y+r.h>360)return {};
++                frame.push_back(r);
++            }
++        }
++        if(std::fgetc(file)!=EOF||std::ferror(file))return {};
++        return frames;
++    }();
++    const unsigned frame=menu.confirming&&menu.focus>0?menu.focus+2:menu.focus;
++    if(frame<themed.size()&&!themed[frame].empty()){
++        result.reserve(themed[frame].size()*6);
++        for(const auto& r:themed[frame])
++            rectangle(-1.f+2.f*r.x/640.f,1.f-2.f*(r.y+r.h)/360.f,
++                      2.f*r.w/640.f,2.f*r.h/360.f,r.rgb);
++        return result;
++    }
      auto text=[&](const char* value,float center_y){
 -        const float wide=galaxy::platform::wide_screen_width()==832?.75f:608.f/float(galaxy::platform::wide_screen_width());const float dx=menu.wide?.025f*wide:.025f;constexpr float dy=.035f;const auto length=std::strlen(value);const float start=-float(length*6-1)*dx*.5f;
 +        const float wide=galaxy::platform::wide_screen_width()==832?.75f:608.f/float(galaxy::platform::wide_screen_width());const float dx=menu.wide?.019f*wide:.019f;constexpr float dy=.035f;const auto length=std::strlen(value);const float start=-float(length*6-1)*dx*.5f;

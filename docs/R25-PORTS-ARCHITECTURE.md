@@ -134,3 +134,24 @@ tema. La textura no implementa animaciones, nueve parches ni disposición
 arbitraria de ES. El adaptador gráfico del port nativo sigue pendiente de
 integrar y compilar contra su fuente acreditada; no se cambia el motor ni
 el idioma de Galaxy desde este bloque. No se cambia Cloud.
+
+### R25-B.3 — adaptador gráfico del menú nativo
+
+El frontend prepara el atlas localizado acreditado y el tema ES seleccionado
+con el mismo resolvedor que RetroArch. El port recibe cinco cuadros de
+rectángulos RGB (tres focos, confirmación de reinicio o salida), en el formato
+`MQGEOM1` de 640×360. La transferencia usa exclusivamente el directorio
+privado de ejecución y el secreto de la selección vigente; el supervisor
+valida tamaño, propietario, permisos, montaje y geometría antes de copiar
+un archivo de solo lectura al carril RAM del juego. No se admiten rutas,
+código ni directivas en el formato; el adaptador C++ vuelve a verificarlo.
+Cada cuadro tiene como máximo 10.000 rectángulos (60.000 vértices GX).
+Si el fichero falta o no es válido se conserva el menú incorporado.
+La imagen de fondo se muestrea a 80×60 y el atlas de texto mantiene su
+resolución; no son equivalentes a una textura GX de resolución completa.
+
+El mecanismo no sustituye los controles HOME/A/B existentes ni añade acciones
+que el motor no soporta. En confirmación A acepta y B cancela. No modifica
+`saves/settings.txt`, el contenido, las partidas, Cloud ni el perfil de audio.
+El adaptador se compila con el motor nativo; la compatibilidad de GPU y el
+resultado visual quedan sujetos a la prueba real NG y NE, respectivamente.

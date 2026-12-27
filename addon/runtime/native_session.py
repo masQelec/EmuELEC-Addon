@@ -688,6 +688,13 @@ class NativeSession(Session):
             self.content.check_live()
 
     def start_native(self, platform, lane, binds):
+        from native_pause_skin import NAME, RUNTIME, key, stage
+        try:
+            if (RUNTIME / key(self.secret)).is_file():
+                stage(RUNTIME, self.secret, lane, frontend_identity(platform))
+                print("R25 NATIVE_PAUSE=THEMED", flush=True)
+        except (OSError, ValueError, RuntimeError):
+            print("R25 NATIVE_PAUSE=FALLBACK", flush=True)
         from controller_profiles import optional_mapping
         mapping = optional_mapping(DATA.parents[1])
         if mapping:
@@ -708,6 +715,8 @@ class NativeSession(Session):
             options = [opt + f" {lane / 'state'}" if opt.startswith("--property=ReadWritePaths=") else opt
                        for opt in options]
             state = f" {lane / 'state'}"
+        if (lane / NAME).is_file():
+            state += f" {lane / NAME}"
         platform.call("/usr/bin/systemd-run", f"--unit={UNIT}", *options,
                       *(f"--property=DeviceAllow=/dev/fb{index} rw" for index in (1, 2, 3)),
                       "--property=BindsTo=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
