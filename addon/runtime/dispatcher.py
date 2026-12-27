@@ -492,15 +492,15 @@ def run_retroarch(command, content, workspace, environment, run, bios, workspace
     if any(char in str(workspace) + str(captures) for char in '\r\n"\\'):
         raise ValueError("Workspace cannot be expressed as a RetroArch setting")
     core_options = n64_core_options(workspace, workspace_root) if engine == "mupen64plus-next" else None
+    from native_i18n import profile_language, retroarch_language
+    language = retroarch_language(profile_language(profile_home))
     with tempfile.NamedTemporaryFile(mode="w", dir=workspace, suffix=".cfg") as extra:
         extra.write(f'system_directory = "{bios}"\n'
                     f'savefile_directory = "{workspace}"\nsavestate_directory = "{workspace}"\n'
                     f'input_remapping_directory = "{remaps}"\n'
                     'savefiles_in_content_dir = "false"\nsavestates_in_content_dir = "false"\n'
                     'config_save_on_exit = "false"\nnetwork_cmd_enable = "false"\n'
-                    # RetroArch's RETRO_LANGUAGE_SPANISH is 3. Apply to USB and Cloud
-                    # without changing pinned core/base configuration checksums.
-                    'user_language = "3"\n'
+                    f'user_language = "{language}"\n'
                     'sort_savefiles_enable = "false"\nsort_savestates_enable = "false"\n'
                     'input_menu_toggle_gamepad_combo = "4"\ninput_quit_gamepad_combo = "0"\n'
                     'quit_press_twice = "true"\n')

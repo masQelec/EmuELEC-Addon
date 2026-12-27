@@ -1,5 +1,15 @@
 # Estado de EmuELEC
 
+## R23-FIX — integración de idioma y transición (27/12/2026)
+
+- Continúa el desarrollo sobre 1.0.28. No se publica todavía un ZIP 1.0.29.
+- Se elimina el español fijo de RetroArch; la sesión toma `system.language` del perfil privado y lo convierte según el enum de la revisión fijada. SNES/Snes9x utiliza la misma ruta de lanzamiento Libretro, sin nuevo motor ni cambio gráfico.
+- Se empaquetan los catálogos de ES que existan en su árbol fijado. Las cadenas nuevas de EmuELEC tienen catálogo común de inglés, español, francés, alemán, italiano, portugués (Portugal/Brasil), catalán y gallego; otras lenguas usan inglés para estas cadenas hasta incorporar su traducción. No se cambian las traducciones de Kodi ni los guardados del port.
+- Se reutiliza el fondo de inicio acreditado. Variantes BGRA de texto comprimidas, lectura acotada, sin caché temporal en /run. El supervisor presenta un fondo neutro al liberar Kodi; el frontend no privilegiado añade su texto en el idioma seleccionado. El parche ES conserva el fondo de inicio hasta cerrar su splash y mantiene la salida confirmada a Kodi; compilación y transición física pendientes.
+- El validador Vulkan exige ahora los dos SHA256 explícitos de los artefactos acreditados. No activa Vulkan ni admite otra ABI. VK27C/VK31 tienen evidencia física de sonda, no conformidad Vulkan ni homologación de todos los motores.
+- Pruebas dirigidas: 49 PASS en el entorno de trabajo; aplicación del parche ES contra los extractos R21 suministrados PASS. La regresión completa anterior y posterior presenta limitaciones del entorno (fuentes Ubuntu ausentes, montaje raíz no acreditado y sockets AF_UNIX bloqueados); no se declara PASS integral. La traducción de Galaxy y el menú universal dentro de motores siguen pendientes de implementación/acreditación física; se mantiene intacto el menú original de RetroArch.
+- Próximo: consolidar los adaptadores del menú universal y perfiles gráficos ARM32/ARM64, obtener el build limpio de PanVK publicado y generar candidatos NG/NE con los recibos definitivos; no se instala ni se distribuye esta revisión intermedia.
+
 ## R23 — candidato 1.0.26 (26/12/2026)
 
 - Traducción Hotkey ES a GUIDE de SDL2, salida RetroArch con diálogo y launcher Galaxy con el mismo mapa.

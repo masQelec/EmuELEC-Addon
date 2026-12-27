@@ -1,32 +1,68 @@
---- a/es-core/src/Window.h
-+++ b/es-core/src/Window.h
-@@ -78,0 +79 @@
-+	void beginKodiReturn();
+diff --git a/es-app/src/FileData.cpp b/es-app/src/FileData.cpp
+index 61cb6eb..97156ce 100644
+--- a/es-app/src/FileData.cpp
++++ b/es-app/src/FileData.cpp
+@@ -782 +782,4 @@ bool FileData::launchGame(Window* window, LaunchGameOptions options)
+-			window->renderSplashScreen("Preparando juego…");
++		{
++			const char* label = std::getenv("MASQELEC_PREPARE_LABEL");
++			window->renderSplashScreen(label ? label : "Preparing game...");
++		}
+diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
+index 191d931..0ed8c77 100644
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -5481,0 +5482 @@ void GuiMenu::openQuitMenu_static(Window *window, bool quickAccessMenu, bool ani
++					const char* label = std::getenv("MASQELEC_RETURN_LABEL");
+@@ -5483,2 +5484,2 @@ void GuiMenu::openQuitMenu_static(Window *window, bool quickAccessMenu, bool ani
+-						window->setCustomSplashScreen(background, "Volviendo a Kodi…");
+-					window->renderSplashScreen("Volviendo a Kodi…");
++						window->setCustomSplashScreen(background, label ? label : "Returning to Kodi...");
++					window->beginKodiReturn();
+diff --git a/es-core/src/Window.cpp b/es-core/src/Window.cpp
+index 6140efb..4fb39d2 100644
 --- a/es-core/src/Window.cpp
 +++ b/es-core/src/Window.cpp
-@@ -35,0 +36,4 @@
+@@ -11,0 +12 @@
++#include <cstdlib>
+@@ -35,0 +37,5 @@
 +// Process-local latch: ES exits after confirming the Kodi return.
 +// Do not change Window layout: the pinned objects share this ABI.
 +static bool returningToKodi = false;
++static bool startupSplash = true;
 +
-@@ -667,0 +672,5 @@
+@@ -667,0 +674,5 @@ void Window::render()
 +	if (returningToKodi)
 +	{
 +		renderSplashScreen(1.f, false);
 +		return;
 +	}
-@@ -968 +977,8 @@
+@@ -931,0 +943,5 @@ std::string Window::getCustomSplashScreenImage() {
++  // Use one approved addon background throughout native ES initialization.
++  if (startupSplash && std::getenv("MASQELEC_KODIELEC_MODE"))
++    if (const char* background = std::getenv("MASQELEC_RETURN_BACKGROUND"))
++      if (Utils::FileSystem::exists(background))
++        return background;
+@@ -943 +959 @@ void Window::setCustomSplashScreen(std::string imagePath, std::string customText
+-	if (!Utils::FileSystem::exists(imagePath))
++	if ((startupSplash && std::getenv("MASQELEC_KODIELEC_MODE")) || !Utils::FileSystem::exists(imagePath))
+@@ -968 +984,12 @@ void Window::closeSplashScreen()
 -	mSplash = nullptr;
 +	if (!returningToKodi)
++	{
++		startupSplash = false;
 +		mSplash = nullptr;
++	}
 +}
 +
 +void Window::beginKodiReturn()
 +{
 +	returningToKodi = true;
-+	renderSplashScreen(std::string("Volviendo a Kodi..."));
---- a/es-app/src/guis/GuiMenu.cpp
-+++ b/es-app/src/guis/GuiMenu.cpp
-@@ -5484 +5484 @@
--					window->renderSplashScreen("Volviendo a Kodi…");
-+					window->beginKodiReturn();
++	const char* label = std::getenv("MASQELEC_RETURN_LABEL");
++	renderSplashScreen(std::string(label ? label : "Returning to Kodi..."));
+diff --git a/es-core/src/Window.h b/es-core/src/Window.h
+index 0baa30f..2edbcba 100644
+--- a/es-core/src/Window.h
++++ b/es-core/src/Window.h
+@@ -78,0 +79 @@ public:
++	void beginKodiReturn();

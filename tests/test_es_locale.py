@@ -58,3 +58,25 @@ class SpanishLocale(unittest.TestCase):
         self.assertEqual(set(assets), {package.ES_MO, package.ES_MESSAGES})
         self.assertEqual(assets[package.ES_MO], fixture_mo())
         self.assertTrue(assets[package.ES_MESSAGES])
+
+    def test_additional_catalogs_use_pinned_commit(self):
+        from tempfile import TemporaryDirectory
+        real_run = subprocess.run
+        pin = package.FRONTEND_SOURCE
+        french = "locale/lang/fr_FR/LC_MESSAGES/emulationstation2.po"
+
+        def get(args, **kw):
+            self.assertIn(pin, " ".join(args))
+            if args[3] == "ls-tree":
+                return (french + "\0" + package.ES_PO + "\0").encode()
+            self.assertEqual(args[-1], f"{pin}:{french}")
+            return b"fixture-po"
+
+        def compile(args, **kw):
+            Path(args[2]).write_bytes(fixture_mo())
+
+        with patch.object(package, "spanish_assets", return_value={package.ES_MO: fixture_mo()}), \
+                patch.object(package.subprocess, "check_output", side_effect=get), \
+                patch.object(package.subprocess, "run", side_effect=compile):
+            assets = package.frontend_locales(Path("/fixture"))
+        self.assertIn("bin/" + french.removesuffix(".po") + ".mo", assets)

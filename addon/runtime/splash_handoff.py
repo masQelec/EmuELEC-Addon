@@ -5,6 +5,7 @@ import fcntl
 import os
 from pathlib import Path
 import stat
+import zlib
 from array import array
 
 FB_DEVICE = Path("/dev/fb0")
@@ -63,7 +64,57 @@ def write_frame(fd, image, layout):
                 raise OSError("Transferencia incompleta del fondo de EmuELEC")
 
 
-def show(assets, *, returning=False):
+def read_compressed(path, expected):
+    """Bound both encoded input and decoded output; no writable cache."""
+    with path.open("rb") as stream:
+        raw = stream.read(expected + 65537)
+    if len(raw) > expected + 65536:
+        raise ValueError("Oversized compressed transition")
+    decoder = zlib.decompressobj()
+    try:
+        data = decoder.decompress(raw, expected + 1)
+    except zlib.error as error:
+        raise ValueError("Invalid compressed transition") from error
+    if len(data) != expected or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+        raise ValueError("Invalid compressed transition size")
+    return data
+
+
+def read_localized(asset, expected, language):
+    from native_i18n import asset_language
+    locale = asset_language(language)
+    if locale == "es":
+        with asset.open("rb") as stream:
+            return stream.read(expected + 1)
+    return read_compressed(asset.parent / "locale" / locale / (asset.name + ".z"), expected)
+
+
+def splash_strip(height):
+    # The message is centered at 80% of the viewport, above the bottom edge.
+    return height * 7 // 10, height // 5
+
+
+def splash_image(assets, prefix, width, height, language):
+    if language is not None:
+        from native_i18n import asset_language
+        locale = asset_language(language)
+        if locale == "es":
+            with (assets / f"{prefix}-{width}x{height}.bgra").open("rb") as source:
+                return source.read(width * height * 4 + 1)
+    with (assets / f"background-{width}x{height}.bgra").open("rb") as source:
+        image = source.read(width * height * 4 + 1)
+    if len(image) != width * height * 4:
+        raise ValueError("Invalid transition background")
+    if language is None:
+        return image
+    top, rows = splash_strip(height)
+    strip = read_compressed(assets / "locale" / locale / f"{prefix}-{width}x{height}.bgra.z",
+                            width * rows * 4)
+    start = top * width * 4
+    return image[:start] + strip + image[start + len(strip):]
+
+
+def show(assets, *, returning=False, language="es_ES"):
     fd = os.open(FB_DEVICE, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
@@ -81,8 +132,7 @@ def show(assets, *, returning=False):
             return False
         width, height, _, _ = layout
         prefix = "return" if returning else "handoff"
-        with (assets / f"{prefix}-{width}x{height}.bgra").open("rb") as source:
-            image = source.read(width * height * 4 + 1)
+        image = splash_image(assets, prefix, width, height, language)
         write_frame(fd, image, layout)
         # Amlogic can leave this plane disabled after the previous renderer.
         # Unblank the populated OSD plane without changing the HDMI mode.

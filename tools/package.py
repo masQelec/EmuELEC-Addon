@@ -9,6 +9,8 @@ from pathlib import Path
 import shutil
 import stat
 import struct
+import re
+import zlib
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -84,6 +86,29 @@ def spanish_assets(source):
                        env=env, check=True)
         print(f"ES_SPANISH_CATALOG=PASS SHA256={hashlib.sha256(mo).hexdigest()}", flush=True)
         return {ES_MO: mo, ES_MESSAGES: messages.read_bytes()}
+
+
+def frontend_locales(source):
+    """Compile every catalogue actually present in the pinned ES tree."""
+    result = spanish_assets(source)
+    raw = subprocess.check_output(["git", "-C", str(source), "ls-tree", "-r",
+                                   "--name-only", "-z", FRONTEND_SOURCE, "locale/lang"])
+    available = sorted(set(raw.decode().split("\0")))
+    with TemporaryDirectory(prefix="emuelec-locales-") as work:
+        source_po = Path(work) / "source.po"
+        compiled = Path(work) / "catalog.mo"
+        for name in available:
+            if name == ES_PO or not re.fullmatch(
+                    r"locale/lang/[a-z]{2,3}(?:_[A-Z]{2})?/LC_MESSAGES/emulationstation2\.po", name):
+                continue
+            source_po.write_bytes(subprocess.check_output(
+                ["git", "-C", str(source), "show", f"{FRONTEND_SOURCE}:{name}"]))
+            subprocess.run(["msgfmt", "-o", str(compiled), str(source_po)], check=True)
+            data = compiled.read_bytes()
+            gettext.GNUTranslations(BytesIO(data))
+            result["bin/" + name.removesuffix(".po") + ".mo"] = data
+    print(f"ES_LOCALES={len(result) - 1}", flush=True)
+    return result
 
 
 def sha(path):
@@ -170,29 +195,71 @@ def transition_assets(fanart_path):
     """Generate bounded BGRA assets without host fonts or runtime image libraries."""
     sys.path.insert(0, str(ADDON / "runtime"))
     from arcade_progress import dimensions, MESSAGES, PHASES, SPLASH_MESSAGES, CANCEL_HINT
-    # Keep the transition panels independent of non-ASCII font glyphs.
-    for message in (*MESSAGES.values(), *SPLASH_MESSAGES.values(), CANCEL_HINT):
-        message.encode("ascii")
+    from native_i18n import translator
+    translate = translator("es_ES")
     with Image.open(fanart_path) as fanart:
         for width, height in ((1280, 720), (1920, 1080)):
             scaled = fanart.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
             dimmed = ImageEnhance.Brightness(scaled).enhance(0.78).convert("RGBA")
             font = ImageFont.load_default(size=height // 25)
             for name, message in SPLASH_MESSAGES.items():
+                message = translate(message)
                 frame = dimmed.copy()
                 ImageDraw.Draw(frame).text((width // 2, 4 * height // 5), message, font=font,
                                            fill="white", anchor="mm")
                 yield f"resources/{name}-{width}x{height}.bgra", frame.tobytes("raw", "BGRA")
             w, h = dimensions(width, height)
             for phase, message in MESSAGES.items():
+                message = translate(message)
                 panel = Image.new("RGBA", (w, h), (0, 0, 0, 255))
                 draw = ImageDraw.Draw(panel)
                 draw.text((w // 2, h // 2), message, font=ImageFont.load_default(size=h // 7),
                           fill="white", anchor="mm")
                 if phase in PHASES:
-                    draw.text((w // 2, h * 9 // 10), CANCEL_HINT,
+                    draw.text((w // 2, h * 9 // 10), translate(CANCEL_HINT),
                               font=ImageFont.load_default(size=h // 12), fill="#aaaaaa", anchor="mm")
                 yield f"resources/arcade-{phase}-{width}x{height}.bgra", panel.tobytes("raw", "BGRA")
+
+
+def localized_transition_assets(fanart_path):
+    """One neutral background per resolution; language variants are compressed
+    text strips. Decode at most one frame in RAM, without touching /run."""
+    sys.path.insert(0, str(ADDON / "runtime"))
+    from arcade_progress import dimensions, MESSAGES, PHASES, SPLASH_MESSAGES, CANCEL_HINT
+    from native_i18n import ASSET_LANGUAGES, native_catalogs, translator
+    from splash_handoff import splash_strip
+    if set(native_catalogs()) != ASSET_LANGUAGES - {"en"}:
+        raise ValueError("Native catalog and asset language mismatch")
+    languages = sorted(ASSET_LANGUAGES - {"es"})
+    with Image.open(fanart_path) as fanart:
+        for width, height in ((1280, 720), (1920, 1080)):
+            base = ImageEnhance.Brightness(fanart.convert("RGB").resize(
+                (width, height), Image.Resampling.LANCZOS)).enhance(0.78).convert("RGBA")
+            yield f"resources/background-{width}x{height}.bgra", base.tobytes("raw", "BGRA")
+            top, rows = splash_strip(height)
+            w, h = dimensions(width, height)
+            for language in languages:
+                translate = translator(language)
+                prefix = f"resources/locale/{language}/"
+                for name, message in SPLASH_MESSAGES.items():
+                    panel = base.crop((0, top, width, top + rows))
+                    draw = ImageDraw.Draw(panel)
+                    draw.text((width // 2, 4 * height // 5 - top), translate(message),
+                              font=ImageFont.load_default(size=height // 25),
+                              fill="white", anchor="mm")
+                    yield prefix + f"{name}-{width}x{height}.bgra.z", zlib.compress(panel.tobytes("raw", "BGRA"), 6)
+                for phase, message in MESSAGES.items():
+                    panel = Image.new("RGBA", (w, h), (0, 0, 0, 255))
+                    draw = ImageDraw.Draw(panel)
+                    font = ImageFont.load_default(size=h // 7)
+                    label = translate(message)
+                    if draw.textlength(label, font=font) > w * 9 // 10:
+                        raise ValueError(f"Too long transition label: {language} {phase}")
+                    draw.text((w // 2, h // 2), label, font=font, fill="white", anchor="mm")
+                    if phase in PHASES:
+                        draw.text((w // 2, h * 9 // 10), translate(CANCEL_HINT),
+                                  font=ImageFont.load_default(size=h // 12), fill="#aaaaaa", anchor="mm")
+                    yield prefix + f"arcade-{phase}-{width}x{height}.bgra.z", zlib.compress(panel.tobytes("raw", "BGRA"), 6)
 
 
 def main():
@@ -241,7 +308,7 @@ def main():
     from retroarch_overlay import verified_bytes as retroarch_bytes
     retroarch = retroarch_bytes(args.retroarch_build.resolve(strict=True), args.arch, base / "bin/retroarch")
     frontend = frontend_bytes(args.frontend_build.resolve(strict=True), args.arch)
-    locales = spanish_assets(args.es_source.resolve(strict=True))
+    locales = frontend_locales(args.es_source.resolve(strict=True))
     records = {name: digest for name, digest in records.items()
                if name not in REMOVED and not name.startswith(LEGACY_PREFIXES)
                and not (args.arch == "ne" and name in NG_ONLY)}
@@ -310,6 +377,8 @@ def main():
     install_data(out, records, registry_name,
                  (json.dumps(registry, indent=2, sort_keys=True) + "\n").encode())
     for name, data in transition_assets(out / "resources/fanart.jpg"):
+        install_data(out, records, name, data)
+    for name, data in localized_transition_assets(out / "resources/fanart.jpg"):
         install_data(out, records, name, data)
     # Each bundled theme is self-contained when copied into userdata.
     if args.iconic_theme:

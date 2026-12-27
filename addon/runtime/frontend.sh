@@ -112,6 +112,9 @@ elif [ -e "$state/.r14/profile.json" ]; then
     export MASQELEC_R14_PROFILE="$state/.r14/profile.json"
 fi
 run_es() {
+    MASQELEC_PREPARE_LABEL=$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" prepare)
+    MASQELEC_RETURN_LABEL=$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" return)
+    export MASQELEC_PREPARE_LABEL MASQELEC_RETURN_LABEL
     # The pinned native ES initializes gettext from ./locale/lang. Keep all
     # locale changes in this child only and preserve the user's language choice.
     if [ -r "$root/bin/locale/lang/es_ES/LC_MESSAGES/emulationstation2.mo" ] &&
@@ -140,6 +143,7 @@ unset MASQELEC_CATALOG MASQELEC_CATALOG_RESUME
 if [ "$mode" != --diagnostic ]; then
     export MASQELEC_CATALOG="$XDG_RUNTIME_DIR/catalog"
     dispatch="$root/runtime/dispatcher.py"
+    /usr/bin/python3 -IB "$root/runtime/arcade_progress.py" STARTING || :
     /usr/bin/python3 -IB "$dispatch" prepare
 fi
 splash=

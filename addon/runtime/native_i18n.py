@@ -1,33 +1,84 @@
-"""Translations for addon-owned native UI, independent of Kodi."""
+"""One native language selection for addon-owned UI and emulator adapters."""
 import gettext
+import json
+import os
 from pathlib import Path
 import re
+from functools import lru_cache
 
-SPANISH = {
-    "Resume": "Continuar",
-    "Save state": "Guardar estado",
-    "Load state": "Cargar estado",
-    "Save state slot": "Ranura de guardado",
-    "Restart game": "Reiniciar juego",
-    "Settings": "Configuración",
-    "Exit game": "Salir del juego",
-    "Automatic": "Automático",
-    "Cancel": "Cancelar",
-    "Confirm": "Confirmar",
-    "Pause": "Pausa",
+LOCALE = Path(__file__).resolve().parents[1] / "resources/locale"
+ASSET_LANGUAGES = frozenset(("es", "en", "fr", "de", "it", "pt", "pt_BR", "ca", "gl"))
+LANGUAGE = re.compile(r"[a-z]{2,3}(?:_[A-Z]{2})?")
+# Stable enum from the pinned RetroArch libretro.h (850cc561).
+RA_LANGUAGE = {
+    "en": 0, "ja": 1, "fr": 2, "es": 3, "de": 4, "it": 5, "nl": 6,
+    "pt_BR": 7, "pt": 8, "ru": 9, "ko": 10, "zh_TW": 11, "zh": 12,
+    "eo": 13, "pl": 14, "vi": 15, "ar": 16, "el": 17, "tr": 18,
+    "sk": 19, "fa": 20, "he": 21, "ast": 22, "fi": 23, "id": 24,
+    "sv": 25, "uk": 26, "cs": 27, "ca": 29, "en_GB": 30, "hu": 31,
+    "be": 32, "gl": 33, "nb": 34, "nn": 34, "no": 34, "ga": 35,
+    "zh_HK": 11,
 }
 
 
-def translator(language, locale_dir=None):
-    if not isinstance(language, str) or not re.fullmatch(r"[a-z]{2,3}(?:_[A-Z]{2})?", language):
+def valid(language):
+    if not isinstance(language, str) or not LANGUAGE.fullmatch(language):
         raise ValueError("Invalid UI language")
-    directory = locale_dir or Path(__file__).resolve().parents[1] / "resources/locale"
+    return language
+
+
+def profile_language(home=None):
+    """Read the private ES setting, without using the firmware/Kodi locale."""
+    from presentation import selected_language
+    from profiles import state_directory
+    try:
+        if home is None:
+            home = state_directory(os.environ["MASQELEC_DATA"])
+        return valid(selected_language(Path(home)))
+    except (OSError, ValueError, KeyError):
+        return "es_ES"
+
+
+def retroarch_language(language):
+    language = valid(language)
+    return RA_LANGUAGE.get(language, RA_LANGUAGE.get(language.split("_")[0], 0))
+
+
+@lru_cache(maxsize=4)
+def native_catalogs(directory=LOCALE):
+    path = Path(directory) / "native.json"
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(262145)
+    except FileNotFoundError:
+        return {}
+    if len(raw) > 262144:
+        raise ValueError("Oversized native language catalog")
+    return json.loads(raw)
+
+
+def asset_language(language):
+    language = valid(language)
+    return next((key for key in (language, language.split("_")[0]) if key in ASSET_LANGUAGES), "en")
+
+
+def translator(language, locale_dir=None):
+    language = valid(language)
+    directory = Path(locale_dir) if locale_dir else LOCALE
     catalog = gettext.translation("masqelec", localedir=str(directory),
                                   languages=[language], fallback=True)
+    catalogs = native_catalogs(directory)
+    table = catalogs.get(language, catalogs.get(language.split("_")[0], {}))
 
     def translate(message):
         translated = catalog.gettext(message)
-        if translated == message and language.split("_")[0] == "es":
-            return SPANISH.get(message, message)
-        return translated
+        return table.get(message, message) if translated == message else translated
     return translate
+
+if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, str(Path(__file__).absolute().parent))
+    labels = {"prepare": "Preparing game...", "return": "Returning to Kodi..."}
+    if len(sys.argv) != 2 or sys.argv[1] not in labels:
+        sys.exit(2)
+    print(translator(profile_language())(labels[sys.argv[1]]))

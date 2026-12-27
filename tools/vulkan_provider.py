@@ -10,7 +10,6 @@ from pathlib import Path
 import re
 import subprocess
 
-LOADER_SHA = "b038053e0e8ff5986a9479e1c456440358325cc07b44b5873a62fe661ac8579b"
 FILES = {"libvulkan.so.1": "libvulkan.so.1",
          "libvulkan_panfrost.so": None}
 
@@ -33,13 +32,15 @@ def inspect(path, soname):
             "needed": sorted(set(re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", report)))}
 
 
-def receipt(directory, commit, driver_sha):
+def receipt(directory, commit, driver_sha, loader_sha):
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Full driver source commit required")
     if not re.fullmatch(r"[0-9a-f]{64}", driver_sha):
         raise ValueError("Expected driver digest required")
+    if not re.fullmatch(r"[0-9a-f]{64}", loader_sha):
+        raise ValueError("Expected loader digest from the validated manifest required")
     files = {name: inspect(directory / name, soname) for name, soname in FILES.items()}
-    if files["libvulkan.so.1"]["sha256"] != LOADER_SHA:
+    if files["libvulkan.so.1"]["sha256"] != loader_sha:
         raise ValueError("Unaccredited Vulkan loader")
     if files["libvulkan_panfrost.so"]["sha256"] != driver_sha:
         raise ValueError("Vulkan driver digest mismatch")
@@ -53,6 +54,7 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("commit")
     parser.add_argument("driver_sha")
+    parser.add_argument("loader_sha", help="SHA256 from the validated VK16 loader manifest")
     args = parser.parse_args()
-    print(json.dumps(receipt(args.directory, args.commit, args.driver_sha),
+    print(json.dumps(receipt(args.directory, args.commit, args.driver_sha, args.loader_sha),
                      indent=2, sort_keys=True))

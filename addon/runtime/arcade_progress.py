@@ -18,36 +18,37 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).absolute().parent))
 
 from splash_handoff import (FB_DEVICE, GET_VARIABLE, GET_FIXED, UNBLANK,
-                            Fixed, viewport, write_frame, show as show_splash)
+                            Fixed, viewport, write_frame, show as show_splash, read_localized)
+from native_i18n import profile_language
 
 PHASES = {"VALIDATING", "CHECKING_CACHE", "FETCHING", "VERIFYING", "COMMITTING"}
 
 MESSAGES = {
-    "PREPARING_GAME": "Preparando juego...",
-    "PREPARING_CLOUD": "Comprobando recursos Cloud...",
-    "VALIDATING": "Comprobando recursos...",
-    "CHECKING_CACHE": "Comprobando recursos locales...",
-    "FETCHING": "Preparando juego...",
-    "VERIFYING": "Verificando integridad...",
-    "COMMITTING": "Finalizando preparativos...",
-    "CANCELLING": "Cancelando...",
-    "HANDOFF": "Preparando inicio...",
-    "VERIFYING_LOCAL": "Verificando archivos locales...",
-    "VERIFYING_CONTENT": "Verificando recursos del juego...",
-    "LAUNCHING": "Iniciando juego...",
-    "SAVING_GAME": "Guardando partidas...",
-    "RELEASING_GAME": "Liberando recursos del juego...",
-    "RESTORING_CATALOG": "Volviendo a EmulationStation...",
-    "CACHE_ENOSPC": "Espacio de almacenamiento insuficiente",
-    "CACHE_INTEGRITY_FAILED": "Error de integridad del contenido",
-    "CACHE_PREPARATION_TIMEOUT": "Tiempo de espera agotado",
-    "CACHE_IO_FAILED": "Error de lectura o escritura",
-    "FAILED": "No se pudo preparar el juego",
+    "PREPARING_GAME": "Preparing game...",
+    "PREPARING_CLOUD": "Checking Cloud resources...",
+    "VALIDATING": "Checking resources...",
+    "CHECKING_CACHE": "Checking local resources...",
+    "FETCHING": "Preparing game...",
+    "VERIFYING": "Verifying integrity...",
+    "COMMITTING": "Finalizing preparations...",
+    "CANCELLING": "Cancelling...",
+    "HANDOFF": "Preparing launch...",
+    "VERIFYING_LOCAL": "Verifying local files...",
+    "VERIFYING_CONTENT": "Verifying game resources...",
+    "LAUNCHING": "Launching game...",
+    "SAVING_GAME": "Saving games...",
+    "RELEASING_GAME": "Releasing game resources...",
+    "RESTORING_CATALOG": "Returning to EmulationStation...",
+    "CACHE_ENOSPC": "Insufficient storage space",
+    "CACHE_INTEGRITY_FAILED": "Content integrity error",
+    "CACHE_PREPARATION_TIMEOUT": "Preparation timed out",
+    "CACHE_IO_FAILED": "Read or write error",
+    "FAILED": "Could not prepare game",
 }
 
 # These labels become pre-rendered BGRA panels, not native ES translations.
-SPLASH_MESSAGES = {"handoff": "Iniciando EmulationStation...", "return": "Volviendo a Kodi..."}
-CANCEL_HINT = "ESC o SELECT para cancelar"
+SPLASH_MESSAGES = {"handoff": "Starting EmulationStation...", "return": "Returning to Kodi..."}
+CANCEL_HINT = "ESC or SELECT to cancel"
 ERRORS = {"CACHE_ENOSPC", "CACHE_INTEGRITY_FAILED", "CACHE_PREPARATION_TIMEOUT",
           "CACHE_IO_FAILED", "FAILED"}
 INPUT = struct.Struct("@llHHi")
@@ -101,8 +102,9 @@ def centered_frame(panel, width, height):
 
 
 class Display:
-    def __init__(self, resources):
+    def __init__(self, resources, *, language=None):
         self.resources = resources
+        self.language = language or profile_language()
         self.last = None
         self.available = True
 
@@ -134,8 +136,7 @@ class Display:
                 width, height, offset, stride = layout
                 w, h = dimensions(width, height)
                 asset = self.resources / f"arcade-{phase}-{width}x{height}.bgra"
-                with asset.open("rb") as stream:
-                    image = stream.read(w * h * 4 + 1)
+                image = read_localized(asset, w * h * 4, self.language)
                 panel = panel_frame(image, w, h, progress)
                 # Paint an opaque black screen, not a grey overlay or stale
                 # game image. Keep the compact assets; compose in memory.
@@ -209,9 +210,9 @@ class CancelInput:
 if __name__ == "__main__":
     # Called synchronously by the wrapper after wait(ES), before USB commit.
     assets = Path(__file__).absolute().parents[1] / "resources"
-    if sys.argv[1:] == ["RETURNING"]:
+    if sys.argv[1:] in (["RETURNING"], ["STARTING"]):
         try:
-            if show_splash(assets, returning=True):
+            if show_splash(assets, returning=sys.argv[1] == "RETURNING", language=profile_language()):
                 print("R21 RETURN_SCREEN", flush=True)
         except (OSError, ValueError) as error:
             print(f"EmuELEC: fondo de retorno no disponible: {error}", flush=True)

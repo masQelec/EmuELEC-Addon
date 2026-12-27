@@ -25,7 +25,7 @@ class Handoff(unittest.TestCase):
             self.assertFalse(gate.handoff_ready())
             gate.await_handoff()
 
-    def test_background_shown_before_progress_removed(self):
+    def test_progress_kept_until_kodi_releases_display(self):
         gui, kodi = Mock(), Mock()
         native = gui.DialogProgress.return_value
         window = gui.WindowDialog.return_value
@@ -41,13 +41,14 @@ class Handoff(unittest.TestCase):
         loading = entry.Loading(str)
         loading.show()
         loading.present_handoff(Path("/addon"))
-        self.assertEqual(order, ["background", "progress closed"])
+        self.assertEqual(order, [])
+        kodi.executebuiltin.assert_called_once_with("Dialog.Close(10107,true)")
         self.assertFalse(loading.cancelled)
         loading.phase("STARTING_EMULATIONSTATION")
         self.assertEqual(native.update.call_args.args[0], 100)
         loading.close()
         native.close.assert_called_once()
-        window.close.assert_called_once()
+        window.close.assert_not_called()
 
     def test_return_frame_precedes_media_release(self):
         with tempfile.TemporaryDirectory() as work:

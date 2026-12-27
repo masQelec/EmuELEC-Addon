@@ -702,7 +702,7 @@ class Systemd:
         try:
             if returning:
                 self.verify_graphics_released()
-            if show(self.root / "resources", returning=returning):
+            if show(self.root / "resources", returning=returning, language=None):
                 print("EmuELEC: fondo de regreso a Kodi presentado" if returning else
                       "EmuELEC: fondo de transición presentado", flush=True)
         except (OSError, ValueError, RuntimeError) as error:
@@ -1001,7 +1001,8 @@ def verify_trusted_install(root, *, pilot=False):
         if (root / "runtime/splash_handoff.py").is_file():
             paths.extend(("runtime/splash_handoff.py", "resources/handoff-1280x720.bgra",
                           "resources/handoff-1920x1080.bgra", "resources/return-1280x720.bgra",
-                          "resources/return-1920x1080.bgra"))
+                          "resources/return-1920x1080.bgra", "resources/background-1280x720.bgra",
+                          "resources/background-1920x1080.bgra"))
         if (root / "runtime/usb_persistence.py").is_file():
             paths.extend(("runtime/usb_persistence.py", "runtime/usb_gamelist.py",
                           "runtime/usb_collections.py",
@@ -1010,7 +1011,8 @@ def verify_trusted_install(root, *, pilot=False):
             paths.extend(("runtime/scraper_service.py", "runtime/scraper_credentials.py"))
         paths.extend(("runtime/theme_setup.py", "runtime/retro_preferences.py"))
         if (root / "runtime/arcade_progress.py").is_file() or (root / "runtime/gaming_session.py").is_file():
-            paths.append("runtime/arcade_progress.py")
+            paths.extend(("runtime/arcade_progress.py", "runtime/native_i18n.py",
+                          "resources/locale/native.json"))
         if (root / "runtime/gaming_ipc.py").is_file():
             paths.append("runtime/gaming_ipc.py")
             if (root / "runtime/media_ro.py").is_file():
