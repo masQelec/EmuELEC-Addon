@@ -19,9 +19,12 @@ for name in mesa_clc vtn_bindgen2 panfrost_compile; do
 done
 test -f "$validated/libvulkan.so.1"
 (cd "$baseline" && sha256sum -c SHA256SUMS-candidate)
-# Only accept the loader recorded in the existing physical-validation manifest.
-loader_sha=$(awk '$2 == "libvulkan.so.1" {print $1}' "$validated/SHA256SUMS")
-[[ "$loader_sha" =~ ^[0-9a-f]{64}$ ]]
+# Pin the physically validated VK16 loader bytes, independent of manifest filename.
+loader_sha=b038053e0e8ff5986a9479e1c456440358325cc07b44b5873a62fe661ac8579b
+if ! awk -v sha="$loader_sha" '$1 == sha {found=1} END {exit !found}' "$validated/SHA256SUMS"; then
+    echo "VK16 validated loader digest missing from manifest" >&2
+    exit 1
+fi
 (cd "$validated" && printf '%s  libvulkan.so.1\n' "$loader_sha" | sha256sum -c -)
 
 mkdir -p "$out"
