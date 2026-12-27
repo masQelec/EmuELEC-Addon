@@ -148,3 +148,152 @@ int main(int argc, char **argv)
             for value, expected in (("efefef001177101010ffffff223344", "1"),
                                     ("not-a-palette", "0"), ("z"*30, "0")):
                 subprocess.run([str(binary), expected], env={**os.environ, ENV: value}, check=True)
+
+
+class RasterThemeTest(unittest.TestCase):
+    setUp = ThemeTest.setUp
+    write = ThemeTest.write
+    settings = ThemeTest.settings
+    def test_theme_raster_and_font(self):
+        from contextlib import ExitStack
+        from pause_theme import (selected_theme, skin_bytes, prepare_assets, SKIN_ENV,
+                                 SKIN_BYTES, SKIN_MAGIC, PANEL_W, PANEL_H, ICON_SIZE,
+                                 LABELS, themed_atlas)
+        from PIL import Image, ImageFont
+        import shutil
+        self.write(self.theme / "theme.xml", '<theme><include>layout/menu.xml</include></theme>')
+        layout = self.theme / "layout"
+        layout.mkdir(mode=0o700)
+        self.write(layout / "menu.xml", MENU.replace(
+            '<color>efefefff</color>', '<color>efefefff</color><path>../bg.png</path>')
+            .replace('<color>101010</color>', '<color>101010</color><fontPath>../font.ttf</fontPath>')
+            .replace('</view>', '<menuIcons name="menuicons"><iconQuit>../quit.png</iconQuit></menuIcons></view>'))
+        for name, color in (("bg.png", (18, 35, 52, 255)), ("quit.png", (210, 80, 10, 255))):
+            path = self.theme / name
+            Image.new("RGBA", (16, 16), color).save(path)
+            path.chmod(0o600)
+        # Pillow resolves this system test font on common Linux CI hosts.
+        try:
+            font = ImageFont.truetype("DejaVuSans.ttf", 20)
+        except OSError:
+            font = None
+        if font is not None:
+            shutil.copyfile(font.path, self.theme / "font.ttf")
+            (self.theme / "font.ttf").chmod(0o600)
+        theme = selected_theme(self.home, self.root)
+        skin = skin_bytes(theme)
+        self.assertEqual(len(skin), SKIN_BYTES)
+        self.assertEqual(skin[:9], SKIN_MAGIC + b"\x01")
+        self.assertEqual(skin[9:13], bytes((18, 35, 52, 255)))
+        icon_offset = 9 + PANEL_W * PANEL_H * 4 + 6 * ICON_SIZE**2 * 4
+        pixel = icon_offset + (12 * ICON_SIZE + 12) * 4
+        self.assertEqual(skin[pixel:pixel+4], bytes((210, 80, 10, 255)))
+        original = bytes([1]) * (300 * 32 * len(LABELS))
+        atlas = self.home / "atlas.mask"
+        atlas.write_bytes(original)
+        if font is not None:
+            glyphs = themed_atlas(selected_theme(self.home, self.root), original, "en", self.root)
+            self.assertNotEqual(glyphs, original)
+            self.assertEqual(len(glyphs), len(original))
+        with ExitStack() as stack:
+            assets = prepare_assets(selected_theme(self.home, self.root), atlas, "en",
+                                    self.root, self.home, stack)
+            self.assertIn(SKIN_ENV, assets)
+            self.assertTrue(Path(assets[SKIN_ENV]).is_file())
+            staged = tuple(Path(p) for p in assets.values())
+        self.assertTrue(all(not p.exists() for p in staged))
+
+    def test_portable_png_without_pillow(self):
+        from io import BytesIO
+        from PIL import Image
+        from unittest.mock import patch
+        from pause_theme import portable_png, selected_theme, skin_bytes
+        pixels = [(0, 0, 255, 255), (255, 0, 0, 128),
+                  (0, 255, 0, 255), (10, 20, 30, 0)]
+        image = Image.new("RGBA", (2, 2))
+        image.putdata(pixels)
+        source = BytesIO()
+        image.save(source, format="PNG")
+        raw = source.getvalue()
+        self.assertEqual(portable_png(raw, (2, 2), cover=True),
+                         b"".join(bytes(px) for px in pixels))
+        self.assertIsNone(portable_png(raw[:-1], (2, 2), cover=True))
+        self.assertIsNone(portable_png(raw + b"bad", (2, 2), cover=True))
+        self.assertIsNone(portable_png(raw[:35] + b"bad" + raw[38:], (2, 2), cover=True))
+        self.write(self.theme / "theme.xml", MENU.replace(
+            '<color>efefefff</color>', '<color>efefefff</color><path>bg.png</path>'))
+        bg = self.theme / "bg.png"
+        bg.write_bytes(raw)
+        bg.chmod(0o600)
+        with patch.dict("sys.modules", {"PIL": None}):
+            self.assertIsNotNone(skin_bytes(selected_theme(self.home, self.root)))
+
+    def test_optional_codec_missing_keeps_verified_atlas(self):
+        from contextlib import ExitStack
+        from unittest.mock import patch
+        from pause_theme import selected_theme, prepare_assets
+        self.write(self.theme / "theme.xml", MENU.replace(
+            '<color>efefefff</color>', '<color>efefefff</color><path>bg.png</path>'))
+        atlas = self.home / "atlas.mask"
+        atlas.write_bytes(bytes(300 * 32 * 20))
+        with ExitStack() as stack, patch("pause_theme.themed_atlas", side_effect=ImportError):
+            self.assertEqual(prepare_assets(selected_theme(self.home, self.root), atlas,
+                                             "en", self.root, self.home, stack), {})
+
+    def test_invalid_rasters_keep_palette(self):
+        from pause_theme import selected_theme, skin_bytes
+        self.write(self.theme / "theme.xml", MENU.replace(
+            '<color>efefefff</color>', '<color>efefefff</color><path>bad.png</path>'))
+        (self.theme / "bad.png").symlink_to("/etc/passwd")
+        theme = selected_theme(self.home, self.root)
+        self.assertIsNotNone(theme)
+        self.assertIsNone(skin_bytes(theme))
+        (self.theme / "bad.png").unlink()
+        self.write(self.theme / "bad.png", "this is not a PNG")
+        self.assertIsNone(skin_bytes(selected_theme(self.home, self.root)))
+
+
+class RasterRendererTest(unittest.TestCase):
+    def test_real_c_skin_and_rejected_payload(self):
+        import shutil
+        from pause_theme import SKIN_MAGIC, PANEL_W, PANEL_H, ICON_SIZE, LABELS, SKIN_ENV
+        if not shutil.which("cc"):
+            self.skipTest("C compiler unavailable")
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "masqelec_pause.h").write_text(header_from_patch())
+            (root / "test.c").write_text(r"""
+#include <assert.h>
+#include "masqelec_pause.h"
+static uint8_t atlas[MQ_ATLAS_BYTES];
+static uint32_t frame[MQ_WIDTH * MQ_HEIGHT];
+int main(int argc, char **argv)
+{
+    mq_menu menu;
+    mq_open(&menu, false, 0);
+    mq_step(&menu, 0);
+    mq_render(&menu, frame, atlas, 0);
+    assert(argc == 2);
+    if (argv[1][0] == '1') {
+        assert(frame[30 * MQ_WIDTH + 112] == 0xff122334u);
+        assert(frame[32 * MQ_WIDTH + 132] == 0xff172332u);
+        assert(frame[173 * MQ_WIDTH + 490] == 0xffd2500au);
+    } else {
+        assert(frame[30 * MQ_WIDTH + 112] == 0xff172332u);
+    }
+    return 0;
+}
+""")
+            binary = root / "test"
+            subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+                            str(root / "test.c"), "-o", str(binary)], check=True)
+            data = (SKIN_MAGIC + b"\x01" + bytes((18, 35, 52, 255)) * (PANEL_W*PANEL_H)
+                    + b"".join((bytes((210, 80, 10, 255)) if i == 6 else bytes(4)) * ICON_SIZE**2
+                               for i in range(len(LABELS))))
+            path = root / "skin"
+            for payload, expected in ((data, "1"), (data[:-1], "0"),
+                                      (data+b"\0", "0"), (b"BADMAGIC"+data[8:], "0")):
+                path.write_bytes(payload)
+                env = {**os.environ, SKIN_ENV: str(path)}
+                env.pop(ENV, None)
+                subprocess.run([str(binary), expected], env=env, check=True)

@@ -108,3 +108,29 @@ familia de temas, implementar recursos visuales y tipografía, integrar el
 adaptador de los ports nativos y verificar las transiciones restantes.
 Se necesita recompilar RetroArch NG/NE y sus variantes Vulkan porque
 cambia la huella del parche R23. No se altera Cloud ni el idioma del juego.
+
+### R25-B.2 — recursos del menú RetroArch
+
+Se amplía el contrato R25-B.1 con la imagen raster del `menuBackground.path`,
+`menuText.fontPath` y `menuTitle.fontPath` (TTF/OTF), tamaño de fuente normalizado
+y los iconos de menú que identifican inequívocamente una acción de pausa.
+Las referencias son relativas al XML que las declaró, también en includes.
+Se genera un atlas de dimensiones R24 y una textura RGBA de tamaño fijo
+`MQSKIN1` (fondo de 416x316 e iconos de 24x24). El renderizador C de
+RetroArch consume los datos directamente, sin decodificar imágenes o fuentes;
+las zonas de texto usan superficies opacas legibles. Los archivos temporales
+se eliminan al terminar el lanzamiento, no se escriben en las partidas.
+El entorno recibido de terceros no puede seleccionar archivos de pausa.
+
+La conversión usa Pillow si está disponible en el Python del dispositivo;
+sin Pillow hay un decodificador PNG RGB/RGBA de 8 bits no entrelazado con
+límites explícitos y escalado por vecino más próximo. JPEG, tipografías
+y otros formatos dependen de Pillow; SVG no se interpreta. Los recursos
+incompatibles conservan el atlas y/o paleta anteriores. No se afirma que
+CoreELEC tenga Pillow instalado.
+No se añaden códecs al runtime ARM32/ARM64 ni se reproducen assets de terceros
+durante la compilación. Se requiere comprobación física con Iconic ES y otro
+tema. La textura no implementa animaciones, nueve parches ni disposición
+arbitraria de ES. El adaptador gráfico del port nativo sigue pendiente de
+integrar y compilar contra su fuente acreditada; no se cambia el motor ni
+el idioma de Galaxy desde este bloque. No se cambia Cloud.

@@ -123,10 +123,15 @@ class PauseTest(unittest.TestCase):
             theme_xml = theme / "theme.xml"
             theme_xml.write_text(
                 '<theme><view name="menu"><menuBackground name="menubg">'
-                '<color>112233</color></menuBackground><menuText name="menutext">'
+                '<color>112233</color><path>bg.png</path></menuBackground><menuText name="menutext">'
                 '<selectorColor>eeeeee</selectorColor><selectedColor>000000</selectedColor>'
                 '</menuText></view></theme>')
             theme_xml.chmod(0o600)
+            from PIL import Image
+            bg = theme / "bg.png"
+            Image.new("RGBA", (8, 8), (51, 102, 153, 255)).save(bg)
+            bg.chmod(0o600)
+            staged = []
             name = "resources/locale/es/pause-menu.mask"
             atlas = root / name
             from package import install_pause_assets, install_data
@@ -146,6 +151,11 @@ class PauseTest(unittest.TestCase):
                 self.assertEqual(env["MASQELEC_PAUSE_ASSET"], str(atlas))
                 self.assertEqual(env["MASQELEC_PAUSE_HOTKEYS"], GUID + ":10;")
                 self.assertEqual(env["MASQELEC_PAUSE_PALETTE"], "112233eeeeeeffffff000000ffffff")
+                from pause_theme import SKIN_ENV, SKIN_MAGIC, SKIN_BYTES
+                staged.append(Path(env[SKIN_ENV]))
+                data = staged[-1].read_bytes()
+                self.assertEqual(len(data), SKIN_BYTES)
+                self.assertEqual(data[:13], SKIN_MAGIC + b"\x01\x33\x66\x99\xff")
                 self.assertNotIn("SDL_GAMECONTROLLERCONFIG", env)
                 self.assertIn('input_menu_toggle_gamepad_combo = "4"',
                               Path(command[command.index("--appendconfig")+1]).read_text())
@@ -153,9 +163,11 @@ class PauseTest(unittest.TestCase):
             self.assertEqual(retroarch(["retroarch"], None, workspace, home,
                                       {"MASQELEC_PAUSE_ASSET": "/foreign",
                                        "MASQELEC_PAUSE_PALETTE": "foreign",
+                                       "MASQELEC_PAUSE_SKIN": "/foreign",
                                        "SDL_GAMECONTROLLERCONFIG": "foreign"},
                                       "snes9x", {}, capture,
                                       asset_root=root, asset_records=records), 0)
+            self.assertTrue(staged and all(not p.exists() for p in staged))
             atlas.write_bytes(b"corrupt")
             with self.assertRaises(ValueError):
                 retroarch(["retroarch"], None, workspace, home, {}, "snes9x", {}, capture,
