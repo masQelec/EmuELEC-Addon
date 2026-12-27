@@ -51,7 +51,7 @@ static void visit_home_menu(void* context, PauseRectangle emit){
     source = source[:start] + visitor + "\n" + wrapper + source[finish:]
     # Snapshot once before GX state setup: no heap allocation and no risk of
     # a changed menu state between counting and drawing.
-    start = source.index("void HBMDraw(")
+    start = source.index("void RSO::HBMDraw(")
     draw = source[start:]
     pattern = r"(?:const\s+)?auto\s+vertices\s*=\s*(?:galaxy::platform::)?home_menu_geometry\(\)\s*;"
     draw, n = re.subn(pattern, """struct PauseRect {float x,y,w,h;std::array<u8,3> rgb;};
