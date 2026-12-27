@@ -52,7 +52,7 @@ import subprocess
 import sys
 
 reference, cross, out = map(Path, sys.argv[1:])
-config = configparser.ConfigParser(interpolation=None)
+config = configparser.ConfigParser(interpolation=None, delimiters=("=",))
 config.optionxform = str
 with reference.open() as stream:
     config.read_file(stream)
