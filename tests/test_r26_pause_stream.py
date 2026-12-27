@@ -54,7 +54,7 @@ void GXBegin(int,int,u16 n){expected=n;actual=0;}
 void GXPosition2f32(float,float){++actual;}
 void GXColor4u8(u8,u8,u8,u8){}
 void GXEnd(){if(actual!=expected||actual==0)std::abort();}
-void HBMDraw(){
+void RSO::HBMDraw(){
     const auto vertices=galaxy::platform::home_menu_geometry();
     if(vertices.empty())return;
     GXBegin(GX_TRIANGLES,GX_VTXFMT4,static_cast<u16>(vertices.size()));
