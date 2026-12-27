@@ -155,3 +155,51 @@ que el motor no soporta. En confirmación A acepta y B cancela. No modifica
 `saves/settings.txt`, el contenido, las partidas, Cloud ni el perfil de audio.
 El adaptador se compila con el motor nativo; la compatibilidad de GPU y el
 resultado visual quedan sujetos a la prueba real NG y NE, respectivamente.
+
+### R25-C — candidato integrado 1.0.29, evidencia Ubuntu
+
+El operador comunica PASS de las cuatro compilaciones RetroArch NG/NE
+GLES/Vulkan del HEAD `eef9b86a7a54d4024bc47a11a86ff95c42839361` y de
+la compilación y enlace privado del motor nativo NG. La fuente de
+GalaxyLinuxArm 0.1.15 se preparó en una copia local separada del original;
+Petari quedó fijado a `a5ec34158855f5d1e233d4d9ac9796351a1336ad`
+(207 parches upstream). El motor se compiló con Clang 21.1.8, C++17,
+Cortex-A53, sin LTO, con Python del anfitrión para Shift-JIS, SDL2/GLES
+privados, y un arreglo de inclusión de `<initializer_list>` en el árbol
+generado de Petari. Se utilizó zstd 1.5.5 local exclusivamente para
+satisfacer la configuración; no se homologó ni se construyó galaxy-setup.
+
+El enlace final reutilizó los objetos de Clang con GNU LD 2.41, PIE,
+Scrt1.o/crti.o/crtn.o y libc_nonshared.a del sysroot privado R12,
+crtbeginS.o/crtendS.o de GCC 13.2, las bibliotecas privadas y
+`-l:libMali.so` en lugar de la ruta absoluta. No se parcheó Mali ni
+se editó la nota ELF. El operador comunica ABI Linux 4.9.0, ausencia de
+RPATH/RUNPATH, once ELF auditados y cero errores en el cierre de sonames
+y versiones por proveedor. Hash del motor de esta compilación:
+
+```text
+9292636c9e9a77dfc0e842bc4297d13cba062559e0efb042c69c858edaca65f8
+```
+
+La ruta local comunicada es
+`audit/r25-galaxy.xJhYk5Nj/galaxy-final.aarch64` dentro del laboratorio.
+No se copia el motor ni los recursos comerciales al repositorio Git.
+El empaquetador exige el hash explícito del motor, el runtime R12,
+la presencia del adaptador de pausa y valida los ELF exactos que
+incorpora: intérprete, PIE, ABI, ausencia de rutas incrustadas, cierre
+de dependencias y versiones por proveedor. El recibo del candidato
+incluye el SHA-256 del motor. El chequeo no ejecuta el binario ni
+autoriza la distribución.
+
+El proceso completo de reconstrucción todavía no es hermético: debe
+integrarse la inclusión C++17 en la serie previa a la acreditación de
+Petari, fijar el submódulo zstd original si se construye el preparador,
+y congelar el entorno Clang/GNU y la procedencia de la fuente binaria.
+No se reconfigura el árbol generado modificado: la verificación upstream
+lo rechaza. Se conserva el enlace final local y la auditoría como
+evidencia de la construcción efectuada.
+
+NE mantiene sus motores RetroArch y no incluye el motor Galaxy NG.
+Se conserva HOME/A/B; no se afirma acreditada una nueva combinación de
+mandos. La ejecución física, la prueba de menú con Iconic ES y otro
+tema, audio, guardado, retorno y recuperación permanecen pendientes.

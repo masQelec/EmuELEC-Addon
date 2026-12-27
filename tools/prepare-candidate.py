@@ -177,6 +177,7 @@ def main():
                "disc_lab_overlay": bool(args.disc_build),
                "pce_lab_overlay": bool(args.pce_build),
                "native_runtime_ng_overlay": bool(args.native_runtime),
+               "native_engine_sha256": args.native_engine_sha256,
                "private_vulkan_provider": bool(args.vulkan_provider),
                "experimental_vulkan_engine": bool(args.retroarch_vulkan_build),
                "private_ng_vulkan": private,

@@ -315,6 +315,10 @@ def main():
     if all(native_args):
         from native_runtime_overlay import verified_files as native_files
         native = native_files(*native_args, args.arch, engine=args.native_engine, engine_sha=args.native_engine_sha256)
+        if args.native_engine is not None:
+            from native_engine_audit import audit
+            count = audit(native)
+            print(f"NATIVE_ENGINE_PRIVATE_CLOSURE=PASS ELF={count}", flush=True)
     if private and not native:
         parser.error("Private NG Vulkan requires the verified native runtime")
     from mame_overlay import verified_files
