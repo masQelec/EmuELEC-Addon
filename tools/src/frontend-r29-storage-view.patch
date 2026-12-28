@@ -1,0 +1,151 @@
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -1,4 +1,5 @@
+ #include "guis/GuiMenu.h"
++#include "guis/R29StorageView.h"
+ 
+ #include "components/OptionListComponent.h"
+ #include "components/SliderComponent.h"
+@@ -304,6 +305,9 @@
+ 		addEntry(_("INFORMATION").c_str(), true, [this] { openSystemInformations(); }, "iconSystem");
+ 		addEntry(_("UNLOCK USER INTERFACE MODE").c_str(), true, [this] { exitKidMode(); }, "iconAdvanced");
+ 	}
++
++	if (R29StorageView::path())
++		addEntry(_("STORAGE AND DOWNLOADS"), true, [window] { R29StorageView::open(window); }, "iconUpdates");
+ 
+ 	if (std::getenv("MASQELEC_KODIELEC_MODE"))
+ 		addEntry(_("RETURN TO KODI"), false, [this] { openQuitMenu(); }, "iconQuit");
+--- a/es-app/src/guis/GuiGameOptions.cpp
++++ b/es-app/src/guis/GuiGameOptions.cpp
+@@ -1,6 +1,7 @@
+ #include "Gamelist.h"
+ #include <cstdlib>
+ #include "GuiGameOptions.h"
++#include "guis/R29StorageView.h"
+ #include "guis/GuiGamelistFilter.h"
+ #include "scrapers/Scraper.h"
+ #include "views/gamelist/IGameListView.h"
+@@ -87,6 +88,9 @@
+ 
+ 	addChild(&mMenu);
+ 
++	if (R29StorageView::cloud(game))
++		mMenu.addEntry(_("STORAGE AND DOWNLOADS"), true, [window] { R29StorageView::open(window); });
++
+ 	bool isImageViewer = game->getSourceFileData()->getSystem()->hasPlatformId(PlatformIds::IMAGEVIEWER);
+ 	bool hasManual = ApiSystem::getInstance()->isScriptingSupported(ApiSystem::ScriptId::PDFEXTRACTION) && Utils::FileSystem::exists(game->getMetadata(MetaDataId::Manual));
+ 	bool hasMagazine = ApiSystem::getInstance()->isScriptingSupported(ApiSystem::ScriptId::PDFEXTRACTION) && Utils::FileSystem::exists(game->getMetadata(MetaDataId::Magazine));
+--- /dev/null
++++ b/es-app/src/guis/R29StorageView.h
+@@ -0,0 +1,110 @@
++#pragma once
++
++// Read-only snapshot from the host supervisor, never a download authorization.
++#include "guis/GuiSettings.h"
++#include "guis/GuiMsgBox.h"
++#include "FileData.h"
++#include "LocaleES.h"
++#include "Window.h"
++#include <pugixml/src/pugixml.hpp>
++#include <cstdlib>
++#include <ctime>
++#include <fstream>
++#include <iomanip>
++#include <locale>
++#include <sstream>
++
++namespace R29StorageView
++{
++    inline const char* path()
++    {
++        if (!std::getenv("MASQELEC_KODIELEC_MODE"))
++            return nullptr;
++        return std::getenv("MASQELEC_STORAGE_VIEW");
++    }
++
++    inline bool cloud(FileData* game)
++    {
++        const char* catalog = std::getenv("MASQELEC_CATALOG");
++        if (!path() || !catalog || !game || game->getType() != GAME)
++            return false;
++        auto* source = game->getSourceFileData();
++        const std::string prefix = std::string(catalog) + "/";
++        return source && source->getPath().compare(0, prefix.size(), prefix) == 0 &&
++            source->getMetadata(MetaDataId::MasqelecSource) == "cloud";
++    }
++
++    inline std::string size(unsigned long long bytes)
++    {
++        std::ostringstream result;
++        result.imbue(std::locale::classic());
++        if (bytes < 1024ULL * 1024 * 1024)
++            result << std::fixed << std::setprecision(1) << bytes / (1024.0 * 1024) << " MiB";
++        else
++            result << std::fixed << std::setprecision(1) << bytes / (1024.0 * 1024 * 1024) << " GiB";
++        return result.str();
++    }
++
++    inline void open(Window* window)
++    {
++        const char* filename = path();
++        if (!filename)
++            return;
++        std::ifstream input(filename, std::ios::binary);
++        // Bounded local read; no subprocess, socket or synchronous device scan.
++        std::string raw(65537, '\0');
++        input.read(&raw[0], raw.size());
++        raw.resize(static_cast<size_t>(input.gcount()));
++        pugi::xml_document doc;
++        if (raw.empty() || raw.size() > 65536 || !doc.load_buffer(raw.data(), raw.size()))
++        {
++            window->pushGui(new GuiMsgBox(window, _("STORAGE INFORMATION UNAVAILABLE"), _("OK")));
++            return;
++        }
++        auto snapshot = doc.child("storage");
++        const auto now = static_cast<long long>(std::time(nullptr));
++        const auto observed = snapshot.attribute("observed").as_llong();
++        if (snapshot.attribute("version").as_int() != 1 ||
++            std::string(snapshot.attribute("status").as_string()) != "ok" ||
++            observed <= 0 || observed > now || now - observed > 30)
++        {
++            window->pushGui(new GuiMsgBox(window, _("STORAGE INFORMATION UNAVAILABLE"), _("OK")));
++            return;
++        }
++
++        auto* menu = new GuiSettings(window, _("STORAGE AND DOWNLOADS"));
++        menu->addEntry(_("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"), false,
++            [window] { window->pushGui(new GuiMsgBox(window, _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"), _("OK"))); });
++        bool internal = false;
++        unsigned usb = 0;
++        for (auto volume : snapshot.children("volume"))
++        {
++            std::string id = volume.attribute("id").as_string();
++            bool local = id == "internal";
++            if (local)
++                internal = true;
++            else
++                ++usb;
++            const std::string name = local ? std::string(_("INTERNAL STORAGE")) :
++                "USB " + std::to_string(usb) + " (" + id + ")";
++            const std::string label = local ? name :
++                "USB " + std::to_string(usb) + " · " + id.substr(id.size() > 8 ? id.size() - 8 : 0);
++            const auto free = size(volume.attribute("free").as_ullong());
++            const std::string detail = name + "\n" +
++                volume.attribute("filesystem").as_string() + "\n" +
++                std::string(_("TOTAL SPACE")) + ": " + size(volume.attribute("total").as_ullong()) + "\n" +
++                std::string(_("USED SPACE")) + ": " + size(volume.attribute("used").as_ullong()) + "\n" +
++                std::string(_("FREE SPACE")) + ": " + free + "\n" +
++                (volume.attribute("readonly").as_bool() ? _("READ-ONLY STORAGE") :
++                    local ? _("INTERNAL DOWNLOADS DISABLED") : _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"));
++            menu->addEntry(label + " · " + free, true, [window, detail] {
++                window->pushGui(new GuiMsgBox(window, detail, _("OK")));
++            });
++        }
++        if (!internal)
++            menu->addEntry(_("INTERNAL STORAGE UNAVAILABLE"));
++        if (!usb)
++            menu->addEntry(_("NO COMPATIBLE USB STORAGE"));
++        window->pushGui(menu);
++    }
++}

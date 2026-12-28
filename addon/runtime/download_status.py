@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Read-only, session-bound storage publication by the existing supervisor."""
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import tempfile
+from threading import Event, Thread
+import time
+from xml.etree import ElementTree as XML
+
+from download_storage import live_inventory
+from download_view import destinations
+
+MAX_VOLUMES = 64
+MAX_DOCUMENT = 64 * 1024
+INTERVAL = 10
+
+
+def document(snapshot, *, observed):
+    """No mount paths, device nodes, credentials or installation authority."""
+    root = XML.Element("storage", version="1", observed=str(observed),
+                       status="unavailable" if snapshot is None else "ok",
+                       downloads="unavailable")
+    if snapshot is not None:
+        view = destinations(snapshot)
+        if len(view["usb"]) > MAX_VOLUMES:
+            raise ValueError("Too many download destinations")
+        for volume in ([view["internal"]] if view["internal"] else []) + view["usb"]:
+            XML.SubElement(root, "volume", id=volume["id"], filesystem=volume["filesystem"],
+                           total=str(volume["total_bytes"]), used=str(volume["used_bytes"]),
+                           free=str(volume["free_bytes"]), status=volume["status"],
+                           readonly="1" if volume["readonly"] else "0")
+    raw = XML.tostring(root, encoding="utf-8")
+    if len(raw) > MAX_DOCUMENT:
+        raise ValueError("Storage status exceeds limit")
+    return raw
+
+
+def publish(path, raw):
+    # This file is ephemeral and root-owned. The sandbox only reads it.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            stream.write(raw)
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o444)
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time):
+    while not done.is_set():
+        # Stamp at the START of observation, not after a slow device probe.
+        observed = int(clock())
+        try:
+            raw = document(observe(), observed=observed)
+        except (OSError, ValueError, RuntimeError):
+            raw = document(None, observed=observed)
+        if done.is_set():
+            return
+        try:
+            publish(path, raw)
+        except OSError:
+            return
+        if done.wait(interval):
+            return
+
+
+@contextmanager
+def storage_status(*, protection, parent=Path("/run"), observe=None):
+    """Use a single existing supervisor thread; never mount or write USB.
+
+    A slow/broken USB probe cannot delay frontend startup or session teardown.
+    Old snapshots expire in the frontend; failures never enable selection.
+    """
+    if observe is None:
+        observe = lambda: live_inventory(protection=protection)
+    with tempfile.TemporaryDirectory(prefix="masqelec-storage-view-", dir=parent) as tmp:
+        directory = Path(tmp)
+        path = directory / "storage.xml"
+        publish(path, document(None, observed=int(time.time())))
+        directory.chmod(0o755)
+        done = Event()
+        worker = Thread(target=refresh, args=(path, observe, done), daemon=True)
+        worker.start()
+        try:
+            yield path
+        finally:
+            done.set()
+            worker.join(timeout=0.25)

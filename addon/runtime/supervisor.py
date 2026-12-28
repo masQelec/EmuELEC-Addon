@@ -839,6 +839,15 @@ class Systemd:
             credentials["native-selection"] = self.usb_service.enter_context(self.native_session.socket())
         try:
             with contextlib.ExitStack() as temporary:
+                if self.admitted_source == "USB":
+                    from download_status import storage_status
+                    try:
+                        storage_view = self.usb_service.enter_context(storage_status(
+                            protection=credentials[USB_PROTECTION.name]))
+                    except (OSError, ValueError, RuntimeError):
+                        print("R29 STORAGE_VIEW=UNAVAILABLE", flush=True)
+                    else:
+                        command.append(f"--setenv=MASQELEC_STORAGE_VIEW={storage_view}")
                 provider = self.mixed_session if self.mixed_session is not None else self.navigation_view
                 navigation = self.navigation_view
                 if (navigation is not None and self.media_gateway is not None

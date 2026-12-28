@@ -728,3 +728,15 @@ Add read-only multi-USB/internal capacity projection with explicit
 reservation-aware preflight and no selection without negotiated
 transport. Live contextual Download, persistent transfer integration,
 offline catalog refresh and save coordination remain pending.
+
+### R29-B1 — storage and download availability UI
+
+Publish a read-only, session-bound, periodically refreshed storage
+snapshot from the existing supervisor; show its capacities and
+unavailable-download status in the main menu and Cloud game options.
+Preserve protected-disk exclusions, existing services, mount topology
+and admission rules. Require the new native frontend patch in the
+build receipt. 72 directed tests passed; broad review-host regression
+has the same named environment failures as R29-A. The download queue
+controller, authenticated Cloud transport, actual download action,
+live installed-game refresh and save coordination remain pending.

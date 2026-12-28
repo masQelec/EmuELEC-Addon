@@ -257,3 +257,35 @@ Broad regression: 489 tests, 13 skipped, 16 errors and one failure;
 the unchanged review-host failure names match the 480-test editorial
 baseline. Full Ubuntu regression, full patch series, cross-compilation
 and physical validation remain outstanding.
+
+### R29-B1: live read-only storage screen
+
+The production USB session now publishes a bounded, atomic XML storage
+snapshot from a thread owned by the existing host supervisor. The
+initial document is explicitly unavailable; observations are refreshed
+every ten seconds without delaying frontend startup. The status shows
+internal and all compatible mounted USB capacities (including devices
+without a ROM directory) under the existing protected-disk policy.
+The sandbox receives only a root-owned read-only file path, not new
+filesystem access, credentials, mounts, or a USB write lease. The
+snapshot contains volume IDs, filesystem, used/total/available bytes
+and read-only state, not mount paths. Unknown/failed observation
+invalidates the previous result. The frontend rejects data older than
+30 seconds and rereads the snapshot whenever the screen is opened.
+
+The pinned ES patch adds **Storage and downloads** to the main menu
+and Cloud-game contextual menu, with Spanish translations. Each
+volume has a capacity summary and a detail dialog; internal downloads
+remain disabled. The contextual screen is informational until Cloud
+negotiates an authenticated offline transfer. No real Download action,
+queue mutation, or installation is advertised by this patch. No
+additional service or synchronous device discovery runs in ES.
+The existing queue, reservation and installer models are unchanged.
+
+Checks: 72 directed tests passed, including six new status tests.
+The native patch applies after the preceding patches affecting
+GuiMenu.cpp and GuiGameOptions.cpp at the pinned source revision.
+Review-host regression: 495 tests, 13 skipped, 16 errors and one
+failure, exactly the same named failures as the preceding 489-test
+baseline. Full Ubuntu regression, full native patch series, NG/NE
+cross-compilation and physical validation remain pending.
