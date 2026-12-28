@@ -718,10 +718,14 @@ def projection(entries, run_dir, home):
             XML.SubElement(game, "path").text = "./" + marker
             title = entry.title + " (USB de solo lectura, sin guardado)" if entry.readonly else entry.title
             XML.SubElement(game, "name").text = title
-            metadata = dict(entry.metadata)
+            metadata = {k: v for k, v in entry.metadata
+                        if k not in {"masqelecSource", "masqelecStatus"}}
             if entry.source == "cloud":
                 metadata = {k: v for k, v in metadata.items() if k not in FIELDS}
                 metadata.update(personal.get(key_for(entry), {}))
+                metadata["masqelecSource"] = "cloud"
+                if entry.cloud_status:
+                    metadata["masqelecStatus"] = entry.cloud_status
             for name, value in metadata.items():
                 if name == "scrap":
                     XML.SubElement(game, "scrap", name="ScreenScraper", date=value)

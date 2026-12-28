@@ -74,18 +74,18 @@ def frontend_view(pinned, images=None):
                 metadata.update(images.get((system, game), {}))
             playable = system == "gba" and row["strategy"] == "LOCAL_PREPARATION"
             if playable:
-                label = "GamingCloud · pendiente de verificación"
+                label = "pendiente de verificación"
             elif row["strategy"] == "REMOTE_READ":
-                label = "GamingCloud · lectura remota pendiente"
+                label = "lectura remota pendiente"
             elif row["strategy"] is None:
-                label = "GamingCloud · preparación no disponible"
+                label = "preparación no disponible"
             else:
-                label = "GamingCloud · motor pendiente"
+                label = "motor pendiente"
             if pinned.storage == "OFFLINE":
                 label += " · sin conexión"
             elif pinned.storage == "MOUNT_UNAVAILABLE":
                 label += " · montaje no disponible"
-            systems[system][game] = {"title": f"{title} ({label})", "metadata": metadata,
+            systems[system][game] = {"title": title, "status": label, "metadata": metadata,
                                      "strategy": row["strategy"], "availability": row["availability"]}
     return {"library": pinned.library, "systems": systems}
 
@@ -113,6 +113,13 @@ def load_view(path=None):
                    or any(not matches(IDENTIFIER, key) for key in games)
                    for system, games in document["systems"].items())):
         raise ValueError("Vista Cloud inválida")
+    for games in document["systems"].values():
+        for game in games.values():
+            if not isinstance(game, dict):
+                raise ValueError("Entrada Cloud inválida")
+            status = game.get("status", "")
+            if status != "" and not xml_text(status, 256):
+                raise ValueError("Estado Cloud inválido")
     systems = {system: {"games": games} for system, games in document["systems"].items()}
     return SimpleNamespace(library=document["library"], systems=systems, directory=path.parent)
 

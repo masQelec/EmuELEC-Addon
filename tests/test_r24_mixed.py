@@ -77,9 +77,9 @@ class Consumer(unittest.TestCase):
             root = Path(work)
             images, assets = image_index(pinned, root)
             view = frontend_view(pinned, images)
-            self.assertIn("lectura remota pendiente", view["systems"]["gba"]["advance-wars-2-e"]["title"])
-            self.assertIn("sin conexión", view["systems"]["gba"]["advance-wars-2-e"]["title"])
-            self.assertIn("preparación no disponible", view["systems"]["nes"]["demo"]["title"])
+            self.assertIn("lectura remota pendiente", view["systems"]["gba"]["advance-wars-2-e"]["status"])
+            self.assertIn("sin conexión", view["systems"]["gba"]["advance-wars-2-e"]["status"])
+            self.assertIn("preparación no disponible", view["systems"]["nes"]["demo"]["status"])
             asset = Path(view["systems"]["gba"]["advance-wars-2-e"]["metadata"]["marquee"])
             client = Mock()
             client.call.return_value = {"result": "OK", "sha256": digest, "type": "image/png",

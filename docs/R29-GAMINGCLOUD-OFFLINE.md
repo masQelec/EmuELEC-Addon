@@ -219,3 +219,41 @@ is advertised by that implementation. The transfer worker must remain
 inactive until an authenticated and explicitly negotiated transport/
 manifest contract is available. The approved offline UX scope is
 unchanged.
+
+### R29-A: Cloud indicator and destination model
+
+Cloud catalog titles remain the original editorial titles. Admission and
+offline diagnostics now travel in the separate `status` field. The
+temporary XML projection adds internal `masqelecSource` and
+`masqelecStatus` only for Cloud entries. Local USB XML cannot supply
+these markers; standalone mode does not display them. The pinned native
+frontend formats the existing Font Awesome cloud glyph (U+F0C2) at the
+end of the game label, including collection entries, only in KodiELEC
+mode and inside the projected catalog. Status remains visible when a
+game is unavailable. Neither the launch token nor the save identity is
+changed. A textless grid cannot display a text-label glyph; physical
+checks of Iconic lists, tile labels and font rendering remain required.
+
+The new read-only destination model projects all admitted USB volumes,
+free/used/total space, reservation amounts and eligibility without
+exposing mount paths or offering internal-memory installation. Unknown
+size, missing transport, ambiguous UUIDs, read-only media, insufficient
+USB/internal space and filesystem limits remain fail-closed. It accepts
+only an owner-supplied inventory and size/reservation inputs; the
+result is advisory, never a write lease or manifest authentication.
+No download button is advertised yet, and no new service, mount,
+write permission or network operation is introduced here.
+
+The new frontend patch is part of the pinned patch series and build
+receipt. Rebuild NG and NE before packaging; an existing R28 frontend
+cannot be reused for this change. A later R29 controller must connect
+the destination and queue models to the contextual action, persistent
+owner and negotiated Cloud transfer. Installation and saves are not
+yet wired into the live catalog refresh.
+
+Review-host checks: 77 directed tests (one skipped), including nine
+new tests; the new patch applies to its exact pinned upstream files.
+Broad regression: 489 tests, 13 skipped, 16 errors and one failure;
+the unchanged review-host failure names match the 480-test editorial
+baseline. Full Ubuntu regression, full patch series, cross-compilation
+and physical validation remain outstanding.

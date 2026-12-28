@@ -717,3 +717,14 @@ gamelists, native ports and game admission remain unchanged.
 Six new focused tests passed. Full Ubuntu regression, candidate and
 physical NG/NE evidence are pending. Cloud transfer negotiation,
 persistent worker, offline UI and save reconciliation remain pending.
+
+### R29-A — presentation and destination preflight model
+
+Separate canonical Cloud titles from availability status and mark only
+projected Cloud game entries for a trailing native font cloud glyph.
+Preserve existing launch and save identities and manual USB metadata.
+Require the new frontend patch in NG/NE build receipts.
+Add read-only multi-USB/internal capacity projection with explicit
+reservation-aware preflight and no selection without negotiated
+transport. Live contextual Download, persistent transfer integration,
+offline catalog refresh and save coordination remain pending.

@@ -1,0 +1,59 @@
+--- a/es-app/src/MetaData.h
++++ b/es-app/src/MetaData.h
+@@ -75,7 +75,9 @@
+ 	Magazine = 38,
+ 	GenreIds = 39,
+ 	Family = 40,
+-	Bezel = 41
++	Bezel = 41,
++	MasqelecSource = 42,
++	MasqelecStatus = 43
+ };
+ 
+ namespace MetaDataImportType
+--- a/es-app/src/MetaData.cpp
++++ b/es-app/src/MetaData.cpp
+@@ -98,6 +98,9 @@
+ 		{ CheevosHash,      "cheevosHash", MD_STRING,              "",                 true,       _("Cheevos Hash"),          _("Cheevos checksum"),	    false },
+ 		{ CheevosId,        "cheevosId",   MD_INT,                 "",				   true,       _("Cheevos Game ID"),       _("Cheevos Game ID"),		false },
+ 
++		// Internal projection fields: never editable or imported from a scraper.
++		{ MasqelecSource, "masqelecSource", MD_STRING, "", true, "", "", false },
++		{ MasqelecStatus, "masqelecStatus", MD_STRING, "", true, "", "", false },
+ 		{ ScraperId,        "id",		   MD_INT,                 "",				   true,       _("Screenscraper Game ID"), _("Screenscraper Game ID"),	false, true }
+ 	};
+ 	
+--- a/es-app/src/views/gamelist/GameNameFormatter.cpp
++++ b/es-app/src/views/gamelist/GameNameFormatter.cpp
+@@ -9,6 +9,7 @@
+ #include "LocaleES.h"
+ #include "SaveStateRepository.h"
+ #include "CollectionSystemManager.h"
++#include <cstdlib>
+ 
+ #ifdef _ENABLEEMUELEC
+ 	#include "SystemConf.h"
+@@ -239,6 +240,23 @@
+ 	if (mShowFlags == 2)
+ 		after.push_back(getLangFlag(LangInfo::getFlag(fd->getMetadata(MetaDataId::Language), fd->getMetadata(MetaDataId::Region))));
+ 
++	// Cosmetic only. The canonical name, sort keys and launch token are unchanged.
++	// Resolve collection entries back to the original projected game.
++	if (std::getenv("MASQELEC_KODIELEC_MODE") && fd->getType() == GAME)
++	{
++		const char* catalog = std::getenv("MASQELEC_CATALOG");
++		auto* source = fd->getSourceFileData();
++		if (catalog && source && source->getPath().compare(0, std::string(catalog).size() + 1,
++			std::string(catalog) + "/") == 0 &&
++			source->getMetadata(MetaDataId::MasqelecSource) == "cloud")
++		{
++			const auto status = source->getMetadata(MetaDataId::MasqelecStatus);
++			if (!status.empty())
++				name += " (" + status + ")";
++			after.push_back(_U("\uF0C2")); // Font Awesome cloud, existing fallback font.
++		}
++	}
++
+ 	std::string langAfter = "  " + Utils::String::join(after, " ");
+ 
+ 	if (mShowFavoriteIcon && fd->getFavorite())

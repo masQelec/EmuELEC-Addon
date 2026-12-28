@@ -39,6 +39,7 @@ class Entry:
     available: bool
     metadata: tuple[tuple[str, str], ...] = ()
     readonly: bool = False
+    cloud_status: str = ""
 
 
 def file_under(root, path):
@@ -301,5 +302,6 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
                 result[key] = Entry(key, system, game["title"], "cloud",
                                     cloud.directory / system / f"{game_id}.cloud",
                                     strategy, cloud_available,
-                                    tuple(game.get("metadata", {}).items()))
+                                    tuple(game.get("metadata", {}).items()),
+                                    cloud_status=game.get("status", ""))
     return tuple(result.values())

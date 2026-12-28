@@ -94,7 +94,7 @@ class Navigation:
                  pinned=None):
         systems, assets = {}, {}
         label = {"OFFLINE": "sin conexión", "MOUNT_UNAVAILABLE": "montaje no disponible",
-                 "UNVERIFIED": "GamingCloud"}[self.storage]
+                 "UNVERIFIED": ""}[self.storage]
         for game, row in self.games.items():
             system = row["platform"]
             metadata = editorial(row)
@@ -122,7 +122,7 @@ class Navigation:
             token = hashlib.sha256(f"{self.library}:{system}:{game}".encode()).hexdigest()
             if not can_resolve or (allowed is not None and token not in allowed):
                 strategy = None
-            status = "GamingCloud" if self.storage == "UNVERIFIED" else "GamingCloud · " + label
+            status = label
             if strategy is None and self.storage == "UNVERIFIED":
                 if direct and signed.get("availability") == "PREPARATION_UNSUPPORTED":
                     reason = "faltan dependencias o política firmada de Cloud"
@@ -141,9 +141,9 @@ class Navigation:
                     reason = "lectura remota no habilitada"
                 else:
                     reason = "juego no habilitado en esta sesión"
-                status += " · " + reason
+                status = reason
             systems.setdefault(system, {})[game] = {
-                "title": f'{row["title"]} ({status})',
+                "title": row["title"], "status": status,
                 "metadata": metadata, "availability": "UNVERIFIED",
                 "strategy": strategy,
             }

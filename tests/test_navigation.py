@@ -41,7 +41,7 @@ class NavigationTests(unittest.TestCase):
     def test_view_visible_without_reservation(self):
         view = Navigation(Mock(), response())
         doc, _ = view.document(Path("/run/view"))
-        self.assertIn("sin conexión", doc["systems"]["gba"][GAME]["title"])
+        self.assertIn("sin conexión", doc["systems"]["gba"][GAME]["status"])
         self.assertIsNone(doc["systems"]["gba"][GAME]["strategy"])
         doc, _ = view.document(Path("/run/view"), can_resolve=True)
         self.assertEqual(doc["systems"]["gba"][GAME]["strategy"], "LOCAL_PREPARATION")
@@ -63,7 +63,7 @@ class NavigationTests(unittest.TestCase):
                 view = Navigation(Mock(), data)
                 doc, _ = view.document(Path("/run/view"), **options)
                 row = doc["systems"][system][GAME]
-                self.assertIn(reason, row["title"])
+                self.assertIn(reason, row["status"])
                 self.assertIsNone(row["strategy"])
 
     def test_reject_modified_index(self):
