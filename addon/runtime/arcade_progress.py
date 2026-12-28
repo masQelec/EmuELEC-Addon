@@ -18,7 +18,8 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).absolute().parent))
 
 from splash_handoff import (FB_DEVICE, GET_VARIABLE, GET_FIXED, UNBLANK,
-                            Fixed, viewport, write_frame, show as show_splash, read_localized)
+                            Fixed, viewport, write_frame, show as show_splash, read_localized,
+                            framebuffer_targets as panel_targets)
 from native_i18n import profile_language
 
 PHASES = {"VALIDATING", "CHECKING_CACHE", "FETCHING", "VERIFYING", "COMMITTING"}
@@ -76,22 +77,6 @@ def panel_frame(image, width, height, progress, palette=None):
             mutable[offset:offset + track * 4] = (
                 fill * filled + empty * (track - filled))
     return mutable
-
-
-def panel_targets(variable, fixed, layout):
-    """Update both exact Amlogic pages if the driver exposes a double buffer.
-
-    Never pan, change video modes, write padding or infer a third page.
-    The caller owns graphics only in the gap between ES and the game.
-    """
-    width, height, offset, stride = layout
-    offsets = (offset,)
-    if (list(variable[:4]) == [width, height, width, height * 2]
-            and variable[4] == 0 and variable[5] in (0, height)
-            and stride * height * 2 <= fixed.smem_len):
-        offsets = (0, stride * height)
-    for page in offsets:
-        yield width, height, page, stride
 
 
 def centered_frame(panel, width, height, palette=None):
@@ -219,7 +204,7 @@ if __name__ == "__main__":
     if sys.argv[1:] in (["RETURNING"], ["STARTING"]):
         try:
             if show_splash(assets, returning=sys.argv[1] == "RETURNING", language=profile_language()):
-                print("R21 RETURN_SCREEN", flush=True)
+                print("R26 VISUAL " + sys.argv[1] + "_SCREEN", flush=True)
         except (OSError, ValueError) as error:
             print(f"EmuELEC: fondo de retorno no disponible: {error}", flush=True)
     elif len(sys.argv) == 2 and sys.argv[1] in {"PREPARING_GAME", "RESTORING_CATALOG"}:

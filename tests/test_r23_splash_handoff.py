@@ -59,3 +59,36 @@ class SplashHandoff(unittest.TestCase):
             opener.assert_called_once_with("rb")
             self.assertEqual(operations, [(42, image, layout), (UNBLANK, 0)])
             close.assert_called_once_with(42)
+
+    def test_handoff_populates_both_verified_pages_before_unblank(self):
+        w, h = 1280, 720
+        stride = w * 4
+        variable = array("I", [w, h, w, h * 2, 0, h, 32, 0] + BGRA + [0] * 20)
+        fixed = Fixed(id=b"OSD FB", smem_len=stride * h * 2, line_length=stride, visual=2)
+        operations = []
+
+        def ioctl(_fd, operation, field):
+            if operation == GET_VARIABLE:
+                field[:] = variable
+            elif operation == GET_FIXED:
+                field[:] = bytes(fixed)
+            else:
+                operations.append((operation, field))
+
+        image = b"example"
+        with patch("splash_handoff.os.open", return_value=42), \
+                patch("splash_handoff.os.fstat", return_value=Mock(
+                    st_mode=stat.S_IFCHR, st_rdev=os.makedev(29, 0))), \
+                patch("splash_handoff.os.close"), \
+                patch("splash_handoff.fcntl.ioctl", side_effect=ioctl), \
+                patch("splash_handoff.write_frame", side_effect=lambda *args: operations.append(args)), \
+                patch("splash_handoff.splash_image", return_value=image):
+            self.assertTrue(show(Path("/assets"), language=None))
+            self.assertEqual(operations, [(42, image, (w, h, 0, stride)),
+                                          (42, image, (w, h, stride * h, stride)),
+                                          (UNBLANK, 0)])
+            # Nonstandard triple-buffer layouts are not inferred.
+            variable[3] = 3 * h
+            operations.clear()
+            self.assertTrue(show(Path("/assets"), language=None))
+            self.assertEqual(operations, [(42, image, (w, h, stride * h, stride)), (UNBLANK, 0)])

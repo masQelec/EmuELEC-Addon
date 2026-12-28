@@ -25,30 +25,39 @@ class Handoff(unittest.TestCase):
             self.assertFalse(gate.handoff_ready())
             gate.await_handoff()
 
-    def test_progress_kept_until_kodi_releases_display(self):
+    def test_same_background_kept_until_kodi_releases_display(self):
         gui, kodi = Mock(), Mock()
-        native = gui.DialogProgress.return_value
-        window = gui.WindowDialog.return_value
-        window.getWidth.return_value = 1280
-        window.getHeight.return_value = 720
+        class Window:
+            def __init__(self):
+                self.show = Mock()
+                self.close = Mock()
+                self.addControls = Mock()
+            def getWidth(self):
+                return 1280
+            def getHeight(self):
+                return 720
+        gui.WindowDialog = Window
         modules = {name: Mock() for name in ("xbmcaddon", "xbmcplugin", "xbmcvfs")}
         with patch.dict(sys.modules, {**modules, "xbmcgui": gui, "xbmc": kodi}):
             entry = importlib.import_module("default")
             self.addCleanup(sys.modules.pop, "default", None)
-        order = []
-        window.show.side_effect = lambda: order.append("background")
-        native.close.side_effect = lambda: order.append("progress closed")
-        loading = entry.Loading(str)
+            loading = entry.Loading(str, Path("/addon"))
         loading.show()
-        loading.present_handoff(Path("/addon"))
-        self.assertEqual(order, [])
+        loading.phase("DISCOVERING_USB")
+        loading.present_handoff()
+        loading.phase("STARTING_EMULATIONSTATION")
+        gui.DialogProgress.assert_not_called()
+        gui.ControlImage.assert_called_once_with(0, 0, 1280, 720,
+                                                 "/addon/resources/fanart.jpg", aspectRatio=0)
+        loading.window.addControls.assert_called_once()
+        loading.window.show.assert_called_once()
+        loading.window.close.assert_not_called()
+        self.assertEqual(gui.ControlLabel.return_value.setLabel.call_args.args[0], "31029")
         kodi.executebuiltin.assert_called_once_with("Dialog.Close(10107,true)")
         self.assertFalse(loading.cancelled)
-        loading.phase("STARTING_EMULATIONSTATION")
-        self.assertEqual(native.update.call_args.args[0], 100)
         loading.close()
-        native.close.assert_called_once()
-        window.close.assert_not_called()
+        loading.close()
+        loading.window.close.assert_called_once()
 
     def test_return_frame_precedes_media_release(self):
         with tempfile.TemporaryDirectory() as work:

@@ -48,6 +48,22 @@ def viewport(variable, fixed):
     return width, height, offset, fixed.line_length
 
 
+
+def framebuffer_targets(variable, fixed, layout):
+    """Populate only the visible page, or both exact Amlogic OSD pages.
+
+    Called only after the previous renderer released its devices. Never pan,
+    change modes, or extrapolate additional pages from video memory size.
+    """
+    width, height, offset, stride = layout
+    offsets = (offset,)
+    if (list(variable[:4]) == [width, height, width, height * 2]
+            and variable[4] == 0 and variable[5] in (0, height)
+            and stride * height * 2 <= fixed.smem_len):
+        offsets = (0, stride * height)
+    for page in offsets:
+        yield width, height, page, stride
+
 def write_frame(fd, image, layout):
     width, height, offset, stride = layout
     row_size = width * 4
@@ -133,10 +149,13 @@ def show(assets, *, returning=False, language="es_ES"):
         width, height, _, _ = layout
         prefix = "return" if returning else "handoff"
         image = splash_image(assets, prefix, width, height, language)
-        write_frame(fd, image, layout)
+        targets = tuple(framebuffer_targets(variable, fixed, layout))
+        for target in targets:
+            write_frame(fd, image, target)
         # Amlogic can leave this plane disabled after the previous renderer.
         # Unblank the populated OSD plane without changing the HDMI mode.
         fcntl.ioctl(fd, UNBLANK, 0)
+        print(f"R26 VISUAL FB_{prefix.upper()} viewport={width}x{height} pages={len(targets)}", flush=True)
         return True
     finally:
         os.close(fd)

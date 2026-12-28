@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as XML
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from PIL import Image, ImageDraw, ImageEnhance, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 ADDON = Path(__file__).resolve().parents[1] / "addon"
 RUNTIME_MANIFEST = {
@@ -213,13 +213,13 @@ def transition_assets(fanart_path):
     with Image.open(fanart_path) as fanart:
         for width, height in ((1280, 720), (1920, 1080)):
             scaled = fanart.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
-            dimmed = ImageEnhance.Brightness(scaled).enhance(0.78).convert("RGBA")
+            background = scaled.convert("RGBA")
             font = ImageFont.load_default(size=height // 25)
             for name, message in SPLASH_MESSAGES.items():
                 message = translate(message)
-                frame = dimmed.copy()
+                frame = background.copy()
                 ImageDraw.Draw(frame).text((width // 2, 4 * height // 5), message, font=font,
-                                           fill="white", anchor="mm")
+                                           fill="white", anchor="mm", stroke_width=2, stroke_fill="black")
                 yield f"resources/{name}-{width}x{height}.bgra", frame.tobytes("raw", "BGRA")
             w, h = dimensions(width, height)
             for phase, message in MESSAGES.items():
@@ -246,8 +246,8 @@ def localized_transition_assets(fanart_path):
     languages = sorted(ASSET_LANGUAGES - {"es"})
     with Image.open(fanart_path) as fanart:
         for width, height in ((1280, 720), (1920, 1080)):
-            base = ImageEnhance.Brightness(fanart.convert("RGB").resize(
-                (width, height), Image.Resampling.LANCZOS)).enhance(0.78).convert("RGBA")
+            base = fanart.convert("RGB").resize(
+                (width, height), Image.Resampling.LANCZOS).convert("RGBA")
             yield f"resources/background-{width}x{height}.bgra", base.tobytes("raw", "BGRA")
             top, rows = splash_strip(height)
             w, h = dimensions(width, height)
@@ -259,7 +259,7 @@ def localized_transition_assets(fanart_path):
                     draw = ImageDraw.Draw(panel)
                     draw.text((width // 2, 4 * height // 5 - top), translate(message),
                               font=ImageFont.load_default(size=height // 25),
-                              fill="white", anchor="mm")
+                              fill="white", anchor="mm", stroke_width=2, stroke_fill="black")
                     yield prefix + f"{name}-{width}x{height}.bgra.z", zlib.compress(panel.tobytes("raw", "BGRA"), 6)
                 for phase, message in MESSAGES.items():
                     panel = Image.new("RGBA", (w, h), (0, 0, 0, 255))

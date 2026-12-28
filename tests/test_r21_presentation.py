@@ -181,7 +181,7 @@ class Transition(unittest.TestCase):
             centered_frame(strip[:-1], width, height)
 
     def test_packaged_art_and_black_centered_transition(self):
-        from PIL import Image, ImageChops, ImageEnhance
+        from PIL import Image, ImageChops
         from importlib.util import spec_from_file_location, module_from_spec
         spec = spec_from_file_location("r21_package_art", ROOT / "tools/package.py")
         package = module_from_spec(spec)
@@ -196,8 +196,8 @@ class Transition(unittest.TestCase):
             if "/arcade-" not in name:
                 actual = Image.frombytes("RGBA", (width, height), data, "raw", "BGRA")
                 with Image.open(fanart) as original:
-                    expected = ImageEnhance.Brightness(original.convert("RGB").resize(
-                        (width, height), Image.Resampling.LANCZOS)).enhance(0.78)
+                    expected = original.convert("RGB").resize(
+                        (width, height), Image.Resampling.LANCZOS)
                 # No central icon or other composited graphic in the artwork.
                 upper = (0, 0, width, height * 2 // 3)
                 self.assertIsNone(ImageChops.difference(actual.convert("RGB").crop(upper),

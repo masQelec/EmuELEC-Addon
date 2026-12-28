@@ -1,5 +1,25 @@
 # Estado de EmuELEC
 
+## R26-FIX — continuidad visual 1.0.32 (28/12/2026)
+
+- R26/1.0.31: ejecución y menús de pausa validados físicamente en MASTER NG;
+  posteriormente Carlos detecta el diálogo inicial separado, parpadeos negros
+  durante el traspaso y cambios de aspecto del fondo. La homologación visual
+  completa sigue pendiente.
+- Corrección de fuente: ventana de fondo única en Kodi con mensajes sin barra,
+  mismo arte sin cambio de luminosidad entre renderizadores y doble página OSD
+  solo si el layout existente la acredita. Diagnóstico de HDMI/OSD de solo
+  lectura. No se toca la resolución, el refresco, el aislamiento, Cloud, ni los
+  motores/cores. Se reutilizan las compilaciones de R26.
+- 40 pruebas dirigidas de presentación, arranque, cancelación, framebuffer,
+  idioma y diagnóstico pasan. Regresión del entorno parcial: mismas incidencias
+  de montaje, permisos y fuente ES ausente que la base R26; repetir suite
+  íntegra en Ubuntu antes del empaquetado.
+- Receta `bash tools/prepare-r26-fix.sh`; pendiente de empaquetado y
+  validación física NG/NE. No se garantiza aún que el driver no blanquee
+  durante el cambio de renderer. Véase [R26](R26.md).
+
+
 ## R25-FIX — aislamiento dual y permisos Kodi (27/12/2026)
 
 - Los candidatos 1.0.29 NG/NE se empaquetaron con 16 núcleos por arquitectura. En MASTER NG la extracción desde Kodi perdió permisos de ejecución y el filtro dual rechazó la regla `clone3` con `-EFAULT` antes de iniciar el frontend.

@@ -16,41 +16,59 @@ import xbmcgui
 import xbmcplugin
 import xbmcvfs
 
-# Percentages represent launch milestones, not estimated elapsed time.
-PHASE_PROGRESS = {
-    "DISCOVERING_USB": (20, 31025),
-    "CHECKING_LIBRARIES": (40, 31026),
-    "CLOUD_PREPARE": (55, 31027),
-    "MEDIA_GATE": (70, 31052),
-    "STOPPING_KODI": (90, 31028),
-    "STARTING_EMULATIONSTATION": (100, 31029),
+# Localized launch milestones, not estimated percentages.
+PHASE_MESSAGES = {
+    "DISCOVERING_USB": 31025,
+    "CHECKING_LIBRARIES": 31026,
+    "CLOUD_PREPARE": 31027,
+    "MEDIA_GATE": 31052,
+    "STOPPING_KODI": 31028,
+    "STARTING_EMULATIONSTATION": 31029,
 }
 BLOCKED_TEXT = {"playback": 31014, "recording": 31030, "pvr-unknown": 31031}
 
 
 class Loading:
-    """Use the active Kodi skin until the supervisor takes over the display."""
+    """One opaque addon-owned screen while Kodi still owns graphics."""
 
-    def __init__(self, text):
+    def __init__(self, text, root):
         self.text = text
-        self.dialog = xbmcgui.DialogProgress()
         self.committed = False
         self.kodi_exiting = False
-        self.handoff = None
-        self.progress_closed = False
+        self.closed = False
+        self.cancel_requested = False
+        owner = self
+
+        class Screen(xbmcgui.WindowDialog):
+            def onAction(self, action):
+                # Back/previous menu/parent directory. Do not close the
+                # window before the supervisor acknowledges cancellation.
+                if action.getId() in (9, 10, 92) and not owner.committed:
+                    owner.cancel_requested = True
+
+        self.window = Screen()
+        width, height = self.window.getWidth(), self.window.getHeight()
+        if width <= 0 or height <= 0:
+            raise ValueError("Invalid Kodi launch viewport")
+        self.background = xbmcgui.ControlImage(
+            0, 0, width, height, str(root / "resources/fanart.jpg"), aspectRatio=0)
+        self.label = xbmcgui.ControlLabel(
+            width // 20, height * 3 // 4, width * 9 // 10, height // 10,
+            self.text(31024), font="font13", textColor="0xFFFFFFFF",
+            alignment=6)
+        self.window.addControls([self.background, self.label])
 
     def show(self):
-        self.dialog.create("EmuELEC", self.text(31024))
-        self.dialog.update(5, self.text(31024))
+        self.window.show()
+        xbmc.log("R26 VISUAL KODI_BACKGROUND mono=%.3f" % time.monotonic(), xbmc.LOGINFO)
 
     @property
     def cancelled(self):
-        return not self.committed and not self.progress_closed and self.dialog.iscanceled()
+        return not self.committed and not self.closed and self.cancel_requested
 
     def phase(self, phase):
-        percent, message = PHASE_PROGRESS[phase]
-        if not self.progress_closed:
-            self.dialog.update(percent, self.text(message))
+        if not self.closed:
+            self.label.setLabel(self.text(PHASE_MESSAGES[phase]))
 
     def commit(self):
         self.committed = True
@@ -60,18 +78,17 @@ class Loading:
         # Neither the notification settings nor any other add-on are changed.
         xbmc.executebuiltin("Dialog.Close(10107,true)")
 
-    def present_handoff(self, root):
-        """Keep Kodi progress visible until Kodi releases the display."""
+    def present_handoff(self):
+        """Keep the same screen until Kodi releases the display."""
         self.commit()
-        self.dialog.update(100, self.text(31029))
+        self.phase("STARTING_EMULATIONSTATION")
         self.dismiss_shutdown_notification()
+        xbmc.log("R26 VISUAL KODI_HANDOFF mono=%.3f" % time.monotonic(), xbmc.LOGINFO)
 
     def close(self):
-        if not self.progress_closed:
-            self.dialog.close()
-        if self.handoff is not None:
-            self.handoff.close()
-            self.handoff = None
+        if not self.closed:
+            self.closed = True
+            self.window.close()
 
 
 def rpc(method, **params):
@@ -120,10 +137,10 @@ def start(root, interpreter, preferences, text, gate, loading):
                     gate.answer("cancel")
                 if phase != previous:
                     previous = phase
-                    if phase in PHASE_PROGRESS:
+                    if phase in PHASE_MESSAGES:
                         loading.phase(phase)
                     if phase == "STOPPING_KODI":
-                        loading.present_handoff(root)
+                        loading.present_handoff()
                         gate.handoff_ready()
                     elif phase == "STARTING_EMULATIONSTATION":
                         loading.commit()
@@ -212,10 +229,17 @@ def main():
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
             return
 
-    loading = Loading(text)
-    loading.show()
     try:
-        # Acknowledge the Games plugin after the native progress dialog opens.
+        loading = Loading(text, root)
+    except (RuntimeError, ValueError, TypeError, OSError) as error:
+        if handle is not None:
+            xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+        xbmc.log("EmuELEC: pantalla de inicio no disponible: " + type(error).__name__, xbmc.LOGERROR)
+        dialog.ok("EmuELEC", text(31013))
+        return
+    try:
+        loading.show()
+        # Acknowledge the Games plugin after the addon background opens.
         if handle is not None:
             xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
         sys.path.insert(0, str(root / "runtime"))

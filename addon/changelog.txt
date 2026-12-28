@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.32 · R26-FIX visual (candidato)
+
+- Fondo del addon desde la solicitud de inicio en Kodi, sin diálogo de porcentaje separado; los mensajes conservan la cancelación antes del compromiso.
+- Misma luminosidad del fondo en Kodi, framebuffer y EmulationStation; se preparan ambas páginas OSD únicamente cuando el layout exacto lo acredita.
+- Instrumentación de transiciones y herramienta de lectura HDMI/OSD. No fija resolución, frecuencia ni modifica el firmware.
+- Reutiliza los artefactos R26. Pendiente de validación física NG y NE; la desaparición de los cortes de señal aún no está acreditada.
+
 ## 1.0.28 · R23-FIX (no homologado)
 
 - RetroArch: restaura menú original y Select + Options; retira la interceptación GUIDE y los diálogos R23. Mantiene deshabilitada la salida directa por combinación.

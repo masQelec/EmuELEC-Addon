@@ -126,31 +126,43 @@ class EntryPoint(unittest.TestCase):
             plugin.addDirectoryItem.assert_not_called()
             gui.Dialog.return_value.yesno.assert_not_called()
 
-    def test_native_progress_respects_cancellation_and_only_dismisses_toast_on_handoff(self):
+    def test_background_respects_cancellation_and_only_dismisses_toast_on_handoff(self):
         gui, kodi = Mock(), Mock()
-        native = gui.DialogProgress.return_value
-        native.iscanceled.return_value = True
+        class Window:
+            def __init__(self):
+                self.show = Mock()
+                self.close = Mock()
+                self.addControls = Mock()
+            def getWidth(self):
+                return 1280
+            def getHeight(self):
+                return 720
+        gui.WindowDialog = Window
         modules = {name: Mock() for name in ("xbmcaddon", "xbmcplugin", "xbmcvfs")}
         with patch.dict(sys.modules, {**modules, "xbmcgui": gui, "xbmc": kodi}):
             entry = importlib.import_module("default")
             self.addCleanup(sys.modules.pop, "default", None)
-        loading = entry.Loading(str)
+            loading = entry.Loading(str, Path("/addon"))
         loading.show()
-        native.create.assert_called_once_with("EmuELEC", "31024")
+        self.assertFalse(loading.cancelled)
+        loading.window.onAction(Mock(getId=Mock(return_value=92)))
         self.assertTrue(loading.cancelled)
+        loading.window.close.assert_not_called()
         for phase in ("DISCOVERING_USB", "CHECKING_LIBRARIES", "CLOUD_PREPARE", "MEDIA_GATE"):
             loading.phase(phase)
         kodi.executebuiltin.assert_not_called()
         loading.commit()
         self.assertFalse(loading.cancelled)
+        loading.window.onAction(Mock(getId=Mock(return_value=10)))
+        self.assertFalse(loading.cancelled)
         loading.phase("STOPPING_KODI")
         loading.dismiss_shutdown_notification()
         kodi.executebuiltin.assert_called_once_with("Dialog.Close(10107,true)")
         loading.close()
-        native.close.assert_called_once()
-        self.assertEqual([call.args[0] for call in native.update.call_args_list],
-                         [5, 20, 40, 55, 70, 90])
-        gui.WindowDialog.assert_not_called()
+        loading.window.close.assert_called_once()
+        self.assertEqual([call.args[0] for call in gui.ControlLabel.return_value.setLabel.call_args_list],
+                         ["31025", "31026", "31027", "31052", "31028"])
+        gui.DialogProgress.assert_not_called()
 
     def test_kodi_blocks_recording_and_uncertain_active_pvr(self):
         gui = Mock()

@@ -699,12 +699,14 @@ class Systemd:
     def stop_kodi(self):
         if self.kodi_state() != "active":
             raise RuntimeError("Kodi cambió antes de la parada")
+        print(f"R26 VISUAL KODI_STOP_BEGIN mono={time.monotonic():.3f}", flush=True)
         self.call("systemctl", "stop", KODI, timeout=40)
         deadline = time.monotonic() + 8
         while self.kodi_state() != "stopped":
             if time.monotonic() >= deadline:
                 raise TimeoutError("Kodi no llegó a un estado detenido verificable")
             time.sleep(0.25)
+        print(f"R26 VISUAL KODI_STOP_END mono={time.monotonic():.3f}", flush=True)
 
     def prepare(self):
         self.check_pvr()
