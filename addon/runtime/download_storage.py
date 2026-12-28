@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Read-only inventory for R29. Never grants permission to install."""
+from collections import Counter
+from dataclasses import dataclass
+import os
+from pathlib import Path
+
+from storage import IDENTITY, SUPPORTED, absolute_local, volume_mounts
+
+
+@dataclass(frozen=True)
+class Volume:
+    uuid: str
+    root: Path
+    mount_id: int
+    filesystem: str
+    total: int
+    used: int
+    free: int
+    readonly: bool
+
+
+def capacity(path):
+    info = os.statvfs(path)
+    unit = info.f_frsize or info.f_bsize
+    return (info.f_blocks * unit,
+            (info.f_blocks - info.f_bfree) * unit,
+            info.f_bavail * unit)
+
+
+def inventory(devices, mounts, *, capacity_reader=capacity):
+    """Consume only devices admitted by storage.observed_block_devices.
+
+    Ambiguous UUIDs or mount aliases are excluded, not guessed.
+    No ROM directory is required. This is not a write authorization.
+    """
+    devices = tuple(devices)
+    mounts = tuple(mounts)
+    counts = Counter(d.get("uuid") for d in devices)
+    result = []
+    for device in devices:
+        uuid = device.get("uuid")
+        if (device.get("tran") != "usb" or not isinstance(uuid, str)
+                or not IDENTITY.fullmatch(uuid) or counts[uuid] != 1):
+            continue
+        candidates = volume_mounts(device["path"], device.get("block_number"), mounts)
+        if len(candidates) != 1:
+            continue
+        mount = candidates[0]
+        if (mount.fs not in SUPPORTED or mount.mount_id <= 0
+                or mount.root == Path("/storage") or mount.root == Path("/flash")
+                or sum(m.root == mount.root for m in mounts) != 1):
+            continue
+        try:
+            root = absolute_local(mount.root)
+            total, used, free = capacity_reader(root)
+        except (OSError, ValueError):
+            continue
+        if not (0 <= used <= total and 0 <= free <= total - used):
+            continue
+        result.append(Volume(uuid, root, mount.mount_id, mount.fs,
+                             total, used, free, mount.readonly))
+    return tuple(sorted(result, key=lambda volume: volume.uuid))
