@@ -73,3 +73,55 @@ Review evidence: 35 focused Python tests passed for destination inventory,
 space reservations, queue policy, pause acknowledgement, restart, stale
 events, owner locking, journal integrity and cancellation. Synthetic tests
 only; no deployment, NE/NG build or physical qualification.
+
+## Verified USB staging and atomic publication — review implementation
+
+The normalized install plan requires a previously authenticated manifest
+bound to library ID, game ID, resource revision and manifest hash. Each
+literal resource must have a positive size and SHA-256. A plan/receipt is
+not itself a signature or a source of authority. Reject portable path
+aliases, traversal, reserved names, symlinks, hardlinks, extra files and
+unverified dependencies. No remote executables. Initial admitted content:
+self-contained cartridges for the explicitly listed platforms, PSX CHD/PBP
+and verified CUE/M3U closures (all referenced tracks/discs must match the
+manifest). Arcade sets, external BIOS, native ports, GDI and other content
+types need a separate closure/placement review; do not silently admit them.
+
+The stage is a unique hidden directory at the root of the admitted USB.
+The installer derives the target from the existing ROM preferences and
+canonical/alias platform rules; an empty USB uses the common
+emulators/roms layout by default. Stream bounded resources with a hash and
+exact size check, fsync each completed file and independently rehash the
+whole tree before publication. Incomplete files can be discarded/retried
+only while the original owner still holds the verified stage; disconnect
+leaves hidden staging. The owner must record stage identity, implement
+recovery/cleanup and coordinate exclusive writes, mounts and reservations.
+This worker does not autonomously resume a transfer across restart.
+
+Publish the whole game directory into the ordinary USB system directory
+with Linux renameat2(RENAME_NOREPLACE). No check-then-replace fallback.
+The directory key is stable across resource revisions and USB mounts;
+manual files and prior published directories are never overwritten.
+A receipt accompanies the complete tree. Reconciliation against a known
+authenticated plan checks the exact receipt and independently hashes all
+resources; a receipt alone cannot establish Cloud identity. Actual
+offline verification of a signed manifest and catalog deduplication
+remain pending. No new game-specific runtime or save layout is introduced.
+
+The reservation ledger now checks remaining peak bytes and original
+mount/path/filesystem, not the original full peak twice after staging.
+A changed mount requires reconciliation. Free-space calculations are
+advisory; the owner must still protect system/multimedia disks, hold
+descriptor-bound authorization, prevent concurrent foreign writes, honor
+the pause fence and handle ENOSPC/EIO. No worker/daemon or privilege grant
+has been activated. Atomic rename, directory fsync and permission
+behavior must be verified on each target filesystem (including FAT32,
+exFAT and NTFS) and on both NG and NE. Unsupported operations fail closed.
+
+Review evidence: 57 focused tests passed on temporary directories, using
+the existing manual catalog scanner to confirm a GBA installation and a
+PSX two-disc playlist appear as ordinary USB entries. Includes invalid
+paths, case collisions, hash/size mismatch, protected existing targets,
+links, incomplete closures, interruption, simulated ENOSPC and uncertain
+post-rename fsync, receipt verification, reserve contention and changed
+mount identity. No physical game launch or real Cloud transfer tested.

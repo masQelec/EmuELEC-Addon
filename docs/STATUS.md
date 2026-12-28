@@ -685,3 +685,16 @@ fail-closed pause/recovery policy, and reservation/preflight coverage.
 persistent owner, Cloud transfer contract/ACK, verified USB staging and
 publication, saves, frontend integration, complete Ubuntu regression and
 physical NG/NE checks. No change to release version or active services.
+
+### R29 — verified staging and ordinary USB publication
+
+Added a normalized offline content plan, descriptor-bound staging,
+resource rehash, PSX CUE/M3U closure checks, atomic no-replace directory
+publication, and verification of published receipts against an externally
+authenticated manifest. Reservation revalidation checks remaining peak
+space and original mount identity. 57 focused tests passed in review,
+including ordinary USB discovery for synthetic GBA and PSX content.
+Arcade dependency placement, BIOS and native ports are not admitted yet.
+Signed Cloud transfer/manifest integration, persistent worker ownership
+and recovery, protected-disk exclusions, frontend and saves remain gates.
+No release, physical deployment or Cloud service changes.

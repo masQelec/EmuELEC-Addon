@@ -42,7 +42,43 @@ class Reservations:
             if snapshot["internal"].free < internal_required_bytes + internal_reserved:
                 return "INSUFFICIENT_INTERNAL_SPACE"
             self._entries[transfer_id] = (uuid, peak_bytes, internal_required_bytes,
-                                          volume.mount_id, volume.root)
+                                          volume.mount_id, volume.root, volume.filesystem, reserve_bytes)
+            return "RESERVED"
+
+    def revalidate(self, transfer_id, *, observe, remaining_bytes, internal_remaining_bytes):
+        """Check remaining peak space, without counting already-staged bytes twice.
+
+        A changed mount requires explicit recovery/re-reservation. This remains
+        advisory; the trusted owner also verifies device generation, protected
+        media exclusions and the descriptor-bound write lease.
+        """
+        if any(type(n) is not int or n < 0 for n in (remaining_bytes, internal_remaining_bytes)):
+            return "UNKNOWN_SIZE"
+        with self._lock:
+            row = self._entries.get(transfer_id)
+            if row is None:
+                return "TRANSFER_UNAVAILABLE"
+            uuid, peak, internal_peak, mount_id, root, filesystem, reserve = row
+            if remaining_bytes > peak or internal_remaining_bytes > internal_peak:
+                return "INVALID_PEAK_SIZE"
+            snapshot = observe()
+            matches = [v for v in snapshot["usb"] if v.uuid == uuid]
+            if len(matches) != 1:
+                return "VOLUME_UNAVAILABLE"
+            volume = matches[0]
+            if (volume.mount_id, volume.root, volume.filesystem) != (mount_id, root, filesystem):
+                return "VOLUME_CHANGED"
+            if volume.readonly:
+                return "READ_ONLY"
+            others = [entry for key, entry in self._entries.items() if key != transfer_id]
+            reserved = sum(entry[1] for entry in others if entry[0] == uuid)
+            internal_reserved = sum(entry[2] for entry in others)
+            if remaining_bytes + reserve + reserved > volume.free:
+                return "INSUFFICIENT_SPACE"
+            internal = snapshot["internal"]
+            if (internal is None or internal.readonly
+                    or internal_remaining_bytes + internal_reserved > internal.free):
+                return "INSUFFICIENT_INTERNAL_SPACE"
             return "RESERVED"
 
     def release(self, transfer_id):

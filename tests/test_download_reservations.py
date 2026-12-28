@@ -73,3 +73,21 @@ class ReservationTests(unittest.TestCase):
     def test_internal_unavailable(self):
         self.internal = None
         self.assertEqual(self.reserve("one"), "INSUFFICIENT_INTERNAL_SPACE")
+
+    def test_revalidate_remaining_space_and_identity(self):
+        self.assertEqual(self.reserve("one"), "RESERVED")
+        def check(remaining=40):
+            return self.ledger.revalidate("one", observe=self.observe,
+                                          remaining_bytes=remaining, internal_remaining_bytes=10)
+        self.volumes = (replace(volume(), free=65, used=435),)
+        self.assertEqual(check(), "RESERVED")
+        self.assertEqual(check(50), "INSUFFICIENT_SPACE")
+        self.assertEqual(check(201), "INVALID_PEAK_SIZE")
+        self.volumes = (replace(volume(), mount_id=2),)
+        self.assertEqual(check(), "VOLUME_CHANGED")
+        self.volumes = (replace(volume(), readonly=True),)
+        self.assertEqual(check(), "READ_ONLY")
+        self.volumes = ()
+        self.assertEqual(check(), "VOLUME_UNAVAILABLE")
+        self.ledger.release("one")
+        self.assertEqual(check(), "TRANSFER_UNAVAILABLE")
