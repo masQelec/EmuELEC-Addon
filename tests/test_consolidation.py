@@ -113,14 +113,14 @@ class Presentation(unittest.TestCase):
             ini = home / ".emulationstation/emulationstation.ini"
             settings = home / ".emulationstation/es_settings.cfg"
             self.assertIn(f"system.themes={addon}/bin/themes", ini.read_text())
-            self.assertEqual((home / "emuelec.conf").read_text().strip(), "system.language=es_ES")
+            self.assertEqual((home / "prototype.conf").read_text().strip(), "system.language=es_ES")
             self.assertEqual(selected_language(home), "es_ES")
             setting = XML.parse(settings).getroot().find("string")
             self.assertEqual(setting.attrib, {"name": "ThemeSet", "value": "emuelec-ligero"})
             chosen = '<config><string name="ThemeSet" value="emuelec-contraste"/></config>'
             settings.write_text(chosen)
-            (home / "emuelec.conf").write_text("system.language=fr_FR\n")
+            (home / "prototype.conf").write_text("system.language=fr_FR\n")
             defaults(home, addon)
             self.assertEqual(settings.read_text(), chosen)
-            self.assertEqual((home / "emuelec.conf").read_text(), "system.language=fr_FR\n")
+            self.assertEqual((home / "prototype.conf").read_text(), "system.language=fr_FR\n")
             self.assertEqual(selected_language(home), "fr_FR")

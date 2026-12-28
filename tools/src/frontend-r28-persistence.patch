@@ -1,0 +1,191 @@
+--- a/es-core/src/Paths.cpp
++++ b/es-core/src/Paths.cpp
+@@ -3,6 +3,7 @@
+ #include <iostream>
+ #include <fstream>
+ #include <map>
++#include <cstdlib>
+ 
+ #include "utils/FileSystemUtil.h"
+ #include "utils/StringUtil.h"
+@@ -119,6 +120,10 @@
+ */
+ #endif
+ 	loadCustomConfiguration(true); // Load paths overrides from emulationstation.ini file
++	// KodiELEC and its dispatcher share the same persistent StateDirectory.
++	// The upstream INI override parser accepts directories, not config files.
++	if (std::getenv("MASQELEC_KODIELEC_MODE"))
++		mSystemConfFilePath = getHomePath() + "/prototype.conf";
+ }
+ 
+ void Paths::loadCustomConfiguration(bool overridesOnly)
+--- a/es-core/src/Settings.cpp
++++ b/es-core/src/Settings.cpp
+@@ -9,6 +9,7 @@
+ #include <vector>
+ #include "utils/StringUtil.h"
+ #include "Paths.h"
++#include <cstdio>
+ 
+ Settings* Settings::sInstance = NULL;
+ static std::string mEmptyString = "";
+@@ -440,8 +441,6 @@
+ 	if (!mWasChanged)
+ 		return false;
+ 
+-	mWasChanged = false;
+-
+ 	LOG(LogDebug) << "Settings::saveFile() : Saving Settings to file.";
+ 
+ 	const std::string path = Paths::getUserEmulationStationPath() + "/es_settings.cfg";
+@@ -477,7 +476,25 @@
+ 		node.append_attribute("value").set_value(iter->second.c_str());
+ 	}
+ 
+-	doc.save_file(WINSTRINGW(path).c_str());
++#ifndef WIN32
++	if (std::getenv("MASQELEC_KODIELEC_MODE"))
++	{
++		const std::string tmp = path + ".tmp";
++		if (!doc.save_file(tmp.c_str()) || std::rename(tmp.c_str(), path.c_str()) != 0)
++		{
++			std::remove(tmp.c_str());
++			LOG(LogError) << "R28 ES_SETTINGS_WRITE_FAILED";
++			return false;
++		}
++	}
++	else
++#endif
++	if (!doc.save_file(WINSTRINGW(path).c_str()))
++	{
++		LOG(LogError) << "Settings write failed";
++		return false;
++	}
++	mWasChanged = false;
+ 
+ 	Scripting::fireEvent("config-changed");
+ 	Scripting::fireEvent("settings-changed");
+--- a/es-core/src/SystemConf.cpp
++++ b/es-core/src/SystemConf.cpp
+@@ -12,6 +12,8 @@
+ #include <string>
+ #include <iostream>
+ #include <SDL_timer.h>
++#include <cstdlib>
++#include <cstdio>
+ 
+ static std::string mapSettingsName(const std::string& name)
+ {
+@@ -210,6 +212,19 @@
+ 	}
+ 
+ 	fileout.close();
++#ifndef WIN32
++	if (std::getenv("MASQELEC_KODIELEC_MODE"))
++	{
++		if (!fileout || std::rename(mSystemConfFileTmp.c_str(), mSystemConfFile.c_str()) != 0)
++		{
++			std::remove(mSystemConfFileTmp.c_str());
++			LOG(LogError) << "R28 SYSTEM_CONF_WRITE_FAILED";
++			return false;
++		}
++		changedConf.clear();
++		return true;
++	}
++#endif
+ 	
+ 	std::ifstream  src(mSystemConfFileTmp, std::ios::binary);
+ 	std::ofstream  dst(mSystemConfFile, std::ios::binary);
+--- a/es-app/src/guis/GuiSettings.cpp
++++ b/es-app/src/guis/GuiSettings.cpp
+@@ -1,4 +1,5 @@
+ #include "guis/GuiSettings.h"
++#include <cstdlib>
+ 
+ #include "views/ViewController.h"
+ #include "Settings.h"
+@@ -84,7 +85,7 @@
+ 	if (!mDoSave)
+ 		return;
+ 
+-	if(!mSaveFuncs.size())
++	if(!mSaveFuncs.size() && !std::getenv("MASQELEC_KODIELEC_MODE"))
+ 		return;
+ 
+ 	for(auto it = mSaveFuncs.cbegin(); it != mSaveFuncs.cend(); it++)
+@@ -107,7 +108,17 @@
+ 		// close everything
+ 		Window* window = mWindow;
+ 		while(window->peekGui() && window->peekGui() != ViewController::get())
++		{
++			// A direct delete skips save() and the finalizer. Close settings
++			// normally before dismissing the remaining menu stack.
++			if (std::getenv("MASQELEC_KODIELEC_MODE"))
++				if (auto settings = dynamic_cast<GuiSettings*>(window->peekGui()))
++				{
++					settings->close();
++					continue;
++				}
+ 			delete window->peekGui();
++		}
+ 		return true;
+ 	}
+ 	
+--- a/es-app/src/views/ViewController.cpp
++++ b/es-app/src/views/ViewController.cpp
+@@ -1375,7 +1375,18 @@
+ 		goToSystemView(SystemData::getFirstVisibleSystem());
+ 
+ 	if (mCurrentView != nullptr)
++	{
++		if (std::getenv("MASQELEC_KODIELEC_MODE"))
++		{
++			// Rebuilt views are already at their final position. In particular
++			// do not render an old fade or the camera from the deleted view.
++			cancelAnimation(0);
++			mFadeOpacity = 0;
++			mCamera.translation() = -mCurrentView->getPosition();
++			mCurrentView->topWindow(mWindow->peekGui() == this);
++		}
+ 		mCurrentView->onShow();
++	}
+ 
+ 	updateHelpPrompts();
+ }
+--- a/es-app/src/views/SystemView.cpp
++++ b/es-app/src/views/SystemView.cpp
+@@ -1,4 +1,5 @@
+ #include "views/SystemView.h"
++#include <cstdlib>
+ 
+ #include "animations/LambdaAnimation.h"
+ #include "guis/GuiMsgBox.h"
+@@ -281,6 +282,17 @@
+ 		finishAnimation(2);
+ 
+ 		mCarousel.finishAnimation(0);
++		if (std::getenv("MASQELEC_KODIELEC_MODE") && mCarousel.size() > 0)
++		{
++			const int cursor = mCarousel.getCursorIndex();
++			mCamOffset = mExtrasCamOffset = static_cast<float>(cursor);
++			mLastCursor = cursor;
++			mExtrasFadeOpacity = mExtrasFadeMove = 0.0f;
++			mExtrasFadeOldCursor = -1;
++			for (int i = 0; i < (int)mEntries.size(); ++i)
++				activateExtras(i, i == cursor);
++			updateExtraTextBinding();
++		}
+ 	}
+ }
+ 
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -4520,7 +4520,7 @@
+ 					}
+ 				}
+ 
+-				item->add(displayName, it->name, it == selectedColorSet);
++				item->add(std::getenv("MASQELEC_KODIELEC_MODE") ? _(displayName.c_str()) : displayName, it->name, it == selectedColorSet);
+ 			}
+ 
+ 			if (selectedColorSet == themeColorSets.end())

@@ -1,5 +1,4 @@
 """Seed native EmulationStation settings without replacing user choices."""
-import os
 from pathlib import Path
 import re
 import sys
@@ -9,7 +8,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).absolute().parent))
 
 from editorial import durable_replace
-from profiles import directory, private_file, state_path, state_directory
+from profiles import directory, private_file, state_directory
 
 
 THEME = "emuelec-ligero"
@@ -24,13 +23,7 @@ def read_optional(path, home):
 
 def selected_language(home):
     """Use the native configuration, never the Kodi or firmware locale."""
-    profile = home / ".emulationstation"
-    paths = dict(line.split("=", 1) for line in
-                 read_optional(profile / "emulationstation.ini", home).decode("utf-8").splitlines()
-                 if "=" in line and not line.startswith(("#", ";")))
-    target = state_path(Path(os.path.abspath(profile / (paths.get("config") or "../emuelec.conf"))), home)
-    if not target.is_relative_to(home):
-        raise ValueError("Language configuration outside the private profile")
+    target = home / "prototype.conf"
     language = "es_ES"
     for row in read_optional(target, home).decode("utf-8").splitlines():
         if row.startswith("system.language="):
@@ -69,17 +62,33 @@ def defaults(home, root):
             continue
         key, value = line.split("=", 1)
         paths[key] = value
-    native = paths.get("config") or "../emuelec.conf"
-    target = state_path(Path(os.path.abspath(profile / native)), home)
-    if target.is_relative_to(home):
-        config = read_optional(target, home)
-        if not any(row.startswith(b"system.language=") and row.partition(b"=")[2]
-                   for row in config.splitlines()):
-            durable_replace(target, config.rstrip(b"\n") + b"\nsystem.language=" + language.encode() + b"\n")
+    # All native users (ES, localization and RetroArch) use this one file.
+    # Seed historically used emuelec.conf only when no canonical file exists;
+    # if both exist, keep all current canonical values and copy missing keys.
+    target = home / "prototype.conf"
+    config = read_optional(target, home)
+    legacy = read_optional(home / "emuelec.conf", home) if paths.get("config") != "../prototype.conf" else b""
+    canonical_keys = {line.partition(b"=")[0] for line in config.splitlines()
+                      if b"=" in line and not line.startswith((b"#", b";"))}
+    missing = []
+    for line in legacy.splitlines():
+        key, sep, value = line.partition(b"=")
+        if sep and key and not key.startswith((b"#", b";")) and key not in canonical_keys:
+            missing.append(line)
+    new_config = config
+    if missing:
+        new_config = new_config.rstrip(b"\n") + b"\n" + b"\n".join(missing) + b"\n"
+    if not any(row.startswith(b"system.language=") and row.partition(b"=")[2]
+               for row in new_config.splitlines()):
+        new_config = new_config.rstrip(b"\n") + b"\nsystem.language=" + language.encode() + b"\n"
+    if new_config != config:
+        durable_replace(target, new_config)
 
     overrides = []
-    if not paths.get("config"):
-        overrides.append("config=../emuelec.conf")
+    if paths.get("config") != "../prototype.conf":
+        # Remove stale INI config destinations, preserving all other lines.
+        raw = b"\n".join(row for row in raw.splitlines() if not row.startswith(b"config="))
+        overrides.append("config=../prototype.conf")
     if not paths.get("system.themes"):
         overrides.append(f"system.themes={themes}")
     if overrides:

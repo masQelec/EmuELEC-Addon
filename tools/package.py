@@ -32,7 +32,7 @@ LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
 REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
 FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
-FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch", "frontend-kodielec-scripting.patch", "frontend-r27-controls.patch", "frontend-r28-addon-menu.patch")
+FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch", "frontend-kodielec-scripting.patch", "frontend-r27-controls.patch", "frontend-r28-addon-menu.patch", "frontend-r28-persistence.patch")
 
 ES_PO = "locale/lang/es_ES/LC_MESSAGES/emulationstation2.po"
 ES_PO_BLOB = "de476207ff585ddd89e7fb54b8000e1cc65a6023"
@@ -42,6 +42,15 @@ ES_MESSAGES = "bin/locale/runtime/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES"
 
 # R28: supplemental messages absent from the pinned upstream Spanish PO.
 ES_SPANISH_EXTRA = (
+    ("Never", "Nunca"),
+    ("Always", "Siempre"),
+    ("NEVER", "NUNCA"),
+    ("ALWAYS", "SIEMPRE"),
+    ("Automatic", "Automático"),
+    ("None", "Ninguno"),
+    ("Default", "Predeterminado"),
+    ("Enabled", "Activado"),
+    ("Disabled", "Desactivado"),
     ("EMUELEC SETTINGS", "AJUSTES DE EMUELEC"),
     ("RETURN TO KODI", "VOLVER A KODI"),
     ("RETURN TO KODI?", "¿VOLVER A KODI?"),

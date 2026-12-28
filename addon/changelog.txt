@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.36 · R28-FIX (candidato)
+
+- Configuración nativa persistente compartida con el dispatcher en addon_data.
+- Guardado al cerrar menús y sustitución atómica de los ajustes.
+- Refresco de cámara, fondos e idioma del tema al reconstruir la interfaz.
+
 ## 1.0.35 · R28 (candidato)
 
 - Integra las correcciones R27-FIX de mando y retorno a Kodi.

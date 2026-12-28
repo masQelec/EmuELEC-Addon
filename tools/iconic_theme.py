@@ -17,8 +17,23 @@ _COLLECTIONS = {
     "auto-lastplayed": ("Últimos jugados", "Consulta los juegos que has jugado recientemente."),
 }
 
+_OPTIONAL_COLLECTIONS = {
+    "auto-at2players": ("2 jugadores", "Juegos para dos jugadores."),
+    "auto-at4players": ("4 jugadores", "Juegos para cuatro jugadores."),
+    "auto-neverplayed": ("Sin jugar", "Juegos que todavía no has iniciado."),
+    "auto-verticalarcade": ("Arcade vertical", "Juegos de recreativa con pantalla vertical."),
+    "auto-lightgun": ("Pistola", "Juegos que admiten pistola de luz."),
+    "auto-wheel": ("Volante", "Juegos que admiten volante."),
+    "auto-trackball": ("Trackball", "Juegos que admiten trackball."),
+    "auto-spinner": ("Mando giratorio", "Juegos que admiten mando giratorio."),
+    "custom-collections": ("Colecciones", "Tus colecciones personalizadas."),
+}
 
-def localize(name, data):
+
+def localize(name, data, collections=None):
+    if collections is None:
+        collections = _COLLECTIONS
+
     if not name.endswith(".xml"):
         return data
     text = data.decode("utf-8-sig")
@@ -52,8 +67,8 @@ def localize(name, data):
                 f"<value>{original}</value>",
                 f'<value>{original}</value><value lang="es">{translated}</value>',
             )
-    elif name.startswith("_inc/metadata/") and PurePosixPath(name).stem in _COLLECTIONS:
-        title, description = _COLLECTIONS[PurePosixPath(name).stem]
+    elif name.startswith("_inc/metadata/") and PurePosixPath(name).stem in collections:
+        title, description = collections[PurePosixPath(name).stem]
         text = text.replace(
             "</variables>",
             f'</variables>\n  <variables lang="es"><systemName>{title}</systemName>'
@@ -64,6 +79,20 @@ def localize(name, data):
             '<systemHardwareType>Colección automática</systemHardwareType></variables>',
             1,
         )
+    elif name.startswith("_inc/metadata/"):
+        # A platform's English description may override the root theme variable.
+        # Keep any existing Spanish description; otherwise use a concise
+        # Spanish description without translating trademarks or model names.
+        root = ET.fromstring(text)
+        blocks = root.findall("variables")
+        descriptions = [(block, child) for block in blocks
+                        for child in block.findall("systemDescription")]
+        def spanish(block, child):
+            return any("es" in (node.get("lang", "").lower().replace("_es", "").replace(",", " ").split())
+                       for node in (block, child))
+        if descriptions and not any(spanish(block, child) for block, child in descriptions):
+            text = text.replace("</theme>",
+                '<variables lang="es"><systemDescription>Consulta y juega a ${system.fullName}.</systemDescription></variables>\n</theme>', 1)
     result = text.encode("utf-8")
     ET.fromstring(result)
     if name == "_inc/ui-components/menu.xml" and "<iconEmuelec>" not in text:
@@ -105,6 +134,11 @@ def assets(path):
                 raise ValueError("Missing theme.xml")
             root = min(roots, key=lambda p: len(p.parts))
             seen = set()
+            names = set(archive.namelist())
+            collections = dict(_COLLECTIONS)
+            collections.update({key: value for key, value in _OPTIONAL_COLLECTIONS.items()
+                                if str(root / f"_inc/logos/{key}.webp") in names
+                                and str(root / f"_inc/metadata/{key}.xml") in names})
             for item in members:
                 p = PurePosixPath(item.filename)
                 if p.is_absolute() or ".." in p.parts or "\\" in item.filename or stat.S_ISLNK(item.external_attr >> 16):
@@ -116,10 +150,10 @@ def assets(path):
                 if name in seen:
                     raise ValueError("Duplicate theme asset")
                 seen.add(name)
-                yield name, localize(str(rel), archive.read(item))
+                yield name, localize(str(rel), archive.read(item), collections)
 
             font = archive.read(str(root / "_inc/fonts/ChangaOne-Italic.ttf"))
-            for key, (title, _) in sorted(_COLLECTIONS.items()):
+            for key, (title, _) in sorted(collections.items()):
                 original = archive.read(str(root / f"_inc/logos/{key}.webp"))
                 name = f"bin/themes/{NAME}/_inc/logos/es/{key}.webp"
                 if name in seen:
