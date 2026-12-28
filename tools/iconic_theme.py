@@ -42,6 +42,11 @@ def localize(name, data):
             1,
         )
     elif name in ("_inc/ui-components/game-info-details.xml", "_inc/ui-components/game-info-basic.xml"):
+        text = text.replace(
+            '<path>./_inc/logos/${system.theme}.webp</path>',
+            '<path>./_inc/logos/${system.theme}.webp</path>'
+            '<path lang="es">${r28SpanishLogo}</path>',
+        )
         for original, translated in (("Unknown", "Desconocido"), ("Never", "Nunca")):
             text = text.replace(
                 f"<value>{original}</value>",
@@ -55,7 +60,7 @@ def localize(name, data):
             f'<systemDescription>{description}</systemDescription>'
             f'<r28SpanishLogo>./_inc/logos/es/{PurePosixPath(name).stem}.webp</r28SpanishLogo>'
             '<systemManufacturer>Varios</systemManufacturer>'
-            '<systemReleaseYear>Varios</systemReleaseYear>'
+            '<systemReleaseYear>0</systemReleaseYear>'
             '<systemHardwareType>Colección automática</systemHardwareType></variables>',
             1,
         )

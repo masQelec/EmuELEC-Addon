@@ -667,3 +667,11 @@ the native duplicate return label while keeping opaque handoff artwork.
 Directed native and package checks passed in review; Ubuntu full regression,
 both ARM builds, NG package and physical recheck are still required.
 Cloud, Tvheadend, game engines and recovery protocol are not modified.
+
+## R28 — 1.0.35 (source candidate)
+
+See [R28 candidate](R28-CANDIDATE.md). Both patched frontends have been
+compiled in Ubuntu and reported PASS. The presentation-only NG repackager
+uses the accredited 1.0.33 ZIP, original Iconic ES archive, pinned locale
+catalogues, and existing R28 build receipts. Full candidate packaging and
+physical checks are still required; no new NE base is available.

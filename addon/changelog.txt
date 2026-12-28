@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.35 · R28 (candidato)
+
+- Integra las correcciones R27-FIX de mando y retorno a Kodi.
+- Oculta ajustes de sistema ajenos al addon y conserva los menús propios de EmulationStation.
+- Amplía el catálogo español y localiza las colecciones y textos comunes de Iconic ES.
+- Reutiliza los motores de la versión NG 1.0.33 acreditada; NE mantiene su frontend independiente.
+
 ## 1.0.34 · R27-FIX (candidato)
 
 - EmulationStation: confirmar con el botón sur (Cruz / A), volver con el este (Círculo / B) por defecto en KodiELEC. Se conserva la opción nativa para invertirlos y los mapas de los motores.

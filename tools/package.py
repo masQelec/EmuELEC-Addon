@@ -44,6 +44,28 @@ ES_MESSAGES = "bin/locale/runtime/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES"
 ES_SPANISH_EXTRA = (
     ("EMUELEC SETTINGS", "AJUSTES DE EMUELEC"),
     ("RETURN TO KODI", "VOLVER A KODI"),
+    ("RETURN TO KODI?", "¿VOLVER A KODI?"),
+    ("CUSTOM MENU SCROLL SOUND", "SONIDO PERSONALIZADO AL DESPLAZARSE POR EL MENÚ"),
+    ("GAME MEDIAS DURING FAST SCROLLING", "MULTIMEDIA DE JUEGOS DURANTE EL DESPLAZAMIENTO RÁPIDO"),
+    ("Ignore 'The' and 'A' if at the start.", "Ignora «The» y «A» al principio del nombre."),
+    ("PLAY ONLY SONGS FROM YOUR FAVORITES PLAYLIST", "REPRODUCIR SOLO CANCIONES DE FAVORITOS"),
+    ("SELECTION OF FAVORITE SONGS", "SELECCIÓN DE CANCIONES FAVORITAS"),
+    ("SHOW FOLDERS FIRST", "MOSTRAR CARPETAS PRIMERO"),
+    ("SHOW GUN ICON", "MOSTRAR ICONO DE PISTOLA"),
+    ("SHOW RETROACHIEVEMENTS ICON", "MOSTRAR ICONO DE RETROACHIEVEMENTS"),
+    ("SHOW SPINNER ICON", "MOSTRAR ICONO DE MANDO GIRATORIO"),
+    ("SHOW TRACKBALL ICON", "MOSTRAR ICONO DE TRACKBALL"),
+    ("SHOW WHEEL ICON", "MOSTRAR ICONO DE VOLANTE"),
+    ("REMOVE CURRENT SONG FROM THE FAVORITES PLAYLIST", "QUITAR CANCIÓN ACTUAL DE FAVORITOS"),
+    ("SAVE CURRENT SONG TO THE FAVORITES PLAYLIST", "AÑADIR CANCIÓN ACTUAL A FAVORITOS"),
+    ("Reset values of GameTime, PlayCount and LastPlayed metadata.", "Restablece el tiempo de juego, el número de partidas y la última vez que se jugó."),
+    ("Remove unused entries, and clean references to missing medias.", "Elimina entradas sin usar y referencias a archivos multimedia que faltan."),
+    ("Reset customized file extensions filters to default.", "Restablece los filtros personalizados de extensiones de archivo."),
+    ("Reduces lag when entering gamelists from the system menu, increases boot time", "Reduce el retardo al entrar en las listas de juegos, pero aumenta el tiempo de arranque."),
+    ("Reduces lag when scrolling through a fully scraped gamelist, increases boot time", "Reduce el retardo al recorrer una lista de juegos con datos multimedia, pero aumenta el tiempo de arranque."),
+    ("If no image is specified in the gamelist, try to find media with the same filename to use.", "Si no se indica una imagen en la lista, busca un archivo multimedia con el mismo nombre."),
+    ("USE SCRAPED MEDIA", "UTILIZAR MULTIMEDIA DEL SCRAPER"),
+    ("Whether to show or hide game filtering related settings in the view options.", "Muestra u oculta los ajustes de filtrado de juegos en las opciones de vista."),
     ("fast fade", "fundido rápido"),
     ("fast slide", "deslizamiento rápido"),
     ("Available Memory", "Memoria disponible"),
@@ -77,6 +99,25 @@ ES_SPANISH_EXTRA = (
 )
 
 
+def supplement_spanish_po(po):
+    """Append only missing msgids, including when upstream wraps strings."""
+    existing = set()
+    lines = po.decode("utf-8").splitlines()
+    for i, line in enumerate(lines):
+        if not line.startswith("msgid "):
+            continue
+        parts = [json.loads(line[len("msgid "):])]
+        j = i + 1
+        while j < len(lines) and lines[j].startswith('"'):
+            parts.append(json.loads(lines[j]))
+            j += 1
+        existing.add("".join(parts))
+    return po + b"\n\n" + "\n\n".join(
+        "msgid " + json.dumps(key, ensure_ascii=False) + "\nmsgstr " + json.dumps(value, ensure_ascii=False)
+        for key, value in ES_SPANISH_EXTRA if key not in existing
+    ).encode("utf-8") + b"\n"
+
+
 def spanish_assets(source):
     """Compile the pinned ES catalogue and a minimal private glibc message locale."""
     po = subprocess.check_output(["git", "-C", str(source), "show", f"{FRONTEND_SOURCE}:{ES_PO}"])
@@ -86,11 +127,7 @@ def spanish_assets(source):
     with TemporaryDirectory(prefix="emuelec-locale-") as work:
         root = Path(work)
         source_po = root / "emulationstation2.po"
-        source_po.write_bytes(po + b"\n\n" + "\n\n".join(
-            "msgid " + json.dumps(key, ensure_ascii=False) + "\nmsgstr " + json.dumps(value, ensure_ascii=False)
-            for key, value in ES_SPANISH_EXTRA
-            if ("msgid " + json.dumps(key, ensure_ascii=False)).encode("utf-8") not in po
-        ).encode("utf-8") + b"\n")
+        source_po.write_bytes(supplement_spanish_po(po))
         catalog = root / ES_MO
         catalog.parent.mkdir(parents=True)
         subprocess.run(["msgfmt", "-o", str(catalog), str(source_po)], check=True)

@@ -45,6 +45,7 @@ class IconicThemeTests(unittest.TestCase):
             self.assertEqual(result[prefix + "assets/logo.svg"], b"<svg/>")
             for key, (title, _) in iconic_theme._COLLECTIONS.items():
                 self.assertIn(title.encode(), result[prefix + f"_inc/metadata/{key}.xml"])
+                self.assertIn(b"<systemReleaseYear>0</systemReleaseYear>", result[prefix + f"_inc/metadata/{key}.xml"])
                 self.assertEqual(result[prefix + f"_inc/logos/{key}.webp"], image.getvalue())
                 self.assertEqual(result[prefix + f"_inc/logos/es/{key}.webp"], image.getvalue())
 
