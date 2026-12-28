@@ -70,6 +70,10 @@ class RuntimeCleanup(unittest.TestCase):
             data += (b"MASQELEC_KODIELEC_MODE\0MASQELEC_VISUAL_HANDOFF\0"
                      b"MASQELEC_STARTUP_BACKGROUND\0Scripting disabled in KodiELEC mode")
             write(data)
+            with self.assertRaisesRegex(ValueError, "return background policy"):
+                package.frontend_bytes(path, "ne")
+            data += b"R27 KODI_RETURN_BACKGROUND_ONLY"
+            write(data)
             self.assertEqual(package.frontend_bytes(path, "ne"), data)
             receipt = json.loads((path / "frontend-build.json").read_text())
             receipt["patches"].pop("frontend-kodielec-scripting.patch")

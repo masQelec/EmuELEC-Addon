@@ -1,10 +1,16 @@
 # Changelog
 
-## 1.0.33 · R27-B (candidato)
+## 1.0.34 · R27-FIX (candidato)
+
+- EmulationStation: confirmar con el botón sur (Cruz / A), volver con el este (Círculo / B) por defecto en KodiELEC. Se conserva la opción nativa para invertirlos y los mapas de los motores.
+- En la salida confirmada hacia Kodi, ES retiene únicamente el fondo opaco sin texto; el supervisor muestra el único mensaje localizado de retorno.
+- Recompila solamente el frontend NG/NE. No cambia ni regenera el resto de los motores, fondos o recursos del ZIP NG 1.0.33 acreditado.
+
+## 1.0.33 · R27-B (validada físicamente en MASTER NG)
 
 - Presentación de arranque común en Kodi, OSD y ES; se retiran los dos swaps vacíos iniciales y la animación negra de entrada.
 - Regreso al catálogo sin splash inicial ni precarga visible; conserva la selección.
-- Requiere recompilar solamente el frontend NG y NE; validación física pendiente.
+- Frontend NG y NE compilados; nueve comprobaciones físicas de MASTER NG superadas el 28/12/2026. NE pendiente de empaquetado y homologación.
 
 ## 1.0.32 · R26-FIX visual (candidato)
 

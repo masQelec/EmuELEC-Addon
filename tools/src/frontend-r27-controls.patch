@@ -1,0 +1,78 @@
+--- a/es-core/src/Settings.cpp
++++ b/es-core/src/Settings.cpp
+@@ -6,6 +6,7 @@
+ #include "utils/Platform.h"
+ #include <pugixml/src/pugixml.hpp>
+ #include <algorithm>
++#include <cstdlib>
+ #include <vector>
+ #include "utils/StringUtil.h"
+ #include "Paths.h"
+@@ -192,7 +193,9 @@
+ 
+ 	mBoolMap["Debug"] = false;
+ 
+-	mBoolMap["InvertButtons"] = false;
++	// KodiELEC uses the south action button (Cross / Xbox A).
++	// Explicit saved ES preferences still override this default.
++	mBoolMap["InvertButtons"] = std::getenv("MASQELEC_KODIELEC_MODE") != nullptr;
+ 
+ 	mBoolMap["GameOptionsAtNorth"] = false;
+ 	mBoolMap["LoadEmptySystems"] = false;
+--- a/es-app/src/views/SystemView.cpp
++++ b/es-app/src/views/SystemView.cpp
+@@ -944,7 +944,7 @@
+ 	}
+ 
+ 	if (SystemData::IsManufacturerSupported)
+-		prompts.push_back(HelpPrompt("b", _("NAVIGATION BAR"), [&] { showNavigationBar(); }));
++		prompts.push_back(HelpPrompt(BUTTON_BACK, _("NAVIGATION BAR"), [&] { showNavigationBar(); }));
+ 
+ #ifdef _ENABLE_FILEMANAGER_
+ 	if (UIModeController::getInstance()->isUIModeFull()) {
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -5497,10 +5497,6 @@
+ 			window->pushGui(new GuiMsgBox(window, _("RETURN TO KODI?"), _("YES"),
+ 				[window] {
+ 					window->closeSplashScreen();
+-					const char* background = std::getenv("MASQELEC_RETURN_BACKGROUND");
+-					const char* label = std::getenv("MASQELEC_RETURN_LABEL");
+-					if (background)
+-						window->setCustomSplashScreen(background, label ? label : "Returning to Kodi...");
+ 					window->beginKodiReturn();
+ 					Utils::Platform::quitES(Utils::Platform::QuitMode::QUIT);
+ 				},
+--- a/es-core/src/Window.cpp
++++ b/es-core/src/Window.cpp
+@@ -1015,9 +1015,15 @@
+ 
+ void Window::beginKodiReturn()
+ {
++	// ES holds only the addon artwork until the supervisor owns the OSD.
++	// The localized returning message belongs exclusively to the script.
++	if (Settings::getInstance()->getBool("HideWindow")) return;
++	const char* background = std::getenv("MASQELEC_RETURN_BACKGROUND");
++	if (!background || !Utils::FileSystem::exists(background)) return;
++	mSplash = std::make_shared<Splash>(this, background, true);
+ 	returningToKodi = true;
+-	const char* label = std::getenv("MASQELEC_RETURN_LABEL");
+-	renderSplashScreen(std::string(label ? label : "Returning to Kodi..."));
++	LOG(LogDebug) << "R27 KODI_RETURN_BACKGROUND_ONLY";
++	renderSplashScreen(1.f, true);
+ }
+ 
+ void Window::renderHelpPromptsEarly(const Transform4x4f& transform)
+--- a/es-core/src/Splash.cpp
++++ b/es-core/src/Splash.cpp
+@@ -22,8 +22,9 @@
+ 	const char* approved = std::getenv("MASQELEC_STARTUP_BACKGROUND");
+ 	if (!approved && !std::getenv("MASQELEC_VISUAL_HANDOFF"))
+ 		approved = std::getenv("MASQELEC_RETURN_BACKGROUND");
++	const char* returnBackground = std::getenv("MASQELEC_RETURN_BACKGROUND");
+ 	if (fullScreenBackGround && std::getenv("MASQELEC_KODIELEC_MODE")
+-		&& approved && image == approved)
++		&& ((approved && image == approved) || (returnBackground && image == returnBackground)))
+ 	{
+ 		mPercent = -2;
+ 		mBackground.setOrigin(0.5f, 0.5f);

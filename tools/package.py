@@ -32,7 +32,7 @@ LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
 REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
 FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
-FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch", "frontend-kodielec-scripting.patch")
+FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch", "frontend-kodielec-scripting.patch", "frontend-r27-controls.patch")
 
 ES_PO = "locale/lang/es_ES/LC_MESSAGES/emulationstation2.po"
 ES_PO_BLOB = "de476207ff585ddd89e7fb54b8000e1cc65a6023"
@@ -212,6 +212,8 @@ def validate_frontend_data(data, arch):
                                            b"Scripting disabled in KodiELEC mode",
                                            b"MASQELEC_VISUAL_HANDOFF", b"MASQELEC_STARTUP_BACKGROUND")):
         raise ValueError("Frontend lacks R27 visual or scripting policy")
+    if b"R27 KODI_RETURN_BACKGROUND_ONLY" not in data:
+        raise ValueError("Frontend lacks R27 return background policy")
 
 
 def startup_assets(fanart_path):

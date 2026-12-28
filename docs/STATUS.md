@@ -647,10 +647,23 @@ Galaxy NE o GamingCloud, no modifica el idioma español ya validado ni
 recompila los componentes R24. Menú, mandos, compilación del motor,
 regresión Ubuntu, empaquetado 1.0.29 y homologación física pendientes.
 
-## R27-B — 1.0.33 visual handoff (source candidate)
+## R27-B — 1.0.33 visual handoff (MASTER NG physically validated)
 
 See [visual handoff](R27-VISUAL-HANDOFF.md): fix duplicate cold start on
 game exit, native empty setup swaps and initial theme animation; shared
-committed frame, no overlapping renderers. NG/NE ARM link, packaging and
-physical MASTER NG/NE acceptance pending. Cloud, Tvheadend, game engines and
-recovery protocol not modified.
+committed frame, no overlapping renderers. On 2026-12-28, Ubuntu reported
+397 tests (383 passed, 14 skipped), both complete source frontend builds,
+and NG ZIP integrity. Carlos reported all nine physical MASTER NG checks
+passed, including RetroArch and Galaxy, catalog selection, Kodi return and
+Cloud/Tvheadend. NG ZIP SHA256:
+`cfa021a9a2069ad050d0dfa73d31968c10e7e1653abbb3bbafada18314d1736f`.
+NE ZIP/physical acceptance and full disk-loss recovery remain pending.
+
+## R27-FIX — 1.0.34 (source candidate)
+
+[Scope and recipe](R27-FIX.md): prefer the south confirm button in KodiELEC
+ES only, keep the existing preference override and game maps, and remove
+the native duplicate return label while keeping opaque handoff artwork.
+Directed native and package checks passed in review; Ubuntu full regression,
+both ARM builds, NG package and physical recheck are still required.
+Cloud, Tvheadend, game engines and recovery protocol are not modified.
