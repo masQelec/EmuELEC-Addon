@@ -4,6 +4,7 @@ from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
 from pathlib import PurePosixPath
 import stat
+import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 SHA256 = "02dff428ae90ed8829a28722cfb58d20f416a20d2ca5d1f6ed7e6215aa13c84e"
@@ -54,10 +55,17 @@ def localize(name, data):
             f'<systemDescription>{description}</systemDescription>'
             f'<r28SpanishLogo>./_inc/logos/es/{PurePosixPath(name).stem}.webp</r28SpanishLogo>'
             '<systemManufacturer>Varios</systemManufacturer>'
+            '<systemReleaseYear>Varios</systemReleaseYear>'
             '<systemHardwareType>Colección automática</systemHardwareType></variables>',
             1,
         )
-    return text.encode("utf-8")
+    result = text.encode("utf-8")
+    ET.fromstring(result)
+    if name == "_inc/ui-components/menu.xml" and "<iconEmuelec>" not in text:
+        raise ValueError("Missing EmuELEC icon override")
+    if name == "_inc/ui-components/system-carousel.xml" and '<path lang="es">${r28SpanishLogo}</path>' not in text:
+        raise ValueError("Missing localized carousel path")
+    return result
 
 
 def spanish_logo(original, font_bytes, label):
