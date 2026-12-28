@@ -40,8 +40,13 @@ def editorial(row):
     return fields
 
 
-ART = {"cover": "image", "boxart": "image", "image": "image", "logo": "marquee", "marquee": "marquee",
-       "screenshot": "thumbnail", "thumbnail": "thumbnail", "fanart": "fanart", "titleshot": "titleshot"}
+# Cloud publishes semantic roles; ES/Iconic expects the screenshot in
+# md_image, box art in md_thumbnail and wheel/logo in md_marquee.
+# Semantic roles take precedence over historical aliases; literal ES
+# field aliases retain their meaning. Do not reinterpret local gamelists.
+ART = {"cover": "thumbnail", "screenshot": "image", "logo": "marquee",
+       "boxart": "thumbnail", "image": "image", "thumbnail": "thumbnail",
+       "marquee": "marquee", "fanart": "fanart", "titleshot": "titleshot"}
 EXTENSION = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 
 
@@ -117,15 +122,16 @@ def image_index(pinned, directory):
     for system, games in pinned.platforms.items():
         for game, row in games.items():
             fields = {}
-            for name, descriptor in row["images"].items():
-                if name not in ART or not isinstance(descriptor, dict):
+            for name, field in ART.items():
+                descriptor = row["images"].get(name)
+                if field in fields or not isinstance(descriptor, dict):
                     continue
                 kind, size, digest = (descriptor.get(key) for key in ("type", "bytes", "sha256"))
                 if (not isinstance(kind, str) or kind not in EXTENSION or type(size) is not int
                         or not 0 < size <= MAX_IMAGE or not matches(SHA256, digest)):
                     continue
                 target = directory / (digest + EXTENSION[kind])
-                fields.setdefault(ART[name], str(target))
+                fields[field] = str(target)
                 assets.setdefault(target, (system, game, kind, size, digest))
             if fields:
                 images[system, game] = fields

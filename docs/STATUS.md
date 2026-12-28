@@ -704,5 +704,16 @@ No release, physical deployment or Cloud service changes.
 Full package input now requires an explicit SHA256 with the manually
 translated Iconic ZIP. Exact assets replace all previous bundled theme
 assets; final ZIP readback verifies the same set and content. Historical
-R28 generation is retained only for old repackagers. Pending: actual
-complete translated theme archive/hash and candidate validation.
+R28 generation is retained only for old repackagers. Ubuntu verified
+the final archive on 2026-12-28 (1044 assets, 233 XMLs, exact digest in
+R29-GAMINGCLOUD-OFFLINE.md). Candidate validation is pending.
+
+### R29 — Iconic editorial consumer correction
+
+The semantic Cloud artwork mapping is now cover→thumbnail,
+screenshot→image, logo→marquee for navigation and legacy mixed views.
+No schema/IPC or cache changes; approved Iconic assets, manual USB
+gamelists, native ports and game admission remain unchanged.
+Six new focused tests passed. Full Ubuntu regression, candidate and
+physical NG/NE evidence are pending. Cloud transfer negotiation,
+persistent worker, offline UI and save reconciliation remain pending.

@@ -157,7 +157,65 @@ commits (their scripts use the old theme archive). The R28 repackagers
 and legacy `iconic_theme.py` are retained unchanged for reproducing
 already produced versions; they are not the R29 packaging path.
 
-The actual final theme archive has not yet been received in this
-workspace; no real-asset SHA256, candidate ZIP or hardware validation
-is asserted here. Synthetic tests validate literal preservation and
-rejection of stale, changed, missing and malformed assets.
+The approved final archive was verified in Ubuntu on 28 December 2026:
+SHA256 `1981933f1233fee71a9e3e3bbbf164f5455ef6f9742e2d0e34953126cb97eebb`,
+1044 assets, 233 validated XMLs, `ICONIC_FINAL_IMPORT=PASS`.
+A full R29 candidate and physical validation remain pending.
+Synthetic tests validate literal preservation and rejection of stale,
+changed, missing and malformed assets.
+
+
+## Iconic ES editorial projection (29 December 2026)
+
+Keep the existing Cloud semantic roles, signed catalog and editorial
+transport unchanged. The audited translated Iconic archive uses the
+following native fields:
+
+| Cloud role | ES field | Iconic view |
+| --- | --- | --- |
+| cover | thumbnail | boxart/mix and grid |
+| screenshot | image | image/mix |
+| logo | marquee | marquee/mix (arcade marquee may fill this role) |
+
+Detailed and grid game information uses `md_image`, `md_thumbnail` and
+`md_marquee` in `_inc/ui-components/game-info-details.xml`. The basic
+view uses the platform logo, not game artwork. A missing semantic
+resource is left absent, not synthesized or duplicated into a different
+field. Recommended producer sizes (longest edge): cover 600 px,
+screenshot fit within 640 x 480, logo fit within 600 x 240; preserve aspect
+ratio, use transparency for logos, and do not upscale. These are size
+optimizations, not format or protocol limits. JPEG/PNG/WebP are admitted
+by existing navigation validation. Descriptions, title, developer,
+publisher, genre, date, players and rating use the existing metadata
+fields. No video, PDF, fanart, extra artwork types or new cache/mount
+is requested from Cloud for this theme.
+
+The consumer now maps both the persistent navigation view (including
+the existing read-only media bind and its legacy IPC fallback) and
+the older mixed view consistently. Canonical semantic keys win over
+older aliases irrespective of JSON order. The legacy ES aliases
+`image`, `thumbnail` and `marquee` keep their literal field meanings.
+Legacy mixed optional fields remain accepted for compatibility.
+No change to digest-based filenames, hash/size checking, admission,
+local USB gamelists, standalone native-port artwork, or theme assets.
+The existing native-port artwork behavior is outside this Cloud
+correction; do not silently migrate previously scraped USB XML.
+
+Six focused tests cover the pinned media path, legacy cache download,
+final gamelist XML, mixed integrity checking, missing fields, alias
+priority and unchanged manual USB artwork. A directed suite of 94 tests
+also passed (navigation, C13, editorial worker, media RO, native
+editorial and R29 download modules). Review-host broad regression:
+480 tests, 13 skipped, 16 errors and one failure; the same named failures
+were reproduced on the unchanged 474-test baseline due to unavailable
+pinned ES sources, root ownership and Unix socket restrictions. No new
+failure observed; the actual Ubuntu clean regression remains required.
+
+Cloud transfer recheck: at `feature/gamingcloud-integration` commit
+`b1007044169920a1864684bbbffdf21b84436a79`, the persistent IPC OPS table
+still exposes transport/1, gaming/1, gaming-mixed/1,
+gaming-navigation/1 and gaming-media-ro/1. No offline transfer operation
+is advertised by that implementation. The transfer worker must remain
+inactive until an authenticated and explicitly negotiated transport/
+manifest contract is available. The approved offline UX scope is
+unchanged.
