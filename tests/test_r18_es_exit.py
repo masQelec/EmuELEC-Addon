@@ -1,5 +1,6 @@
 """Directed probes for the R18 native menu and frontend exit boundary."""
 
+import os
 from pathlib import Path
 import resource
 import subprocess
@@ -8,7 +9,12 @@ import unittest
 
 
 REPO = Path(__file__).resolve().parents[1]
-ES = Path("/home/ubuntu/GitHub/emuelec-lab/build/r13-es")
+ES = Path(os.environ.get("EMUELEC_ES_SOURCE", "/home/ubuntu/GitHub/emuelec-lab/build/r13-es"))
+PIN = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
+
+
+def pinned_file(path):
+    return subprocess.check_output(["git", "-C", str(ES), "show", f"{PIN}:{path}"], text=True)
 
 
 class NativeExit(unittest.TestCase):
@@ -26,7 +32,7 @@ class NativeExit(unittest.TestCase):
 
     def test_pipe_failure_and_normal_output(self):
         path = "es-core/src/utils/Platform.cpp"
-        current = (ES / path).read_text()
+        current = pinned_file(path)
         baseline = subprocess.check_output(
             ["git", "-C", ES, "show", f"b8bab00f44b18f3ddc8681a71fc9f8cd5bd0d793:{path}"],
             text=True,
@@ -55,7 +61,7 @@ int main(int argc, char**) {
         self.assertEqual(self.cpp(prefix + changed + main).returncode, 0)
 
     def test_native_quit_waits_for_confirmation(self):
-        source = (ES / "es-app/src/guis/GuiMenu.cpp").read_text()
+        source = pinned_file("es-app/src/guis/GuiMenu.cpp")
         native = source.split("void GuiMenu::openQuitMenu_static(", 1)[1]
         native = native[native.index("{"):].split("#ifdef WIN32", 1)[0]
         harness = r"""

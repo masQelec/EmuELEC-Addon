@@ -93,3 +93,31 @@ read-only trace from tools/trace-visual-handoff.py):
    merely an ES process-ready indicator.
 
 No physical PASS until Carlos verifies the actual device.
+
+## R27 recovery — complete frontend build
+
+The previous seven-patch partial relink is superseded. The recovered laboratory
+had lost its historical objects. NG and NE were rebuilt as full source trees
+from the same ES commit, with the verified pugixml archive, Mali SDL2, mixer,
+FreeImage and portable VLC dependencies. The eighth patch restores the
+KodiELEC-mode early return in Scripting::fireEvent. It does not replace the
+explicit native catalog handoff. The build refuses an old receipt or a binary
+missing the visual/scripting markers, wrong ABI or a build-time RPATH.
+
+The builder consumes the dependency prefixes under the supplied build root
+and a KodiELEC SDK (default sibling KodiELEC, or --kodi-root). The source is
+read from the pinned git object, not the current worktree. Pugixml SHA256 is
+checked against the committed recovery lock. Each target has a new source
+and build directory; no historical .o or .a is selected from audit paths.
+The ScreenScraper registration macro is explicitly defined empty.
+
+For an NG-only recovered base use the same prepare-r27-visual.sh command
+with "-" in place of the NE ZIP. This produces both frontend receipts but
+only the NG package; NE packaging remains pending. The legacy R18
+regression source can be selected with EMUELEC_ES_SOURCE.
+
+This is not yet a full disk-loss recovery certificate: rebuilding the SDK,
+other runtime dependencies, cores, Vulkan and native engines independently
+of an accredited ZIP, and proving clean NG and NE packages, remain required.
+The previously observed successful isolated source builds are not physical
+acceptance, and the changed permanent recipe must pass on Ubuntu.

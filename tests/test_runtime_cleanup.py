@@ -65,6 +65,17 @@ class RuntimeCleanup(unittest.TestCase):
                 package.frontend_bytes(path, "ne")
             data += b"MASQELEC_CATALOG\0catalog-systems.cfg\0.game"
             write(data)
+            with self.assertRaisesRegex(ValueError, "scripting policy"):
+                package.frontend_bytes(path, "ne")
+            data += (b"MASQELEC_KODIELEC_MODE\0MASQELEC_VISUAL_HANDOFF\0"
+                     b"MASQELEC_STARTUP_BACKGROUND\0Scripting disabled in KodiELEC mode")
+            write(data)
             self.assertEqual(package.frontend_bytes(path, "ne"), data)
+            receipt = json.loads((path / "frontend-build.json").read_text())
+            receipt["patches"].pop("frontend-kodielec-scripting.patch")
+            (path / "frontend-build.json").write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(ValueError, "receipt"):
+                package.frontend_bytes(path, "ne")
+            write(data)
             with self.assertRaises(ValueError):
                 package.frontend_bytes(path, "ng")

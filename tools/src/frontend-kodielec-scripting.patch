@@ -1,0 +1,23 @@
+--- a/es-core/src/Scripting.cpp
++++ b/es-core/src/Scripting.cpp
+@@ -5,6 +5,7 @@
+ #include "utils/StringUtil.h"
+ #include "utils/VectorEx.h"
+ #include "Paths.h"
++#include <cstdlib>
+ #include <thread>
+ #include <set>
+ #include <map>
+@@ -149,6 +150,12 @@
+ 
+     void fireEvent(const std::string& eventName, const std::string& arg1, const std::string& arg2, const std::string& arg3)
+     {
++        if (std::getenv("MASQELEC_KODIELEC_MODE"))
++        {
++            LOG(LogDebug) << "Scripting disabled in KodiELEC mode";
++            return;
++        }
++
+         LOG(LogDebug) << "fireEvent: " << eventName << " " << arg1 << " " << arg2 << " " << arg3;
+ 
+         // Process splitted paths scripts

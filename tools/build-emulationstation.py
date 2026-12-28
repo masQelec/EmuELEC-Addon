@@ -1,118 +1,180 @@
-"""Relink the pinned EmulationStation with the catalog protocol and existing scraper."""
+"""Build the complete pinned EmulationStation tree without historical objects."""
 
 import argparse
 import hashlib
 import json
-from io import BytesIO
+import os
 from pathlib import Path
-import shlex
 import shutil
 import subprocess
 import tarfile
 
-PIN = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
-PATCH = Path(__file__).resolve().parent / "src/emulationstation.patch"
-PLATFORM_PATCH = PATCH.with_name("catalog-platforms.patch")
-MEDIA_PATCH = PATCH.with_name("editorial-image.patch")
-R21_PATCH = PATCH.with_name("frontend-r21.patch")
-R23_PATCH = PATCH.with_name("frontend-r23.patch")
-R24_PATCH = PATCH.with_name("frontend-r24-graphics.patch")
-R27_PATCH = PATCH.with_name("frontend-r27-visual.patch")
-PATCHES = (PATCH, PLATFORM_PATCH, MEDIA_PATCH, R21_PATCH, R23_PATCH, R24_PATCH, R27_PATCH)
-SCRAPER_UNITS = ("HttpReq.cpp", "ScreenScraper.cpp", "Scraper.cpp", "ScraperSearchComponent.cpp",
-                 "GuiScraperStart.cpp")
-UNITS = SCRAPER_UNITS + ("FileData.cpp", "SystemData.cpp", "ViewController.cpp", "ImageIO.cpp",
-                          "GuiMenu.cpp", "GuiGameOptions.cpp", "GuiGamelistOptions.cpp", "SystemView.cpp",
-                          "Window.cpp", "Splash.cpp", "Renderer.cpp", "Renderer_GLES20.cpp")
+import package as pkg
+
+TOOLS = Path(__file__).resolve().parent
+PIN = pkg.FRONTEND_SOURCE
+PUGI = "7247a823b72259a2b814696838d02f7424a8ce0e"
+PATCHES = tuple(TOOLS / "src" / name for name in pkg.FRONTEND_PATCHES)
+TARGETS = {
+    "ng": ("ng.arm", "armv8a-libreelec-linux-gnueabihf", "armv8-a"),
+    "ne": ("ne.aarch64", "aarch64-libreelec-linux-gnu", "aarch64"),
+}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("arch", choices=("ng", "ne"))
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--lab-root", type=Path, required=True, help="existing accredited build inputs")
-    args = parser.parse_args()
-    lab = args.lab_root.resolve(strict=True)
-    pinned = lab / "build/r13-es"
-    original = Path((lab / f"build/r04-{args.arch}/source.path").read_text().strip())
-    build = original / "build"
-    dest = args.output.resolve() / args.arch
-    dest.mkdir(parents=True)
-    source = dest / "src"
-    archive = subprocess.check_output(["git", "-C", str(pinned), "archive", PIN, "es-app/src", "es-core/src"])
-    with tarfile.open(fileobj=BytesIO(archive)) as inputs:
-        inputs.extractall(source, filter="data")
-    for patch in PATCHES:
-        subprocess.run(["git", "apply", "--unidiff-zero", "--ignore-space-change", str(patch)],
-                       cwd=source, check=True)
-
-    compile_commands = {}
-    link = None
-    for line in subprocess.check_output(["ninja", "-C", str(build), "-t", "commands"], text=True).splitlines():
-        command = shlex.split(line)
-        if "-c" in command:
-            unit = Path(command[-1]).name
-            if unit in UNITS:
-                compile_commands[unit] = command
-        elif "-o" in command and any(value.endswith("/ViewController.cpp.o") for value in command):
-            link = command[2:-2]
-    if set(compile_commands) != set(UNITS) or not link:
-        raise ValueError("Unexpected EmulationStation build graph")
-
-    replacements = {}
-    for unit in UNITS:
-        command = iter(compile_commands[unit][:-1])
-        cleaned = []
-        input_file = source / Path(compile_commands[unit][-1]).relative_to(original)
-        output = dest / (unit + ".o")
-        for value in command:
-            if value in ("-o", "-MT", "-MF"):
-                next(command)
-            elif value not in ("-MD", "-MMD"):
-                if str(original) in value and str(build) not in value and str(original / "external") not in value:
-                    value = value.replace(str(original), str(source))
-                cleaned.append(value)
-        if unit in {"Scraper.cpp", "ScreenScraper.cpp"}:
-            # Registration guard only. No provider credential is compiled in.
-            cleaned.append('-DSCREENSCRAPER_DEV_LOGIN=""')
-        run(cleaned + [str(input_file), "-o", str(output)], build, dest / (unit + ".log"))
-        replacements[output.name] = output
-
-    # R15 extends FileData and ViewController with the USB handoff and resume.
-    for folder in (lab / "audit/r15" / args.arch, lab / f"audit/r13-c13/objects-{args.arch}"):
-        for obj in folder.glob("*.cpp.o"):
-            replacements.setdefault(obj.name, obj)
-    prior = lab / "audit/r18-exit" / args.arch
-    main_object = lab / ("build/r09-a9" if args.arch == "ng" else "audit/r14/ne")
-    replacements["main.cpp.o"] = main_object / "main.cpp.o"
-    core = dest / "libes-core.a"
-    shutil.copyfile(prior / core.name, core)
-    compiler = Path(link[0])
-    subprocess.run([compiler.with_name(compiler.name.removesuffix("-g++") + "-ar"), "r",
-                    core, replacements["HttpReq.cpp.o"], replacements["ImageIO.cpp.o"],
-                    replacements["Window.cpp.o"], replacements["Splash.cpp.o"],
-                    replacements["Renderer.cpp.o"], replacements["Renderer_GLES20.cpp.o"]], check=True)
-    replacements[core.name] = core
-    link = [str(replacements.get(Path(value).name, value)) for value in link]
-    link[link.index("-o") + 1] = str(dest / "emulationstation")
-    run(link, build, dest / "link.log")
-    with (dest / "emulationstation").open("rb") as binary:
-        digest = hashlib.file_digest(binary, "sha256").hexdigest()
-    receipt = {"arch": args.arch, "source": PIN, "sha256": digest,
-               "patches": {patch.name: hashlib.sha256(patch.read_bytes()).hexdigest()
-                           for patch in PATCHES}}
-    (dest / "frontend-build.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
-    print("FRONTEND_SHA256=" + digest)
-
-
-def run(argv, cwd, evidence):
+def run(argv, cwd, evidence, env=None):
     with evidence.open("wb") as stream:
-        result = subprocess.run(argv, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT)
+        result = subprocess.run(argv, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT)
     if result.returncode:
         raise SystemExit(f"Build failed: {evidence}")
     print(evidence.name, "PASS", flush=True)
 
 
+def git(source, *args):
+    return subprocess.check_output(["git", "-C", str(source), *args], text=True).strip()
+
+
+def locked_archive(lab):
+    name = f"pugixml-{PUGI}.tar.gz"
+    lock = TOOLS / "recovery/legacy/metadata/SOURCE-SHA256SUMS"
+    expected = [line.split()[0] for line in lock.read_text().splitlines()
+                if line.split()[-1] == name]
+    archive = lab / "sources" / name
+    if len(expected) != 1 or pkg.sha(archive) != expected[0]:
+        raise ValueError("Unaccredited pugixml archive")
+    return archive
+
+
+def source_tree(pinned, archive, source):
+    if git(pinned, "rev-parse", PIN + "^{commit}") != PIN:
+        raise ValueError("Wrong pinned EmulationStation commit")
+    if git(pinned, "rev-parse", PIN + ":external/pugixml") != PUGI:
+        raise ValueError("Wrong pinned pugixml revision")
+    source.mkdir()
+    with subprocess.Popen(["git", "-C", str(pinned), "archive", PIN],
+                          stdout=subprocess.PIPE) as process:
+        with tarfile.open(fileobj=process.stdout, mode="r|*") as inputs:
+            inputs.extractall(source, filter="data")
+        if process.wait():
+            raise ValueError("EmulationStation git archive failed")
+    pugixml = source / "external/pugixml"
+    pugixml.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tar", "-xf", str(archive), "--strip-components=1", "-C", str(pugixml)],
+                   check=True)
+    for patch in PATCHES:
+        command = ["git", "apply", "--unidiff-zero", "--ignore-space-change"]
+        subprocess.run(command + ["--check", str(patch)], cwd=source, check=True)
+        subprocess.run(command + [str(patch)], cwd=source, check=True)
+
+
+def cross_environment(kodi, arch):
+    platform, target, cpu = TARGETS[arch]
+    sdk = (kodi / f"build.CoreELEC-Amlogic-{platform}-21/toolchain").resolve(strict=True)
+    env = os.environ.copy()
+    for name in ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "LIBRARY_PATH",
+                 "GCC_EXEC_PREFIX", "COMPILER_PATH", "CFLAGS", "CXXFLAGS", "CPPFLAGS",
+                 "LDFLAGS", "CMAKE_PREFIX_PATH", "CMAKE_TOOLCHAIN_FILE",
+                 "PKG_CONFIG_PATH", "PKG_CONFIG_DIR", "PKG_CONFIG_SYSTEM_INCLUDE_PATH",
+                 "PKG_CONFIG_SYSTEM_LIBRARY_PATH"):
+        env.pop(name, None)
+    env.update(PATH=f"{sdk}/bin:{env['PATH']}", LC_ALL="C", CCACHE_DISABLE="1")
+    for var, tool in (("CC", "gcc"), ("CXX", "g++"), ("AR", "ar"), ("RANLIB", "ranlib")):
+        path = sdk / "bin" / f"{target}-{tool}"
+        if not path.is_file():
+            raise ValueError(f"Missing target tool: {path}")
+        env[var] = str(path)
+    def cc(*arguments):
+        return subprocess.check_output([env["CC"], *arguments], env=env, text=True).strip()
+    sysroot = Path(cc("-print-sysroot")).resolve(strict=True)
+    if cc("-dumpmachine") != target or sysroot != (sdk / target / "sysroot").resolve(strict=True):
+        raise ValueError("Unexpected SDK or target sysroot")
+    env.update(PKG_CONFIG="/usr/bin/pkg-config", PKG_CONFIG_PATH="",
+               PKG_CONFIG_SYSROOT_DIR=str(sysroot),
+               PKG_CONFIG_LIBDIR=f"{sysroot}/usr/lib/pkgconfig:{sysroot}/usr/share/pkgconfig")
+    flags = ["-DCMAKE_SYSTEM_NAME=Linux", f"-DCMAKE_SYSTEM_PROCESSOR={cpu}",
+             f"-DCMAKE_SYSROOT={sysroot}", "-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER",
+             "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY",
+             "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY",
+             "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY"]
+    return env, sysroot, flags
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("arch", choices=TARGETS)
+    parser.add_argument("output", type=Path, help="parent for a new target directory")
+    parser.add_argument("--lab-root", type=Path, required=True,
+                        help="root containing verified sources and rebuilt dependency prefixes")
+    parser.add_argument("--es-source", type=Path, help="git repository containing the pinned revision")
+    parser.add_argument("--kodi-root", type=Path, help="KodiELEC tree containing target SDKs")
+    parser.add_argument("--jobs", type=int, default=2)
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    lab = args.lab_root.resolve(strict=True)
+    pinned = args.es_source or lab / "build/r13-es"
+    if not pinned.is_dir() and args.es_source is None:
+        pinned = lab.parent / "emuelec-emulationstation"
+    pinned = pinned.resolve(strict=True)
+    kodi = (args.kodi_root or lab.parent / "KodiELEC").resolve(strict=True)
+    archive = locked_archive(lab)
+    env, sysroot, flags = cross_environment(kodi, args.arch)
+    prefix = (lab / f"build/r04-{args.arch}/prefix").resolve(strict=True)
+    sdl = (lab / f"build/r03-{args.arch}/prefix").resolve(strict=True)
+    vlc = (lab / f"build/r04-{args.arch}/vlc-portable-root/usr").resolve(strict=True)
+    for path in (prefix / "lib/libfreeimage.so", prefix / "lib/libSDL2_mixer.so",
+                 sdl / "lib/libSDL2.so", sdl / "include/SDL2/SDL.h",
+                 vlc / "lib/libvlc.so", vlc / "include/vlc/vlc.h",
+                 vlc / "lib/pkgconfig/libvlc.pc"):
+        if not path.is_file():
+            raise ValueError(f"Missing rebuilt EmulationStation dependency: {path}")
+    patch_hashes = {patch.name: pkg.sha(patch) for patch in PATCHES}
+    dest = args.output.resolve() / args.arch
+    dest.mkdir(parents=True, exist_ok=False)
+    source = dest / "src"
+    source_tree(pinned, archive, source)
+    env["R27_VLC"] = str(vlc)
+    wrapper = dest / "pkg-config"
+    wrapper.write_text("""#!/bin/bash
+set -eu
+for arg in "$@"; do
+    if [[ $arg == libvlc* ]]; then
+        export PKG_CONFIG_SYSROOT_DIR="$R27_VLC/.." PKG_CONFIG_LIBDIR="$R27_VLC/lib/pkgconfig"
+        break
+    fi
+done
+exec /usr/bin/pkg-config "$@"
+""")
+    wrapper.chmod(0o755)
+    cmake = ["cmake", "-S", str(source), "-B", str(source / "build"), "-G", "Ninja", *flags,
+             f"-DCMAKE_FIND_ROOT_PATH={sysroot};{prefix};{sdl};{vlc}",
+             f"-DCMAKE_PREFIX_PATH={prefix};{sdl};{vlc}",
+             f"-DCMAKE_EXE_LINKER_FLAGS=-Wl,-rpath-link,{prefix}/lib -Wl,-rpath-link,{vlc}/lib -Wl,-rpath-link,{sysroot}/usr/lib",
+             f"-DPKG_CONFIG_EXECUTABLE={wrapper}", f"-DSDL2_INCLUDE_DIR={sdl}/include/SDL2",
+             f"-DSDL2_LIBRARY_TEMP={sdl}/lib/libSDL2.so", "-DSDL2_BUILDING_LIBRARY=ON",
+             "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_SKIP_RPATH=ON", "-DGLES2=ON",
+             "-DENABLE_EMUELEC=1", "-DDISABLE_KODI=ON", "-DENABLE_TTS=OFF", "-DCEC=OFF",
+             "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", f"-DCMAKE_CXX_FLAGS=-I{vlc}/include",
+             "-DSCREENSCRAPER_DEV_LOGIN="]
+    run(cmake, source, dest / "configure.log", env)
+    run(["cmake", "--build", str(source / "build"), "--target", "emulationstation",
+         "--parallel", str(args.jobs)], source, dest / "build.log", env)
+    binary = dest / "emulationstation"
+    shutil.copyfile(source / "emulationstation", binary)
+    binary.chmod(0o755)
+    dynamic = subprocess.check_output(["readelf", "-d", str(binary)], env=env, text=True)
+    (dest / "dynamic.txt").write_text(dynamic)
+    if "(RPATH)" in dynamic or "(RUNPATH)" in dynamic:
+        raise ValueError("Frontend contains a build-time library search path")
+    data = binary.read_bytes()
+    pkg.validate_frontend_data(data, args.arch)
+    if patch_hashes != {patch.name: pkg.sha(patch) for patch in PATCHES}:
+        raise ValueError("Patch inputs changed during build")
+    digest = hashlib.sha256(data).hexdigest()
+    receipt = {"arch": args.arch, "source": PIN, "sha256": digest, "patches": patch_hashes}
+    (dest / "frontend-build.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
+    pkg.frontend_bytes(dest, args.arch)
+    print(f"FRONTEND_SHA256={digest}\nFRONTEND_{args.arch}=BUILD_PASS", flush=True)
+
+
 if __name__ == "__main__":
     main()
-

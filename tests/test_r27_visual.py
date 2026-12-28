@@ -82,4 +82,7 @@ run_es() {
         self.assertIn('mFadeOpacity = 0;', patch)
         self.assertIn("frontend-r27-visual.patch", package.FRONTEND_PATCHES)
         build = (ROOT / "tools/build-emulationstation.py").read_text()
-        self.assertIn('replacements["Renderer.cpp.o"]', build)
+        self.assertIn('"archive", PIN', build)
+        self.assertIn('"--target", "emulationstation"', build)
+        self.assertIn("pkg.FRONTEND_PATCHES", build)
+        self.assertNotIn("audit/r18-exit", build)
