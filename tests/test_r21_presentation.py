@@ -214,12 +214,14 @@ class Transition(unittest.TestCase):
                 self.assertLess(abs((bounds[1] + bounds[3]) / 2 - h / 2), 6)
         self.assertEqual(len(seen), 2 * len(MESSAGES) + 4)
 
-    def test_return_splash_after_catalog_rebuild(self):
+    def test_catalog_resume_never_rearms_cold_splash(self):
         script = (ROOT / "addon/runtime/frontend.sh").read_text()
         start = script.index('export MASQELEC_CATALOG_RESUME="$saved"')
         prepare = script.index('"$dispatch" prepare', start)
-        self.assertLess(prepare, script.index('splash="$root/resources/fanart.jpg"', prepare))
-        self.assertLess(script.index('--splash-image "$splash"'), script.index('--no-splash --no-startup-game --gamelist-only'))
+        self.assertIn("splash=''", script[prepare:])
+        self.assertNotIn('splash="$root/resources/startup.png"', script[prepare:])
+        self.assertIn('--no-splash --no-startup-game --gamelist-only', script)
+        self.assertIn('MASQELEC_VISUAL_HANDOFF=resume', script)
 
     def test_return_and_preparation_precede_usb_commit(self):
         script = (ROOT / "addon/runtime/frontend.sh").read_text()

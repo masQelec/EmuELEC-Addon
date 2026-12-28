@@ -646,3 +646,11 @@ manteniendo compatibilidad explícita con el runtime /1. No habilita
 Galaxy NE o GamingCloud, no modifica el idioma español ya validado ni
 recompila los componentes R24. Menú, mandos, compilación del motor,
 regresión Ubuntu, empaquetado 1.0.29 y homologación física pendientes.
+
+## R27-B — 1.0.33 visual handoff (source candidate)
+
+See [visual handoff](R27-VISUAL-HANDOFF.md): fix duplicate cold start on
+game exit, native empty setup swaps and initial theme animation; shared
+committed frame, no overlapping renderers. NG/NE ARM link, packaging and
+physical MASTER NG/NE acceptance pending. Cloud, Tvheadend, game engines and
+recovery protocol not modified.

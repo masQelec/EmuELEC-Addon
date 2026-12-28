@@ -111,6 +111,9 @@ def splash_strip(height):
 
 
 def splash_image(assets, prefix, width, height, language):
+    if prefix == "startup":
+        with (assets / f"startup-{width}x{height}.bgra").open("rb") as source:
+            return source.read(width * height * 4 + 1)
     if language is not None:
         from native_i18n import asset_language
         locale = asset_language(language)
@@ -147,7 +150,7 @@ def show(assets, *, returning=False, language="es_ES"):
         if layout is None:
             return False
         width, height, _, _ = layout
-        prefix = "return" if returning else "handoff"
+        prefix = "return" if returning else "startup"
         image = splash_image(assets, prefix, width, height, language)
         targets = tuple(framebuffer_targets(variable, fixed, layout))
         for target in targets:

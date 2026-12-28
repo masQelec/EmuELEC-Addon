@@ -1,0 +1,185 @@
+diff --git a/es-app/src/views/ViewController.cpp b/es-app/src/views/ViewController.cpp
+index fca83c4..37f4499 100644
+--- a/es-app/src/views/ViewController.cpp
++++ b/es-app/src/views/ViewController.cpp
+@@ -398,6 +398,19 @@ void ViewController::playViewTransition(bool forceImmediate)
+ 	if(mCurrentView)
+ 		target = mCurrentView->getPosition();
+ 
++	// Restore the initial catalogue view at its final camera position, without
++	// the theme's fade-to-black transition. Later navigation is unchanged.
++	static bool startupHandoff = std::getenv("MASQELEC_VISUAL_HANDOFF") != nullptr;
++	if (forceImmediate && startupHandoff)
++	{
++		startupHandoff = false;
++		cancelAnimation(0);
++		mFadeOpacity = 0;
++		mCamera.translation() = -target;
++		updateHelpPrompts();
++		return;
++	}
++
+ 	// no need to animate, we're not going anywhere (probably goToNextGamelist() or goToPrevGamelist() when there's only 1 system)
+ 	if(target == -mCamera.translation() && !isAnimationPlaying(0))
+ 		return;
+diff --git a/es-core/src/Splash.cpp b/es-core/src/Splash.cpp
+index db6feb6..774db52 100644
+--- a/es-core/src/Splash.cpp
++++ b/es-core/src/Splash.cpp
+@@ -19,7 +19,9 @@ Splash::Splash(Window* window, const std::string image, bool fullScreenBackGroun
+ 	mPercent = -1;
+ 	// R26: addon-owned startup artwork, not a theme splash or progress widget.
+ 	// Sentinel is private to this instance; no class layout/ABI changes.
+-	const char* approved = std::getenv("MASQELEC_RETURN_BACKGROUND");
++	const char* approved = std::getenv("MASQELEC_STARTUP_BACKGROUND");
++	if (!approved && !std::getenv("MASQELEC_VISUAL_HANDOFF"))
++		approved = std::getenv("MASQELEC_RETURN_BACKGROUND");
+ 	if (fullScreenBackGround && std::getenv("MASQELEC_KODIELEC_MODE")
+ 		&& approved && image == approved)
+ 	{
+diff --git a/es-core/src/Window.cpp b/es-core/src/Window.cpp
+index ab4b7b1..4f53b39 100644
+--- a/es-core/src/Window.cpp
++++ b/es-core/src/Window.cpp
+@@ -10,6 +10,7 @@
+ #include "Scripting.h"
+ #include <algorithm>
+ #include <cstdlib>
++#include <iostream>
+ #include <iomanip>
+ #include "guis/GuiInfoPopup.h"
+ #include "SystemConf.h"
+@@ -39,6 +40,13 @@
+ static bool returningToKodi = false;
+ static bool startupSplash = true;
+ 
++// The wrapper sets this only inside an admitted production ES child.
++static bool quietCatalogResume()
++{
++    const char* mode = std::getenv("MASQELEC_VISUAL_HANDOFF");
++    return startupSplash && mode && std::string(mode) == "resume";
++}
++
+ Window::Window() : mNormalizeNextUpdate(false), mFrameTimeElapsed(0), mFrameCountElapsed(0), mAverageDeltaTime(10),
+   mAllowSleep(true), mSleeping(false), mTimeSinceLastInput(0), mScreenSaver(NULL), mRenderScreenSaver(false), mClockElapsed(0), mMouseCapture(nullptr), mMenuBackgroundShaderTextureCache(-1)
+ {			
+@@ -175,6 +183,9 @@ bool Window::init(bool initRenderer, bool initInputManager)
+ 	if (peekGui())
+ 		peekGui()->updateHelpPrompts();
+ 
++	if (initRenderer && startupSplash && std::getenv("MASQELEC_STARTUP_BACKGROUND"))
++		renderSplashScreen(std::string());
++
+ 	return true;
+ }
+ 
+@@ -676,6 +687,12 @@ void Window::render()
+ 		renderSplashScreen(1.f, false);
+ 		return;
+ 	}
++	static bool menuReported = false;
++	if (!menuReported && !startupSplash && std::getenv("MASQELEC_VISUAL_HANDOFF"))
++	{
++		menuReported = true;
++		std::cout << "R27 VISUAL ES_MENU_RENDER" << std::endl;
++	}
+ 	Transform4x4f transform = Transform4x4f::Identity();
+ 
+ 	mRenderedHelpPrompts = false;
+@@ -942,9 +959,13 @@ void Window::setAllowSleep(bool sleep)
+ std::string Window::getCustomSplashScreenImage() {
+   // Use one approved addon background throughout native ES initialization.
+   if (startupSplash && std::getenv("MASQELEC_KODIELEC_MODE"))
+-    if (const char* background = std::getenv("MASQELEC_RETURN_BACKGROUND"))
+-      if (Utils::FileSystem::exists(background))
+-        return background;
++  {
++    const char* background = std::getenv("MASQELEC_STARTUP_BACKGROUND");
++    if (!background && !std::getenv("MASQELEC_VISUAL_HANDOFF"))
++      background = std::getenv("MASQELEC_RETURN_BACKGROUND"); // legacy diagnostics
++    if (background && Utils::FileSystem::exists(background))
++      return background;
++  }
+   std::string alternateSplashScreen = Settings::getInstance()->getString("AlternateSplashScreen");
+   if(alternateSplashScreen != "" && Utils::FileSystem::exists(alternateSplashScreen))
+     return alternateSplashScreen;
+@@ -953,7 +974,7 @@ std::string Window::getCustomSplashScreenImage() {
+ 
+ void Window::setCustomSplashScreen(std::string imagePath, std::string customText, IBindable* bindable)
+ {
+-	if (Settings::getInstance()->getBool("HideWindow"))
++	if (Settings::getInstance()->getBool("HideWindow") || quietCatalogResume())
+ 		return;
+ 
+ 	if (startupSplash && std::getenv("MASQELEC_KODIELEC_MODE"))
+@@ -968,6 +989,8 @@ void Window::setCustomSplashScreen(std::string imagePath, std::string customText
+ 
+ void Window::renderSplashScreen(std::string text, float percent, float opacity)
+ {
++	// Preload calls this even when --no-splash was passed.
++	if (quietCatalogResume()) return;
+ 	if (mSplash == NULL)
+ 		mSplash = std::make_shared<Splash>(this, getCustomSplashScreenImage());
+ 
+diff --git a/es-core/src/renderers/Renderer.cpp b/es-core/src/renderers/Renderer.cpp
+index a0f5b38..91a099b 100644
+--- a/es-core/src/renderers/Renderer.cpp
++++ b/es-core/src/renderers/Renderer.cpp
+@@ -14,6 +14,7 @@
+ 
+ #include <SDL.h>
+ #include <stack>
++#include <cstdlib>
+ 
+ #if WIN32
+ #include <Windows.h>
+@@ -143,7 +144,7 @@ namespace Renderer
+ 
+ 	} // setIcon
+ 
+-	static bool createWindow()
++	static bool createWindow(bool deferInitialSwap)
+ 	{
+ 		LOG(LogInfo) << "Creating window...";
+ 
+@@ -233,7 +234,7 @@ namespace Renderer
+ 		createContext();
+ 		setIcon();
+ 		setSwapInterval();
+-		swapBuffers();
++		if (!deferInitialSwap) swapBuffers();
+ 
+ #if WIN32
+ 		if (windowFlags & SDL_WINDOW_BORDERLESS)
+@@ -412,11 +413,15 @@ namespace Renderer
+ 
+ 	bool init()
+ 	{
+-		if (!createWindow())
++		// Defer the two empty setup swaps only on the first admitted handoff.
++		static bool firstInit = true;
++		const bool defer = firstInit && std::getenv("MASQELEC_KODIELEC_MODE") &&
++			std::getenv("MASQELEC_VISUAL_HANDOFF");
++		if (!createWindow(defer))
+ 			return false;
+-
++		firstInit = false;
+ 		updateProjection();
+-		swapBuffers();
++		if (!defer) swapBuffers();
+ 		return true;
+ 	}
+ 
+diff --git a/es-core/src/renderers/Renderer_GLES20.cpp b/es-core/src/renderers/Renderer_GLES20.cpp
+index fa0cbed..e1dc803 100644
+--- a/es-core/src/renderers/Renderer_GLES20.cpp
++++ b/es-core/src/renderers/Renderer_GLES20.cpp
+@@ -589,6 +589,8 @@ namespace Renderer
+ 		setupVertexBuffer();
+ 
+ 		GL_CHECK_ERROR(glClearColor(0.0f, 0.0f, 0.0f, 1.0f));
++		// Initialize the drawing buffer without presenting an empty frame.
++		GL_CHECK_ERROR(glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
+ 
+ #if OPENGL_EXTENSIONS
+ 		GL_CHECK_ERROR(glActiveTexture_(GL_TEXTURE0));

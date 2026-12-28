@@ -1021,7 +1021,9 @@ def verify_trusted_install(root, *, pilot=False):
         if (root / "runtime/launch_gate.py").is_file():
             paths.extend(("runtime/launch_gate.py", "runtime/recovery_units.py"))
         if (root / "runtime/splash_handoff.py").is_file():
-            paths.extend(("runtime/splash_handoff.py", "resources/handoff-1280x720.bgra",
+            paths.extend(("runtime/splash_handoff.py", "resources/startup.png",
+                          "resources/startup-1280x720.bgra", "resources/startup-1920x1080.bgra",
+                          "resources/handoff-1280x720.bgra",
                           "resources/handoff-1920x1080.bgra", "resources/return-1280x720.bgra",
                           "resources/return-1920x1080.bgra", "resources/background-1280x720.bgra",
                           "resources/background-1920x1080.bgra"))

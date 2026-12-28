@@ -17,12 +17,13 @@ MEDIA_PATCH = PATCH.with_name("editorial-image.patch")
 R21_PATCH = PATCH.with_name("frontend-r21.patch")
 R23_PATCH = PATCH.with_name("frontend-r23.patch")
 R24_PATCH = PATCH.with_name("frontend-r24-graphics.patch")
-PATCHES = (PATCH, PLATFORM_PATCH, MEDIA_PATCH, R21_PATCH, R23_PATCH, R24_PATCH)
+R27_PATCH = PATCH.with_name("frontend-r27-visual.patch")
+PATCHES = (PATCH, PLATFORM_PATCH, MEDIA_PATCH, R21_PATCH, R23_PATCH, R24_PATCH, R27_PATCH)
 SCRAPER_UNITS = ("HttpReq.cpp", "ScreenScraper.cpp", "Scraper.cpp", "ScraperSearchComponent.cpp",
                  "GuiScraperStart.cpp")
 UNITS = SCRAPER_UNITS + ("FileData.cpp", "SystemData.cpp", "ViewController.cpp", "ImageIO.cpp",
                           "GuiMenu.cpp", "GuiGameOptions.cpp", "GuiGamelistOptions.cpp", "SystemView.cpp",
-                          "Window.cpp", "Splash.cpp")
+                          "Window.cpp", "Splash.cpp", "Renderer.cpp", "Renderer_GLES20.cpp")
 
 
 def main():
@@ -89,7 +90,8 @@ def main():
     compiler = Path(link[0])
     subprocess.run([compiler.with_name(compiler.name.removesuffix("-g++") + "-ar"), "r",
                     core, replacements["HttpReq.cpp.o"], replacements["ImageIO.cpp.o"],
-                    replacements["Window.cpp.o"], replacements["Splash.cpp.o"]], check=True)
+                    replacements["Window.cpp.o"], replacements["Splash.cpp.o"],
+                    replacements["Renderer.cpp.o"], replacements["Renderer_GLES20.cpp.o"]], check=True)
     replacements[core.name] = core
     link = [str(replacements.get(Path(value).name, value)) for value in link]
     link[link.index("-o") + 1] = str(dest / "emulationstation")

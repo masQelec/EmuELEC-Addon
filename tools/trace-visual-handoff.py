@@ -21,7 +21,7 @@ NODES = (
     "graphics/fb1/blank", "video/disable_video",
 )
 KERNEL = re.compile(r"hdmitx|amhdmi|vout|fb0|osd.*(?:blank|enable)|(?:set|change).*mode", re.I)
-SESSION = re.compile(r"R26 VISUAL|A6 ES_(?:START|EXIT|FAILED)|R15 GAME_(?:START|EXIT|FAILED)|"
+SESSION = re.compile(r"R2[67] VISUAL|A6 ES_(?:START|EXIT|FAILED)|R15 GAME_(?:START|EXIT|FAILED)|"
                      r"R21 (?:PANEL|RETURN_SCREEN)|fondo de transici.n|fondo de regreso|"
                      r"Starting Kodi|Stopping Kodi|Started Kodi|Stopped Kodi|"
                      r"masqelec-retro-frontend.service:|R22 GALAXY_HANDOFF", re.I)

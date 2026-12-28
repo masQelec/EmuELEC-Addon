@@ -37,6 +37,8 @@ class Loading:
         self.kodi_exiting = False
         self.closed = False
         self.cancel_requested = False
+        self.handoff_presented = False
+        self.handoff_image = str(root / "resources/startup.png")
         owner = self
 
         class Screen(xbmcgui.WindowDialog):
@@ -51,9 +53,9 @@ class Loading:
         if width <= 0 or height <= 0:
             raise ValueError("Invalid Kodi launch viewport")
         self.background = xbmcgui.ControlImage(
-            0, 0, width, height, str(root / "resources/fanart.jpg"), aspectRatio=0)
+            0, 0, width, height, self.handoff_image, aspectRatio=0)
         self.label = xbmcgui.ControlLabel(
-            width // 20, height * 3 // 4, width * 9 // 10, height // 10,
+            width // 20, height * 87 // 100, width * 9 // 10, height * 8 // 100,
             self.text(31024), font="font13", textColor="0xFFFFFFFF",
             alignment=6)
         self.window.addControls([self.background, self.label])
@@ -67,7 +69,7 @@ class Loading:
         return not self.committed and not self.closed and self.cancel_requested
 
     def phase(self, phase):
-        if not self.closed:
+        if not self.closed and not self.handoff_presented:
             self.label.setLabel(self.text(PHASE_MESSAGES[phase]))
 
     def commit(self):
@@ -81,7 +83,11 @@ class Loading:
     def present_handoff(self):
         """Keep the same screen until Kodi releases the display."""
         self.commit()
-        self.phase("STARTING_EMULATIONSTATION")
+        # The same frame has been visible from the first moment.
+        # Remove only the supplemental phase label; never reload the image.
+        if not self.handoff_presented:
+            self.label.setVisible(False)
+            self.handoff_presented = True
         self.dismiss_shutdown_notification()
         xbmc.log("R26 VISUAL KODI_HANDOFF mono=%.3f" % time.monotonic(), xbmc.LOGINFO)
 

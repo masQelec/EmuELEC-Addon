@@ -112,6 +112,13 @@ elif [ -e "$state/.r14/profile.json" ]; then
     export MASQELEC_R14_PROFILE="$state/.r14/profile.json"
 fi
 run_es() {
+    # These are process-local: the dispatcher/game never inherits them.
+    unset MASQELEC_VISUAL_HANDOFF MASQELEC_STARTUP_BACKGROUND
+    if [ -n "$splash" ]; then
+        export MASQELEC_VISUAL_HANDOFF=initial MASQELEC_STARTUP_BACKGROUND="$splash"
+    elif [ -n "${MASQELEC_CATALOG_RESUME:-}" ]; then
+        export MASQELEC_VISUAL_HANDOFF=resume
+    fi
     MASQELEC_PREPARE_LABEL=$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" prepare)
     MASQELEC_RETURN_LABEL=$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" return)
     export MASQELEC_PREPARE_LABEL MASQELEC_RETURN_LABEL
@@ -160,13 +167,13 @@ if [ "$mode" != --diagnostic ]; then
     /usr/bin/python3 -IB "$dispatch" prepare
 fi
 splash=
-if { [ "$mode" = USB ] || [ "$mode" = LOCAL ]; } && [ -f "$root/resources/fanart.jpg" ]; then
-    splash="$root/resources/fanart.jpg"
+if { [ "$mode" = USB ] || [ "$mode" = LOCAL ]; } && [ -f "$root/resources/startup.png" ]; then
+    splash="$root/resources/startup.png"
 fi
 while :; do
     printf 'A6 ES_START %s\n' "$(cut -d' ' -f1 /proc/uptime)"
     if [ -n "$splash" ]; then
-        run_es --home "$state" --splash-image "$splash" --no-startup-game --gamelist-only &
+        run_es --home "$state" --no-startup-game --gamelist-only &
         splash=
     elif [ -n "${MASQELEC_CATALOG:-}" ]; then
         run_es --home "$state" --no-splash --no-startup-game --gamelist-only &
@@ -221,9 +228,9 @@ while :; do
         export MASQELEC_CATALOG_RESUME="$saved"
         unset MASQELEC_PILOT_RESUME
         /usr/bin/python3 -IB "$dispatch" prepare
-        # Native ES draws its own startup progress over the approved artwork
-        # while it restores the selection; do not relaunch with --no-splash.
-        splash="$root/resources/fanart.jpg"
+        # The catalog token restores the cursor. Do not replay cold startup.
+        # Leave the existing return status visible until ES presents its menu.
+        splash=''
         continue
     fi
     if [ "$mode" != --diagnostic ]; then

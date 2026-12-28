@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.33 · R27-B (candidato)
+
+- Presentación de arranque común en Kodi, OSD y ES; se retiran los dos swaps vacíos iniciales y la animación negra de entrada.
+- Regreso al catálogo sin splash inicial ni precarga visible; conserva la selección.
+- Requiere recompilar solamente el frontend NG y NE; validación física pendiente.
+
 ## 1.0.32 · R26-FIX visual (candidato)
 
 - Fondo del addon desde la solicitud de inicio en Kodi, sin diálogo de porcentaje separado; los mensajes conservan la cancelación antes del compromiso.

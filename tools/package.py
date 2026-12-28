@@ -32,7 +32,7 @@ LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
 REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
 FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
-FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch")
+FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch")
 
 ES_PO = "locale/lang/es_ES/LC_MESSAGES/emulationstation2.po"
 ES_PO_BLOB = "de476207ff585ddd89e7fb54b8000e1cc65a6023"
@@ -202,6 +202,25 @@ def frontend_bytes(directory, arch):
     if not all(token in data for token in (b"MASQELEC_CATALOG", b"catalog-systems.cfg", b".game")):
         raise ValueError("Frontend does not contain the new catalog protocol")
     return data
+
+
+def startup_assets(fanart_path):
+    """One committed frame for every renderer, with a locale-neutral title.
+
+    The real localized phases stay in Kodi until commitment. Scale the same
+    composed pixels for both admitted Amlogic framebuffer resolutions.
+    """
+    with Image.open(fanart_path) as artwork:
+        frame = artwork.convert("RGB").resize((1920, 1080), Image.Resampling.LANCZOS)
+        ImageDraw.Draw(frame).text((960, 864), "EmulationStation…",
+                                   font=ImageFont.load_default(size=43),
+                                   fill="white", anchor="mm", stroke_width=2, stroke_fill="black")
+        output = BytesIO()
+        frame.save(output, format="PNG")
+        yield "resources/startup.png", output.getvalue()
+        for width, height in ((1280, 720), (1920, 1080)):
+            image = frame.resize((width, height), Image.Resampling.LANCZOS).convert("RGBA")
+            yield f"resources/startup-{width}x{height}.bgra", image.tobytes("raw", "BGRA")
 
 
 def transition_assets(fanart_path):
@@ -442,6 +461,8 @@ def main():
     install_pause_assets(out, records, registry)
     install_data(out, records, registry_name,
                  (json.dumps(registry, indent=2, sort_keys=True) + "\n").encode())
+    for name, data in startup_assets(out / "resources/fanart.jpg"):
+        install_data(out, records, name, data)
     for name, data in transition_assets(out / "resources/fanart.jpg"):
         install_data(out, records, name, data)
     for name, data in localized_transition_assets(out / "resources/fanart.jpg"):
