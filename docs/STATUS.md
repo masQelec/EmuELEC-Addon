@@ -675,3 +675,13 @@ compiled in Ubuntu and reported PASS. The presentation-only NG repackager
 uses the accredited 1.0.33 ZIP, original Iconic ES archive, pinned locale
 catalogues, and existing R28 build receipts. Full candidate packaging and
 physical checks are still required; no new NE base is available.
+
+## R29 — offline download queue foundation (development)
+
+See [R29 GamingCloud Offline](R29-GAMINGCLOUD-OFFLINE.md). Added the
+transport-independent single-worker queue and durable private journal,
+fail-closed pause/recovery policy, and reservation/preflight coverage.
+35 focused Python tests passed in review (synthetic). Pending: actual
+persistent owner, Cloud transfer contract/ACK, verified USB staging and
+publication, saves, frontend integration, complete Ubuntu regression and
+physical NG/NE checks. No change to release version or active services.

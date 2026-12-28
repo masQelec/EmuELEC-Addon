@@ -105,7 +105,10 @@ def destination_check(volume, *, file_sizes, peak_bytes, reserve_bytes,
         return "UNKNOWN_SIZE"
     if file_sizes is None:
         return "UNKNOWN_SIZE"
-    sizes = tuple(file_sizes)
+    try:
+        sizes = tuple(file_sizes)
+    except TypeError:
+        return "UNKNOWN_SIZE"
     if not sizes or any(type(n) is not int or n < 0 for n in sizes):
         return "UNKNOWN_SIZE"
     if peak_bytes < sum(sizes):

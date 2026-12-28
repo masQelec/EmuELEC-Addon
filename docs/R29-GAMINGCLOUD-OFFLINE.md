@@ -25,3 +25,51 @@ Additional acceptance: hub with 3+ devices, multiple partitions, duplicate label
 
 ## Unified USB installation contract (approved 28 December 2026)
 Downloaded games must use the same USB library layout, discovery, engine dispatch and portable save lifecycle as manually installed games. The verified download receipt adds provenance and integrity, not a separate execution backend. Publish only complete installations into the normal library; staging must remain outside discovery. Never overwrite an existing manual installation silently. Deduplicate remote and USB entries only with proven content identity, preserving personal metadata and saves. The receipt must be portable across compatible devices and must not depend on the original mount path. Offline launch must not require Cloud IPC. Removal of downloaded content must preserve saves and unrelated manually installed files. Apply the portable save reconciliation policy to both manual and downloaded games.
+
+## Background queue and resource priority (approved 28 December 2026)
+
+Downloads run independently of frontend navigation, with one active worker
+and a bounded persistent queue. They may also continue while Kodi is in
+use if the resource arbiter explicitly admits them. Initial conservative
+policy for both NG and NE: pause all download I/O before any game or
+graphics/session transition; also pause on lost connectivity, missing or
+unverified destination, or Cloud/Tvheadend resource pressure. Unknown
+activity is not idle. A later measured policy may admit throttled USB
+downloads during light local games; no rate is claimed safe yet.
+
+The Downloads view will expose pending/active/paused/recovering/terminal
+states, durable byte counts, destination UUID, manual pause/resume and
+cancel. Only the trusted worker may acknowledge verified installer state.
+A requested pause is not a stopped worker: establish a transition fence
+before requesting quiescence, prevent further START dispatch until the
+game/transition ends, and require a verified I/O stop before handoff.
+Do not block frontend navigation on network calls. Cancellation cleanup
+is deferred until safe and must never delete a published game or saves.
+
+The R29 queue model (download_queue.py) journals each transition before
+dispatch, rejects stale local epochs, reserves one active slot through
+uncertain operations, and requires reconciliation before resuming after
+restart. The descriptor-bound journal helper (download_journal.py) uses a
+private, already trusted userdata directory, exclusive owner lock, bounded
+strict JSON and atomic fsync/rename. Neither installs a daemon nor writes
+to USB. The persistent owner must acquire the trusted directory, rebuild
+reservations and reconcile workers/staging before accepting new work.
+For scheduling, ready_ids represents tasks whose destination is freshly
+admitted for the relevant operation; START additionally requires a verified
+manifest, capacity reservation and descriptor-based write authorization.
+Cleanup must not require free space or network access when not needed.
+No substitute USB and no automatic mutation replay after disconnect.
+
+Cloud IPC audit: existing gaming/1 and gaming-mixed/1 are session/admission
+protocols; gaming-navigation/1 is catalog/editorial; optional
+gaming-media-ro/1 is pin/release. None exposes a persistent offline
+transfer queue with pause/resume, verified progress and reconnect
+reconciliation. Do not overload existing gaming session cancellation or
+hold the session control channel for file copying. Exact transfer
+capabilities, acknowledgements, bandwidth arbitration and permission
+boundary need reciprocal Cloud ACK. UI and live transport are not wired.
+
+Review evidence: 35 focused Python tests passed for destination inventory,
+space reservations, queue policy, pause acknowledgement, restart, stale
+events, owner locking, journal integrity and cancellation. Synthetic tests
+only; no deployment, NE/NG build or physical qualification.
