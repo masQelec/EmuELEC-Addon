@@ -1,0 +1,16 @@
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -233,5 +233,5 @@
+ #ifdef _ENABLEEMUELEC
+-	if (isFullUI)
++	if (isFullUI && !std::getenv("MASQELEC_KODIELEC_MODE"))
+ 	{
+ 		addEntry(_("EMUELEC SETTINGS").c_str(), true, [this] { openEmuELECSettings(); }, "iconEmuelec"); /* < emuelec */
+ 	}
+@@ -388,3 +388,6 @@
+ void GuiMenu::openEmuELECSettings()
+ {
++	if (std::getenv("MASQELEC_KODIELEC_MODE"))
++		return;
++
+ 	auto s = new GuiSettings(mWindow, "EmuELEC Settings");
