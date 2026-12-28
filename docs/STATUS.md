@@ -698,3 +698,11 @@ Arcade dependency placement, BIOS and native ports are not admitted yet.
 Signed Cloud transfer/manifest integration, persistent worker ownership
 and recovery, protected-disk exclusions, frontend and saves remain gates.
 No release, physical deployment or Cloud service changes.
+
+### R29 — final Iconic archive importer
+
+Full package input now requires an explicit SHA256 with the manually
+translated Iconic ZIP. Exact assets replace all previous bundled theme
+assets; final ZIP readback verifies the same set and content. Historical
+R28 generation is retained only for old repackagers. Pending: actual
+complete translated theme archive/hash and candidate validation.

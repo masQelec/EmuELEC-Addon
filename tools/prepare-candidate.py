@@ -68,7 +68,8 @@ def main():
     parser.add_argument("--platform-build", type=Path, help="explicit platform lot for non-commercial lab use")
     parser.add_argument("--disc-build", type=Path, help="explicit disc core development overlay")
     parser.add_argument("--pce-build", type=Path, help="explicit verified Beetle PCE Fast build")
-    parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
+    parser.add_argument("--iconic-theme", type=Path, help="manually translated Iconic ES ZIP")
+    parser.add_argument("--iconic-theme-sha256")
     parser.add_argument("--retroarch-build", type=Path, required=True)
     parser.add_argument("--vulkan-provider", type=Path)
     parser.add_argument("--retroarch-vulkan-build", type=Path)
@@ -83,6 +84,11 @@ def main():
     parser.add_argument("--native-engine", type=Path)
     parser.add_argument("--native-engine-sha256")
     args = parser.parse_args()
+    if bool(args.iconic_theme) != bool(args.iconic_theme_sha256):
+        parser.error("Final Iconic theme requires both ZIP and explicit SHA256")
+    if args.iconic_theme:
+        from iconic_theme_final import assets
+        assets(args.iconic_theme, args.iconic_theme_sha256)
     if args.retroarch_vulkan_build and not args.vulkan_provider:
         parser.error("Experimental Vulkan engine requires an explicit provider")
     private = args.arch == "ng" and args.retroarch_vulkan_build is not None
@@ -140,7 +146,8 @@ def main():
     if args.pce_build:
         command.extend(["--pce-build", str(args.pce_build.resolve(strict=True))])
     if args.iconic_theme:
-        command.extend(["--iconic-theme", str(args.iconic_theme.resolve(strict=True))])
+        command.extend(["--iconic-theme", str(args.iconic_theme.resolve(strict=True)),
+                        "--iconic-theme-sha256", args.iconic_theme_sha256])
     for flag, path in (("--vulkan-provider", args.vulkan_provider),
                        ("--retroarch-vulkan-build", args.retroarch_vulkan_build),
                        ("--vulkan-ng-ne-runtime", args.vulkan_ng_ne_runtime),
@@ -170,6 +177,7 @@ def main():
                "runtime_manifest": package.RUNTIME_MANIFEST[args.arch],
                "frontend_receipt": json.loads((frontend / "frontend-build.json").read_bytes()),
                "retroarch_receipt": json.loads((args.retroarch_build / "retroarch-build.json").read_bytes()),
+               "iconic_theme_sha256": args.iconic_theme_sha256.lower() if args.iconic_theme else None,
                "package_sha256": package.sha(archive),
                "package_manifest": package.sha(destination / "SHA256SUMS"),
                "mame_lab_overlay": bool(args.mame_build),

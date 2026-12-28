@@ -405,7 +405,8 @@ def main():
     parser.add_argument("--platform-build", type=Path, help="explicit platform lot for non-commercial lab use")
     parser.add_argument("--disc-build", type=Path, help="explicit disc core development overlay")
     parser.add_argument("--pce-build", type=Path, help="explicit verified Beetle PCE Fast build")
-    parser.add_argument("--iconic-theme", type=Path, help="verified original Iconic ES ZIP")
+    parser.add_argument("--iconic-theme", type=Path, help="manually translated Iconic ES ZIP")
+    parser.add_argument("--iconic-theme-sha256", help="explicit SHA256 of the manually translated archive")
     parser.add_argument("--retroarch-build", required=True, type=Path, help="verified R23 engine build")
     parser.add_argument("--vulkan-provider", type=Path, help="explicit clean ARM64 provider")
     parser.add_argument("--retroarch-vulkan-build", type=Path, help="architecture-specific experimental ARM64 engine")
@@ -420,6 +421,12 @@ def main():
     parser.add_argument("--native-engine", type=Path, help="authorized locally built Galaxy ARM64 engine")
     parser.add_argument("--native-engine-sha256")
     args = parser.parse_args()
+    if bool(args.iconic_theme) != bool(args.iconic_theme_sha256):
+        parser.error("Final Iconic theme requires both ZIP and explicit SHA256")
+    theme = {}
+    if args.iconic_theme:
+        from iconic_theme_final import assets as final_theme_assets
+        theme = final_theme_assets(args.iconic_theme, args.iconic_theme_sha256)
     if args.retroarch_vulkan_build and not args.vulkan_provider:
         parser.error("Experimental Vulkan engine requires an explicit provider")
     private = args.arch == "ng" and args.retroarch_vulkan_build is not None
@@ -568,10 +575,11 @@ def main():
         install_data(out, records, name, data)
     # Each bundled theme is self-contained when copied into userdata.
     if args.iconic_theme:
-        from iconic_theme import assets
-        for name, data in assets(args.iconic_theme):
+        from iconic_theme_final import verify_records
+        for name, data in theme.items():
             install_data(out, records, name, data)
-        print("ICONIC_ES=PASS", flush=True)
+        verify_records(records, theme)
+        print(f"ICONIC_ES=PASS SHA256={args.iconic_theme_sha256.lower()} ASSETS={len(theme)} BYTE_EXACT=YES", flush=True)
     for name in (() if args.iconic_theme else ("emuelec-ligero", "emuelec-contraste")):
         image = BytesIO()
         Image.new("RGBA", (1, 1), (255, 255, 255, 255)).save(image, format="PNG")
@@ -581,6 +589,10 @@ def main():
     verify_tree(out, records)
     print(f"{args.arch.upper()}_MANIFEST={hashlib.sha256(manifest).hexdigest()}")
     pack(out, records)
+    if args.iconic_theme:
+        from iconic_theme_final import verify_package
+        verify_package(out.parent / f"{out.name}-{identity.get('version')}.zip", theme)
+        print("ICONIC_BYTE_EXACT_PACKAGE=PASS", flush=True)
 
 
 if __name__ == "__main__":

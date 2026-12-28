@@ -125,3 +125,39 @@ paths, case collisions, hash/size mismatch, protected existing targets,
 links, incomplete closures, interruption, simulated ENOSPC and uncertain
 post-rename fsync, receipt verification, reserve contention and changed
 mount identity. No physical game launch or real Cloud transfer tested.
+
+## Final manually translated Iconic theme
+
+R29 packaging uses `iconic_theme_final.py` instead of the R28 generator.
+The theme archive is an explicit build input with its independently
+recorded SHA256. The known R28 archive is rejected in this path.
+No XML rewrite, generic descriptions, logo generation or asset overlay
+on top of the old theme is performed. XML syntax and safe ZIP paths are
+validated without modifying the source bytes. The entire previous bundled
+theme tree is excluded, and the final ZIP is verified against the exact
+new asset set. The destination remains `bin/themes/iconic-es/` for both
+architectures. User themes/configuration are not changed.
+
+Before compiling, verify the approved complete theme archive:
+
+```bash
+T="$HOME/Downloads/EmuELEC-Themes/iconic-es.zip"
+# First ensure this is the final manually corrected full archive.
+sha256sum "$T"
+python3 tools/iconic_theme_final.py "$T" --sha256 APPROVED_SHA256
+```
+
+Pass `--iconic-theme "$T" --iconic-theme-sha256 APPROVED_SHA256` to
+`prepare-candidate.py` or `package.py`. The candidate receipt records the
+input hash. To independently check a built ZIP, use the same verifier
+with `--package /path/to/candidate.zip`.
+
+Historical R25/R26 full builds must use their respective pinned source
+commits (their scripts use the old theme archive). The R28 repackagers
+and legacy `iconic_theme.py` are retained unchanged for reproducing
+already produced versions; they are not the R29 packaging path.
+
+The actual final theme archive has not yet been received in this
+workspace; no real-asset SHA256, candidate ZIP or hardware validation
+is asserted here. Synthetic tests validate literal preservation and
+rejection of stale, changed, missing and malformed assets.
