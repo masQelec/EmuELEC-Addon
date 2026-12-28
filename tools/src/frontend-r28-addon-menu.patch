@@ -1,28 +1,66 @@
 --- a/es-app/src/guis/GuiMenu.cpp
 +++ b/es-app/src/guis/GuiMenu.cpp
-@@ -234,1 +234,1 @@
+@@ -231,7 +231,7 @@
+ #endif
+ 
+ #ifdef _ENABLEEMUELEC
 -	if (isFullUI)
 +	if (isFullUI && !std::getenv("MASQELEC_KODIELEC_MODE"))
-@@ -274,1 +274,1 @@
+ 	{
+ 		addEntry(_("EMUELEC SETTINGS").c_str(), true, [this] { openEmuELECSettings(); }, "iconEmuelec"); /* < emuelec */
+ 	}
+@@ -271,7 +271,7 @@
+ 		addEntry(_("SOUND SETTINGS").c_str(), true, [this] { openSoundSettings(); }, "iconSound");
+ 
+ #ifdef _ENABLEEMUELEC
 -if (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::WIFI))
 +		if (!std::getenv("MASQELEC_KODIELEC_MODE") && ApiSystem::getInstance()->isScriptingSupported(ApiSystem::WIFI))
-@@ -390,1 +390,4 @@
+ 			addEntry(_("NETWORK SETTINGS").c_str(), true, [this] { openNetworkSettings(); }, "iconNetwork");   
+ #endif        
+ 
+@@ -387,7 +387,10 @@
+ /* < emuelec */
+ void GuiMenu::openEmuELECSettings()
+ {
 -	auto s = new GuiSettings(mWindow, "EmuELEC Settings");
 +	if (std::getenv("MASQELEC_KODIELEC_MODE"))
 +		return;
 +
 +	auto s = new GuiSettings(mWindow, _("EMUELEC SETTINGS").c_str());
-@@ -2468,0 +2472,2 @@
+ 
+ 	Window* window = mWindow;
+ 	std::string a;
+@@ -2466,6 +2469,8 @@
+ 	s->addEntry(_("INFORMATION"), true, [this] { openSystemInformations(); });
+ 
+ #ifdef _ENABLEEMUELEC
 +	if (!std::getenv("MASQELEC_KODIELEC_MODE"))
 +	{
-@@ -2487,0 +2493,1 @@
+ 	auto emuelec_timezones = std::make_shared<OptionListComponent<std::string> >(mWindow, _("TIMEZONE"), false);
+ 	std::string currentTimezone = SystemConf::getInstance()->get("system.timezone");
+ 	std::string test_shell = Utils::Platform::getShOutput(R"(/usr/bin/emuelec-utils test)");
+@@ -2485,6 +2490,7 @@
+ 			SystemConf::getInstance()->set("system.timezone", emuelec_timezones->getSelected());
+ 		});
+ 	}
 +	}
-@@ -2549,0 +2556,15 @@
+ 
+ #endif
+ 
+@@ -2546,6 +2552,25 @@
+ 			s->setVariable("reloadGuiMenu", true);
+ 		}		
+ 	});
++
 +	if (std::getenv("MASQELEC_KODIELEC_MODE"))
 +	{
-+		s->addSwitch(_("SHOW CLOCK IN 12-HOUR FORMAT"), "ClockMode12", true);
 +		s->onFinalize([s, this, window]
 +		{
++			if (s->getVariable("exitreboot") && Settings::getInstance()->getBool("ExitOnRebootRequired"))
++			{
++				Utils::Platform::quitES(Utils::Platform::QuitMode::QUIT);
++				return;
++			}
 +			if (s->getVariable("reloadGuiMenu"))
 +			{
 +				delete this;
@@ -32,13 +70,33 @@
 +		mWindow->pushGui(s);
 +		return;
 +	}
-+
-@@ -5201,0 +5223,2 @@
+ 
+ #if !defined(_ENABLEEMUELEC)
+ 	// Timezone
+@@ -5199,6 +5224,8 @@
+ 	{
+ 		s->addGroup(_("VOLUME"));
+ 
 +		if (!std::getenv("MASQELEC_KODIELEC_MODE"))
 +		{
-@@ -5222,0 +5246,1 @@
+ 		// volume
+ 		auto volume = std::make_shared<SliderComponent>(mWindow, 0.f, 100.f, 1.f, "%");
+ #ifdef _ENABLEEMUELEC
+@@ -5220,6 +5247,7 @@
+ 			SystemConf::getInstance()->saveSystemConf();
+ #endif
+ 		});
 +		}
-@@ -5231,1 +5255,2 @@
+ 
+ 
+ 		// Music Volume
+@@ -5228,7 +5256,8 @@
+ 		musicVolume->setOnValueChanged([](const float &newVal) { Settings::getInstance()->setInt("MusicVolume", (int)round(newVal)); });
+ 		s->addWithLabel(_("MUSIC VOLUME"), musicVolume);
+ 
 -		s->addSwitch(_("SHOW OVERLAY WHEN VOLUME CHANGES"), "VolumePopup", true);
 +		if (!std::getenv("MASQELEC_KODIELEC_MODE"))
 +			s->addSwitch(_("SHOW OVERLAY WHEN VOLUME CHANGES"), "VolumePopup", true);
+ 	}
+ 
+ 	s->addGroup(_("MUSIC"));
