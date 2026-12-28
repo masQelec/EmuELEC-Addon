@@ -188,6 +188,7 @@ class R27FixPackage(unittest.TestCase):
             import json
             pkg.install_data(base, records, "engines.json", json.dumps(registry).encode())
             (base / "SHA256SUMS").write_text("".join(f"{h}  {n}\n" for n,h in sorted(records.items())))
+            (base / "SHA256SUMS").chmod(0o644)
             pkg.pack(base, records)
             archive = folder / (module.ROOT + "-1.0.33.zip")
             addon = folder / "source"
