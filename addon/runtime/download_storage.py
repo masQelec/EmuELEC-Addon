@@ -5,7 +5,8 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 
-from storage import IDENTITY, SUPPORTED, absolute_local, volume_mounts
+from storage import (IDENTITY, SUPPORTED, absolute_local, volume_mounts,
+                     observed_mounts, observed_block_devices)
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,8 @@ def inventory(devices, mounts, *, capacity_reader=capacity):
             continue
         mount = candidates[0]
         if (mount.fs not in SUPPORTED or mount.mount_id <= 0
-                or mount.root == Path("/storage") or mount.root == Path("/flash")
+                or mount.root in {Path("/"), Path("/storage"), Path("/flash")}
+                or mount.root.is_relative_to(Path("/flash"))
                 or sum(m.root == mount.root for m in mounts) != 1):
             continue
         try:
@@ -61,3 +63,30 @@ def inventory(devices, mounts, *, capacity_reader=capacity):
         result.append(Volume(uuid, root, mount.mount_id, mount.fs,
                              total, used, free, mount.readonly))
     return tuple(sorted(result, key=lambda volume: volume.uuid))
+
+
+def internal_capacity(mounts, *, root=Path("/storage"), capacity_reader=capacity):
+    """Report internal capacity only; internal downloads are not enabled."""
+    root = Path(root)
+    candidates = [m for m in mounts if m.root == root]
+    if len(candidates) != 1:
+        return None
+    mount = candidates[0]
+    if mount.fs not in SUPPORTED - {"fuseblk"} or mount.mount_id <= 0:
+        return None
+    try:
+        total, used, free = capacity_reader(absolute_local(root))
+    except (OSError, ValueError):
+        return None
+    if not (0 <= used <= total and 0 <= free <= total - used):
+        return None
+    return Volume("internal", root, mount.mount_id, mount.fs,
+                  total, used, free, mount.readonly)
+
+
+def live_inventory(*, protection=None):
+    """Use one mount snapshot and the existing system disk protection."""
+    mounts = observed_mounts()
+    devices = observed_block_devices(mounts=mounts, protection=protection)
+    return {"internal": internal_capacity(mounts),
+            "usb": inventory(devices, mounts)}
