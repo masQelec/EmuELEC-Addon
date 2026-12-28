@@ -47,10 +47,10 @@
  
  #endif
  
-@@ -2546,6 +2552,25 @@
- 			s->setVariable("reloadGuiMenu", true);
- 		}		
+@@ -2633,6 +2639,25 @@
+ 		}
  	});
+ 
 +
 +	if (std::getenv("MASQELEC_KODIELEC_MODE"))
 +	{
@@ -70,10 +70,12 @@
 +		mWindow->pushGui(s);
 +		return;
 +	}
- 
- #if !defined(_ENABLEEMUELEC)
- 	// Timezone
-@@ -5199,6 +5224,8 @@
+ 	// KODI SETTINGS
+ #ifdef _ENABLE_KODI_
+ 	if (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::KODI))
+@@ -5198,7 +5223,9 @@
+-	if (VolumeControl::getInstance()->isAvailable())
++	if (std::getenv("MASQELEC_KODIELEC_MODE") || VolumeControl::getInstance()->isAvailable())
  	{
  		s->addGroup(_("VOLUME"));
  
