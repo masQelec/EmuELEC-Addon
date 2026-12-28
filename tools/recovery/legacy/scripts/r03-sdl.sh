@@ -12,7 +12,7 @@ tar -xf "$lab/sources/$archive" --strip-components=1 -C "$src"
 patch="$lab/audit/r03/0001-mali-fbdev-add-driver.patch"
 printf '78451f19dc954cb19e9d68a63fd9f7c043a4db5fc7336448eb93ce096e2ca3c2  %s\n' "$patch" | sha256sum -c -
 patch -d "$src" -p1 --fuzz=0 < "$patch"
-patch -d "$src" -p1 --fuzz=0 < "$lab/audit/r03/0002-sdl-library-basename.patch"
+patch -d "$src" -p1 --fuzz=0 < "$lab/audit/r03/0002-sdl-shared-library-detection.patch"
 if [[ -n ${SDL_EXTRA_PATCH:-} ]]; then
     patch -d "$src" -p1 --fuzz=0 < "$SDL_EXTRA_PATCH"
 fi

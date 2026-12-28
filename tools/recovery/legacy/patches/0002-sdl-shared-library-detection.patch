@@ -1,0 +1,12 @@
+--- a/cmake/sdlchecks.cmake
++++ b/cmake/sdlchecks.cmake
+@@ -8,7 +8,8 @@
+ 
+   find_library(${_LNAME}_LIB ${_LIB} PATHS ${FLAS_LIBDIRS})
+ 
+-  if(${_LNAME}_LIB MATCHES ".*\\${CMAKE_SHARED_LIBRARY_SUFFIX}.*" AND NOT ${_LNAME}_LIB MATCHES ".*\\${CMAKE_STATIC_LIBRARY_SUFFIX}.*")
++  get_filename_component(_SDL_LIBRARY_BASENAME "${${_LNAME}_LIB}" NAME)
++  if(_SDL_LIBRARY_BASENAME MATCHES "\\.so(\\.[0-9]+)*$")
+     set(${_LNAME}_SHARED TRUE)
+   else()
+     set(${_LNAME}_SHARED FALSE)
