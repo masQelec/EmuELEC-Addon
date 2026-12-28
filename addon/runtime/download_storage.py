@@ -90,3 +90,36 @@ def live_inventory(*, protection=None):
     devices = observed_block_devices(mounts=mounts, protection=protection)
     return {"internal": internal_capacity(mounts),
             "usb": inventory(devices, mounts)}
+
+
+def destination_check(volume, *, file_sizes, peak_bytes, reserve_bytes,
+                      reserved_bytes, internal, internal_required_bytes):
+    """Advisory preflight; caller must use verified manifest sizes.
+
+    Reservation accounting and mount revalidation belong to the installer.
+    Unknown sizes fail closed. No implicit reserve thresholds.
+    """
+    quantities = (peak_bytes, reserve_bytes, reserved_bytes,
+                  internal_required_bytes)
+    if any(type(n) is not int or n < 0 for n in quantities):
+        return "UNKNOWN_SIZE"
+    if file_sizes is None:
+        return "UNKNOWN_SIZE"
+    sizes = tuple(file_sizes)
+    if not sizes or any(type(n) is not int or n < 0 for n in sizes):
+        return "UNKNOWN_SIZE"
+    if peak_bytes < sum(sizes):
+        return "INVALID_PEAK_SIZE"
+    if volume.uuid == "internal":
+        return "INTERNAL_DISABLED"
+    if volume.readonly:
+        return "READ_ONLY"
+    if volume.filesystem not in SUPPORTED:
+        return "UNSUPPORTED_FILESYSTEM"
+    if volume.filesystem == "vfat" and any(n > 4294967295 for n in sizes):
+        return "FILE_TOO_LARGE"
+    if peak_bytes + reserve_bytes + reserved_bytes > volume.free:
+        return "INSUFFICIENT_SPACE"
+    if internal is None or internal.readonly or internal.free < internal_required_bytes:
+        return "INSUFFICIENT_INTERNAL_SPACE"
+    return "PREFLIGHT_OK"
