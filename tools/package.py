@@ -40,6 +40,43 @@ ES_MO = "bin/locale/lang/es_ES/LC_MESSAGES/emulationstation2.mo"
 ES_MESSAGES = "bin/locale/runtime/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES"
 
 
+# R28: supplemental messages absent from the pinned upstream Spanish PO.
+ES_SPANISH_EXTRA = (
+    ("EMUELEC SETTINGS", "AJUSTES DE EMUELEC"),
+    ("RETURN TO KODI", "VOLVER A KODI"),
+    ("fast fade", "fundido rápido"),
+    ("fast slide", "deslizamiento rápido"),
+    ("Available Memory", "Memoria disponible"),
+    ("Display Resolution", "Resolución de pantalla"),
+    ("Display Refresh Rate", "Frecuencia de refresco"),
+    ("OpenGL Driver Version", "Versión del controlador OpenGL"),
+    ("Vulkan Driver Name", "Nombre del controlador Vulkan"),
+    ("Vulkan Driver Version", "Versión del controlador Vulkan"),
+    ("Data Partition Format", "Formato de la partición de datos"),
+    ("Data Partition Available Space", "Espacio disponible en la partición de datos"),
+    ("Network IP Address", "Dirección IP de red"),
+    ("UEFI Boot", "Arranque UEFI"),
+    ("Secure Boot", "Arranque seguro"),
+    ("DISPLAY SETTINGS", "AJUSTES DE PANTALLA"),
+    ("MENU FONT SCALE", "ESCALA DE FUENTE DEL MENÚ"),
+    ("FONT SCALE", "ESCALA DE FUENTE"),
+    ("THEME FONT SCALE", "ESCALA DE FUENTE DEL TEMA"),
+    ("FULL SCREEN MENUS", "MENÚS A PANTALLA COMPLETA"),
+    ("FORCE SMALL SCREEN THEMING", "FORZAR TEMA PARA PANTALLAS PEQUEÑAS"),
+    ("QUICK JUMP LETTER", "SALTO RÁPIDO POR LETRA"),
+    ("SWITCH CONFIRM & CANCEL BUTTONS IN EMULATIONSTATION", "INTERCAMBIAR BOTONES DE ACEPTAR Y CANCELAR EN EMULATIONSTATION"),
+    ("Switches the South and East buttons' functionality", "Intercambia las funciones de los botones inferior y derecho"),
+    ("THEME", "TEMA"),
+    ("TIMEZONE", "ZONA HORARIA"),
+    ("ACCOUNTS", "CUENTAS"),
+    ("BIOS SETTINGS", "AJUSTES DE BIOS"),
+    ("VIDEO FILTER", "FILTRO DE VÍDEO"),
+    ("HIDE SORTNAMES IN GAMELIST", "OCULTAR NOMBRES DE ORDENACIÓN EN LA LISTA"),
+    ("RESET GAMELISTS USAGE DATA", "RESTABLECER DATOS DE USO DE LOS JUEGOS"),
+    ("SHOW CLOCK IN 12-HOUR FORMAT", "MOSTRAR RELOJ EN FORMATO DE 12 HORAS"),
+)
+
+
 def spanish_assets(source):
     """Compile the pinned ES catalogue and a minimal private glibc message locale."""
     po = subprocess.check_output(["git", "-C", str(source), "show", f"{FRONTEND_SOURCE}:{ES_PO}"])
@@ -49,7 +86,11 @@ def spanish_assets(source):
     with TemporaryDirectory(prefix="emuelec-locale-") as work:
         root = Path(work)
         source_po = root / "emulationstation2.po"
-        source_po.write_bytes(po)
+        source_po.write_bytes(po + b"\n\n" + "\n\n".join(
+            "msgid " + json.dumps(key, ensure_ascii=False) + "\nmsgstr " + json.dumps(value, ensure_ascii=False)
+            for key, value in ES_SPANISH_EXTRA
+            if ("msgid " + json.dumps(key, ensure_ascii=False)).encode("utf-8") not in po
+        ).encode("utf-8") + b"\n")
         catalog = root / ES_MO
         catalog.parent.mkdir(parents=True)
         subprocess.run(["msgfmt", "-o", str(catalog), str(source_po)], check=True)
