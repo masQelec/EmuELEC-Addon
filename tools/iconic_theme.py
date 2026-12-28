@@ -20,7 +20,7 @@ _COLLECTIONS = {
 def localize(name, data):
     if not name.endswith(".xml"):
         return data
-    text = data.decode("utf-8")
+    text = data.decode("utf-8-sig")
     if name == "theme.xml":
         text = text.replace(
             "</variables>",
@@ -65,11 +65,13 @@ def spanish_logo(original, font_bytes, label):
         width, height = source.size
     image = Image.new("RGBA", (width, height))
     draw = ImageDraw.Draw(image)
-    for size in range(int(height * 0.65), 7, -1):
+    for size in range(max(8, int(height * 0.65)), 7, -1):
         font = ImageFont.truetype(BytesIO(font_bytes), size)
         left, top, right, bottom = draw.textbbox((0, 0), label, font=font, stroke_width=2)
         if right - left <= width * 0.94 and bottom - top <= height * 0.9:
             break
+    else:
+        raise ValueError(f"Localized logo does not fit: {label}")
     draw.text(((width - right - left) / 2, (height - bottom - top) / 2),
               label, font=font, fill="white", stroke_width=2, stroke_fill="#202020")
     output = BytesIO()
@@ -109,4 +111,5 @@ def assets(path):
                 name = f"bin/themes/{NAME}/_inc/logos/es/{key}.webp"
                 if name in seen:
                     raise ValueError("Duplicate localized logo")
+                seen.add(name)
                 yield name, spanish_logo(original, font, title.upper())
