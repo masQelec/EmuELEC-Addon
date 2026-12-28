@@ -1,5 +1,7 @@
 """Import the exact original Iconic ES archive into the candidate."""
 import hashlib
+from io import BytesIO
+from PIL import Image, ImageDraw, ImageFont
 from pathlib import PurePosixPath
 import stat
 from zipfile import ZipFile
@@ -22,7 +24,14 @@ def localize(name, data):
     if name == "theme.xml":
         text = text.replace(
             "</variables>",
-            '</variables>\n    <variables lang="es"><systemDescription>Consulta y juega a ${system.fullName}.</systemDescription></variables>',
+            '</variables>\n    <variables lang="es"><r28SpanishLogo>./_inc/logos/${system.theme}.webp</r28SpanishLogo><systemDescription>Consulta y juega a ${system.fullName}.</systemDescription></variables>',
+            1,
+        )
+    elif name == "_inc/ui-components/system-carousel.xml":
+        text = text.replace(
+            '<path>./_inc/logos/${system.theme}.webp</path>',
+            '<path>./_inc/logos/${system.theme}.webp</path>'
+            '<path lang="es">${r28SpanishLogo}</path>',
             1,
         )
     elif name == "_inc/ui-components/menu.xml":
@@ -43,11 +52,29 @@ def localize(name, data):
             "</variables>",
             f'</variables>\n  <variables lang="es"><systemName>{title}</systemName>'
             f'<systemDescription>{description}</systemDescription>'
+            f'<r28SpanishLogo>./_inc/logos/es/{PurePosixPath(name).stem}.webp</r28SpanishLogo>'
             '<systemManufacturer>Varios</systemManufacturer>'
             '<systemHardwareType>Colección automática</systemHardwareType></variables>',
             1,
         )
     return text.encode("utf-8")
+
+
+def spanish_logo(original, font_bytes, label):
+    with Image.open(BytesIO(original)) as source:
+        width, height = source.size
+    image = Image.new("RGBA", (width, height))
+    draw = ImageDraw.Draw(image)
+    for size in range(int(height * 0.65), 7, -1):
+        font = ImageFont.truetype(BytesIO(font_bytes), size)
+        left, top, right, bottom = draw.textbbox((0, 0), label, font=font, stroke_width=2)
+        if right - left <= width * 0.94 and bottom - top <= height * 0.9:
+            break
+    draw.text(((width - right - left) / 2, (height - bottom - top) / 2),
+              label, font=font, fill="white", stroke_width=2, stroke_fill="#202020")
+    output = BytesIO()
+    image.save(output, format="WEBP", lossless=True)
+    return output.getvalue()
 
 
 def assets(path):
@@ -75,3 +102,11 @@ def assets(path):
                     raise ValueError("Duplicate theme asset")
                 seen.add(name)
                 yield name, localize(str(rel), archive.read(item))
+
+            font = archive.read(str(root / "_inc/fonts/ChangaOne-Italic.ttf"))
+            for key, (title, _) in sorted(_COLLECTIONS.items()):
+                original = archive.read(str(root / f"_inc/logos/{key}.webp"))
+                name = f"bin/themes/{NAME}/_inc/logos/es/{key}.webp"
+                if name in seen:
+                    raise ValueError("Duplicate localized logo")
+                yield name, spanish_logo(original, font, title.upper())
