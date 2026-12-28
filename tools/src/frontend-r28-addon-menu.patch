@@ -1,16 +1,44 @@
 --- a/es-app/src/guis/GuiMenu.cpp
 +++ b/es-app/src/guis/GuiMenu.cpp
-@@ -233,5 +233,5 @@
- #ifdef _ENABLEEMUELEC
+@@ -234,1 +234,1 @@
 -	if (isFullUI)
 +	if (isFullUI && !std::getenv("MASQELEC_KODIELEC_MODE"))
- 	{
- 		addEntry(_("EMUELEC SETTINGS").c_str(), true, [this] { openEmuELECSettings(); }, "iconEmuelec"); /* < emuelec */
- 	}
-@@ -388,3 +388,6 @@
- void GuiMenu::openEmuELECSettings()
- {
+@@ -274,1 +274,1 @@
+-if (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::WIFI))
++		if (!std::getenv("MASQELEC_KODIELEC_MODE") && ApiSystem::getInstance()->isScriptingSupported(ApiSystem::WIFI))
+@@ -390,1 +390,4 @@
+-	auto s = new GuiSettings(mWindow, "EmuELEC Settings");
 +	if (std::getenv("MASQELEC_KODIELEC_MODE"))
 +		return;
 +
- 	auto s = new GuiSettings(mWindow, "EmuELEC Settings");
++	auto s = new GuiSettings(mWindow, _("EMUELEC SETTINGS").c_str());
+@@ -2468,0 +2472,2 @@
++	if (!std::getenv("MASQELEC_KODIELEC_MODE"))
++	{
+@@ -2487,0 +2493,1 @@
++	}
+@@ -2549,0 +2556,15 @@
++	if (std::getenv("MASQELEC_KODIELEC_MODE"))
++	{
++		s->addSwitch(_("SHOW CLOCK IN 12-HOUR FORMAT"), "ClockMode12", true);
++		s->onFinalize([s, this, window]
++		{
++			if (s->getVariable("reloadGuiMenu"))
++			{
++				delete this;
++				window->pushGui(new GuiMenu(window, false));
++			}
++		});
++		mWindow->pushGui(s);
++		return;
++	}
++
+@@ -5201,0 +5223,2 @@
++		if (!std::getenv("MASQELEC_KODIELEC_MODE"))
++		{
+@@ -5222,0 +5246,1 @@
++		}
+@@ -5231,1 +5255,2 @@
+-		s->addSwitch(_("SHOW OVERLAY WHEN VOLUME CHANGES"), "VolumePopup", true);
++		if (!std::getenv("MASQELEC_KODIELEC_MODE"))
++			s->addSwitch(_("SHOW OVERLAY WHEN VOLUME CHANGES"), "VolumePopup", true);
