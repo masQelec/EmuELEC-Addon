@@ -44,10 +44,17 @@ def provider_config(raw):
     return obj
 
 
+def eligible(entry):
+    # Managed offline installations already have Cloud editorial metadata.
+    return (entry.source.startswith("usb-") and not entry.readonly
+            and entry.system in PLATFORMS
+            and not any(re.fullmatch(r"gc-[0-9a-f]{64}", part) for part in entry.path.parts))
+
+
 def games_for(entries, key_for):
     games = {}
     for entry in entries:
-        if entry.source.startswith("usb-") and not entry.readonly and entry.system in PLATFORMS:
+        if eligible(entry):
             games[key_for(entry)] = {"system": entry.system, "filename": entry.path.name}
     return games
 

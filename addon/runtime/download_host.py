@@ -241,6 +241,32 @@ class Owner:
         with self.lock:
             if self.admission.phase != "BROWSING":
                 raise PermissionError("Downloads not admitted")
+            plan = manifest.plan
+            existing = [j for j in self.queue.snapshot() if j.key ==
+                        (plan.library, plan.game, plan.revision, uuid)]
+            for job in reversed(existing):
+                if job.phase not in TERMINAL:
+                    return job.transfer_id
+                if job.phase == "COMPLETE":
+                    from download_install import verify_published
+                    if not self.adapter.permitted_volume(uuid):
+                        raise PermissionError("USB outside admitted library")
+                    dest = Destination(self.adapter.observe, uuid)
+                    try:
+                        deadline = time.monotonic() + 2
+                        def checkpoint():
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError("Installed content verification still pending")
+                        verify_published(dest.fd, dest.volume.mount_id, plan,
+                                         revalidate=dest.inspect, folder=self.adapter.folder,
+                                         common_layout=self.adapter.common_layout, checkpoint=checkpoint)
+                        return job.transfer_id
+                    except FileNotFoundError:
+                        # The installed file/directory disappeared; normal
+                        # installer guards still prevent overwriting a partial tree.
+                        pass
+                    finally:
+                        dest.close()
             self.adapter.manifest = manifest
             try:
                 return self.controller.enqueue_verified(manifest.plan,uuid)

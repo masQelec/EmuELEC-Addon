@@ -12,7 +12,7 @@ PATCH = "frontend-r29-ui-fix2.patch"
 
 class Fix2(unittest.TestCase):
     def test_patch_required_and_all_actions_fit(self):
-        self.assertEqual(FRONTEND_PATCHES[-1], PATCH)
+        self.assertIn(PATCH, FRONTEND_PATCHES)
         s = (ROOT / "tools/src" / PATCH).read_text()
         for token in ("!addonFooter && width >= maxWidth", "screenWidth * 0.88f",
                       "right - width * scale", "mGrid->setScale(scale)",

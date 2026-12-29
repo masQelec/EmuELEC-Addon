@@ -14,7 +14,7 @@ from download_view import destinations
 
 MAX_VOLUMES = 64
 MAX_DOCUMENT = 64 * 1024
-INTERVAL = 10
+INTERVAL = 2
 
 
 def completion_generation(downloads):
@@ -37,7 +37,7 @@ def document(snapshot, *, observed, downloads=None, permitted=None, unavailable=
         view = destinations(snapshot, transport_available=state == "pilot")
         if len(view["usb"]) > MAX_VOLUMES:
             raise ValueError("Too many download destinations")
-        for volume in ([view["internal"]] if view["internal"] else []) + view["usb"]:
+        for volume in view["usb"]:
             XML.SubElement(root, "volume", id=volume["id"], filesystem=volume["filesystem"],
                            total=str(volume["total_bytes"]), used=str(volume["used_bytes"]),
                            free=str(volume["free_bytes"]), status=volume["status"],
@@ -48,7 +48,16 @@ def document(snapshot, *, observed, downloads=None, permitted=None, unavailable=
         # Only the trusted owner provides this projection. No credentials,
         # request identifiers from Cloud, paths or mutation permissions.
         from download_queue import MAX_JOBS
-        rows = downloads["jobs"]
+        # Keep the persistent journal intact, but show only the latest task per
+        # exact content/destination. A live task outranks terminal history.
+        from download_queue import TERMINAL
+        current = {}
+        for job in downloads["jobs"]:
+            identity = (job.get("library"), job["game"], job.get("revision"), job["usb_uuid"])
+            previous = current.get(identity)
+            if previous is None or previous["phase"] in TERMINAL or job["phase"] not in TERMINAL:
+                current[identity] = job
+        rows = tuple(current.values())
         root.set("completion", completion_generation(downloads))
         if len(rows) > MAX_JOBS:
             raise ValueError("Too many download jobs")
@@ -79,14 +88,19 @@ def publish(path, raw):
 
 def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, downloads=None, permitted=None,
             unavailable="unavailable"):
+    inventory, inventory_at = None, float("-inf")
     while not done.is_set():
         # Stamp at the START of observation, not after a slow device probe.
         observed = int(clock())
         try:
-            raw = document(observe(), observed=observed,
+            if inventory is None or clock() - inventory_at >= 10:
+                inventory_at = clock()
+                inventory = observe()
+            raw = document(inventory, observed=observed,
                            downloads=downloads() if downloads is not None else None, permitted=permitted,
                            unavailable=unavailable)
         except (OSError, ValueError, RuntimeError):
+            inventory = None
             raw = document(None, observed=observed)
         if done.is_set():
             return

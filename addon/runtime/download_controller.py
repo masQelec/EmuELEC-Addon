@@ -203,7 +203,7 @@ class Controller:
                 "handoff_pending": self._fence is not None,
                 "worker_busy": not self._queue.handoff_ready(),
                 "jobs": tuple({
-                    "id": j.transfer_id, "library": j.library, "game": j.game,
+                    "id": j.transfer_id, "library": j.library, "game": j.game, "revision": j.revision,
                     "usb_uuid": j.usb_uuid, "phase": j.phase,
                     "total_bytes": j.total, "done_bytes": j.done,
                     "held": j.held, "cancel_requested": j.cancel,

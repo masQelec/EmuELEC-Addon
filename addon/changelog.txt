@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.42 · R29-FIX5 (candidato)
+
+- Gestor de descargas USB con progreso y controles directos, sin memoria interna ni confirmaciones de éxito repetitivas.
+- Preferencia USB acreditada por manifiesto y revisión; título editorial Cloud conservado.
+- Scraper restringido a juegos propios en USB escribibles; los gestionados por Cloud no se incluyen.
+- Actualización automática al volver a una vista segura, sin modificar los contratos Cloud.
+
 ## 1.0.41 · R29-FIX4 (candidato)
 
 - Restablece la publicación del estado de almacenamiento en EmulationStation a través de una credencial de la unidad filtrada.

@@ -108,6 +108,46 @@ def merge(entries, installation, *, authenticated_revision=None):
     return tuple(result), ({remote.key: local.key} if matching else {})
 
 
+def prefer_local(entries, aliases, key_for):
+    """Only trusted host-proven pairs; retain USB key and Cloud editorial data."""
+    result = tuple(entries)
+    by_token = {key_for(row): row for row in result}
+    for remote, local in aliases:
+        cloud, usb = by_token.get(remote), by_token.get(local)
+        if (cloud is None or usb is None or cloud.source != "cloud"
+                or not usb.source.startswith("usb-") or cloud.system != usb.system):
+            continue
+        result, _ = merge(result, Installed(usb, cloud.key, "verified"),
+                          authenticated_revision="verified")
+        result = tuple(replace(row, title=cloud.title) if row.key == usb.key else row
+                       for row in result)
+    return result
+
+
+def persist_titles(entries, aliases, sources, credential, key_for):
+    """Persist just the verified game's editorial title on its external disk.
+
+    Existing broker/Gamelist compare-and-swap is used; no media cache path,
+    personal data, unverified metadata or other game's fields are written.
+    """
+    from usb_gamelist import update
+    from usb_persistence import Personal
+    by_key = {key_for(row): row for row in entries}
+    writable = {source.identity: source for source in sources if not source.readonly}
+    for remote, local in aliases:
+        cloud, usb = by_key.get(remote), by_key.get(local)
+        if (cloud is None or usb is None or cloud.source != "cloud"
+                or usb.source not in writable or cloud.system != usb.system
+                or cloud.title == usb.title or not 0 < len(cloud.title) <= 1024):
+            continue
+        try:
+            directory = writable[usb.source].system_directory(usb.system)
+            content, previous = update([(usb, {"name": cloud.title})], directory)
+            Personal(credential, usb.source, usb.system, local).gamelist(content, previous)
+        except (OSError, ValueError, RuntimeError):
+            print("R29 USB_EDITORIAL_TITLE=PENDING", flush=True)
+
+
 def refresh(entries, installation, run_dir, home, *, authenticated_revision,
             frontend_stopped, commit_personal, still_admitted):
     """Refresh just the affected system at an existing renderer-safe boundary.

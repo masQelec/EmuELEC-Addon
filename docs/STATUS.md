@@ -919,3 +919,27 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   missing pinned native source, environment-specific trust/USB fixtures).
   Ubuntu regression and physical runtime are the release gates; not a full
   green regression here.
+
+### R29-FIX5 (1.0.42 source candidate)
+
+- MASTER NG user reports first real download and USB execution, with duplicate
+  Cloud/USB game, duplicate historical queue row and static controls.
+- Native storage manager: live two-second status publication, collapsible
+  download list, themed progress bar, direct left/accept pause/resume and
+  right cancel, confirmation only for cancellation; physical layout pending.
+- No internal volume is exported in the frontend view. Internal capacity
+  checks remain private to the reservation engine; only admitted USB is writable.
+- On renderer-safe refresh, the root broker verifies completed signed
+  manifests against the current signed navigation revision and actual USB
+  bytes before returning exact Cloud-to-USB token aliases. Local selection
+  takes precedence, with Cloud editorial title persisted through the existing
+  USB gamelist CAS where writable. No name-based deduplication.
+- The existing renderer-safe rebuild remains; unchanged platform XML is not
+  rewritten and the replaced game's cursor token is remapped. Source inventory
+  and collections are still reconciled, not an in-place native hot mutation.
+  Revalidation is bounded; a missing, changed or slow-to-prove installation
+  does not hide the Cloud row. No new transport, mount or service.
+- Scraper exposes only eligible writable manual USB entries; managed
+  offline download directories are excluded in both UI and provider allowlist.
+  The existing session-scoped scraper allowlist is not broadened on hotplug.
+- NG/NE builds and physical validation still required; no production enablement.

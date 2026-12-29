@@ -25,10 +25,10 @@ class DownloadStatus(unittest.TestCase):
         self.assertEqual(root.attrib, dict(version="1", observed="123", status="ok",
                                           downloads="unavailable"))
         rows = root.findall("volume")
-        self.assertEqual([r.get("id") for r in rows], ["internal", "A", "B"])
+        self.assertEqual([r.get("id") for r in rows], ["A", "B"])
         self.assertEqual([r.get("status") for r in rows],
-                         ["INTERNAL_DISABLED", "CLOUD_TRANSFER_UNAVAILABLE", "READ_ONLY"])
-        self.assertEqual(rows[1].get("free"), "500")
+                         ["CLOUD_TRANSFER_UNAVAILABLE", "READ_ONLY"])
+        self.assertEqual(rows[0].get("free"), "500")
         self.assertNotIn(b"/media", raw)
         self.assertNotIn(b"secret", raw)
         self.assertNotIn(b"selectable", raw)

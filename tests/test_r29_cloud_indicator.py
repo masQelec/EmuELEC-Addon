@@ -58,7 +58,7 @@ class CloudIndicator(unittest.TestCase):
             self.assertEqual(cloud_xml.findtext("masqelecStatus"), "sin conexión")
             self.assertEqual(usb_xml.findtext("name"), "Game")
             self.assertEqual(usb_xml.findtext("masqelecSource"), "usb")
-            self.assertIsNone(usb_xml.find("masqelecStatus"))
+            self.assertEqual(usb_xml.findtext("masqelecStatus"), "usb-scrape")
 
     def test_local_and_native_usb_origin_from_runtime_not_editorial(self):
         with TemporaryDirectory() as work:

@@ -202,6 +202,51 @@ class Pilot:
                 return True
             return False
 
+    def catalog_aliases(self, games, volumes, jobs):
+        from download_personal import prove, token_for_key
+        from download_transfer import Transfer
+        from download_host import Destination
+        result = []
+        deadline = time.monotonic() + 18
+        def checkpoint():
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Catalog proof deadline")
+        for job in reversed(jobs):
+            if time.monotonic() >= deadline:
+                break
+            row = self.navigation.games.get(job.game, {})
+            system = row.get("platform")
+            identity = "usb-" + job.usb_uuid
+            if (job.phase != "COMPLETE" or job.library != self.navigation.library
+                    or row.get("resource_revision") != job.revision or identity not in volumes):
+                continue
+            source, _ = volumes[identity]
+            try:
+                transfer = Transfer(self.owner.adapter.client, job,
+                                    self.owner.adapter.store.wire_access(job),
+                                    key_reader=self.owner.adapter.key_reader)
+                plan = transfer.manifest.plan
+                if plan.system != system:
+                    continue
+                path = source.system_directory(system) / plan.directory / plan.entrypoint
+                local = token_for_key(f"{identity}:{path.relative_to(source.roms).as_posix()}")
+                remote = token_for_key(f"{job.library}:{system}:{job.game}")
+                entry = games.get(local)
+                if entry is None or any(pair[0] == remote for pair in result):
+                    continue
+                dest = Destination(self.observe, job.usb_uuid)
+                try:
+                    proof = prove(transfer.manifest, entry, source, dest.fd,
+                                  revalidate=dest.inspect, key_reader=self.owner.adapter.key_reader,
+                                  checkpoint=checkpoint)
+                    if token_for_key(proof.remote_key) == remote and token_for_key(proof.local_key) == local:
+                        result.append([remote, local])
+                finally:
+                    dest.close()
+            except (OSError, ValueError, RuntimeError, KeyError):
+                continue
+        return result
+
     def save_aliases(self, pid, token, games, volumes):
         from download_personal import verified_pairs
         with self.lock:
@@ -230,7 +275,15 @@ class Pilot:
                 raise PermissionError("Download browsing unavailable")
             if operation == "r29-enqueue" and set(request) == {"op","secret","token","uuid"}:
                 system, game = self.tokens[request["token"]]
-                return {"id": self.owner.enqueue_catalog(self.navigation,system,game,request["uuid"])}
+                uuid = request["uuid"]
+                row = self.navigation.games[game]
+                for job in self.owner.queue.snapshot():
+                    if (job.library, job.game, job.revision, job.usb_uuid) != (
+                            self.navigation.library, game, row.get("resource_revision"), uuid):
+                        continue
+                    if job.phase not in {"COMPLETE", "FAILED", "CANCELLED"}:
+                        return {"id": job.transfer_id}
+                return {"id": self.owner.enqueue_catalog(self.navigation,system,game,uuid)}
             if operation in {"r29-hold","r29-cancel"}:
                 expected = {"op","secret","id"} | ({"held"} if operation == "r29-hold" else set())
                 if set(request) != expected or not isinstance(request["id"],str) or not IDENTITY.fullmatch(request["id"]):
@@ -320,8 +373,14 @@ def library_capabilities(credential, *, refresh=False):
         with connection.makefile("rwb") as stream:
             frame(stream, {"op": "r29-library" if refresh else "r29-library-status",
                            "secret": credential["secret"]})
-            reply = frame(stream)
-    if (set(reply) != {"writable", "completion"} or not isinstance(reply["writable"], dict)
+            reply = frame(stream, limit=32768)
+    if (set(reply) != {"writable", "completion", "aliases"} or not isinstance(reply["writable"], dict)
             or not isinstance(reply["completion"], str) or not TOKEN.fullmatch(reply["completion"])):
         raise PermissionError("USB library refresh rejected")
-    return dict(credential, writable=reply["writable"], completion=reply["completion"])
+    aliases = reply["aliases"]
+    if (not isinstance(aliases, list) or len(aliases) > 128
+            or any(not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1]
+                   or not all(isinstance(value, str) and TOKEN.fullmatch(value) for value in pair)
+                   for pair in aliases)):
+        raise ValueError("Invalid catalog alias list")
+    return dict(credential, writable=reply["writable"], completion=reply["completion"], aliases=aliases)

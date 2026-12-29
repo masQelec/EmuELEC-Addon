@@ -1,0 +1,507 @@
+--- a/es-app/src/guis/R29StorageView.h
++++ b/es-app/src/guis/R29StorageView.h
+@@ -6,6 +6,9 @@
+ #include "FileData.h"
+ #include "LocaleES.h"
+ #include "Window.h"
++#include "ThemeData.h"
++#include "renderers/Renderer.h"
++#include <algorithm>
+ #include <pugixml/src/pugixml.hpp>
+ #include <cstdlib>
+ #include <ctime>
+@@ -47,6 +50,15 @@
+             source->getMetadata(MetaDataId::MasqelecSource) == "cloud";
+     }
+ 
++    inline bool scrapable(FileData* game)
++    {
++        if (!addon()) return true;
++        if (!std::getenv("MASQELEC_SCRAPER_TOKEN") || !game || game->getType() != GAME) return false;
++        auto* source = game->getSourceFileData();
++        return source && source->getMetadata(MetaDataId::MasqelecSource) == "usb" &&
++            source->getMetadata(MetaDataId::MasqelecStatus) == "usb-scrape";
++    }
++
+     inline std::string size(unsigned long long bytes)
+     {
+         std::ostringstream result;
+@@ -116,7 +128,8 @@
+             if (activity > result.activity) result.activity = activity;
+             const std::string key = job.attribute("token").as_string();
+             if (key.size() != 64 || key.find_first_not_of("0123456789abcdef") != std::string::npos) continue;
+-            if (activity > result.games[key]) result.games[key] = activity;
++            const int icon = phase == "PAUSED" || (phase == "QUEUED" && job.attribute("held").as_bool()) ? 3 : activity;
++            if (icon > result.games[key]) result.games[key] = icon;
+             const std::string id = job.attribute("id").as_string();
+             if (activity && phase != "CANCELLING" && phase != "PAUSING" &&
+                 std::string(snapshot.attribute("downloads").as_string()) == "pilot" &&
+@@ -132,7 +145,7 @@
+         const auto& jobs = indicators().games;
+         const auto found = jobs.find(token(game));
+         if (found == jobs.end() || found->second == 0) return "";
+-        return found->second == 2 ? _U("\uF019") : _U("\uF017");
++        return found->second == 3 ? _U("\uF04C") : found->second == 2 ? _U("\uF019") : _U("\uF017");
+     }
+ 
+     inline std::vector<JobAction> gameActions(const std::string& selected)
+@@ -203,8 +216,8 @@
+     inline void action(Window* window, const std::string& fields, bool enqueue = false)
+     {
+         const bool ok = request(fields, enqueue);
+-        window->pushGui(new GuiMsgBox(window, ok ? _("DOWNLOAD REQUEST ACCEPTED") :
+-            _("DOWNLOAD REQUEST NOT CONFIRMED - CHECK THE QUEUE"), _("OK")));
++        if (!ok)
++            window->pushGui(new GuiMsgBox(window, _("DOWNLOAD REQUEST NOT CONFIRMED - CHECK THE QUEUE"), _("OK")));
+     }
+ 
+     inline bool completionChanged()
+@@ -256,120 +269,262 @@
+         Utils::Platform::quitES(Utils::Platform::QuitMode::QUIT);
+     }
+ 
+-    inline void open(Window* window, std::string selected = "")
++    inline pugi::xml_node readSnapshot(pugi::xml_document& doc)
+     {
+         const char* filename = path();
+-        if (!filename)
+-        {
+-            window->pushGui(new GuiMsgBox(window, _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"), _("OK")));
+-            return;
+-        }
++        if (!filename) return {};
+         std::ifstream input(filename, std::ios::binary);
+-        // Bounded local read; no subprocess, socket or synchronous device scan.
+         std::string raw(65537, '\0');
+         input.read(&raw[0], raw.size());
+         raw.resize(static_cast<size_t>(input.gcount()));
+-        pugi::xml_document doc;
+-        if (raw.empty() || raw.size() > 65536 || !doc.load_buffer(raw.data(), raw.size()))
+-        {
+-            window->pushGui(new GuiMsgBox(window, _("STORAGE INFORMATION UNAVAILABLE"), _("OK")));
+-            return;
+-        }
++        if (raw.empty() || raw.size() > 65536 || !doc.load_buffer(raw.data(), raw.size())) return {};
+         auto snapshot = doc.child("storage");
+         const auto now = static_cast<long long>(std::time(nullptr));
+         const auto observed = snapshot.attribute("observed").as_llong();
+-        if (snapshot.attribute("version").as_int() != 1 ||
+-            std::string(snapshot.attribute("status").as_string()) != "ok" ||
+-            observed <= 0 || observed > now || now - observed > 30)
++        if (snapshot.attribute("version").as_int() != 1 || observed <= 0 ||
++            observed > now || now - observed > 30 ||
++            std::string(snapshot.attribute("status").as_string()) != "ok") return {};
++        return snapshot;
++    }
++
++    // One bounded XML read for all visible rows per refresh tick. Actions
++    // deliberately reread the current state before sending to the broker.
++    inline pugi::xml_node cachedSnapshot()
++    {
++        using Clock = std::chrono::steady_clock;
++        static pugi::xml_document doc;
++        static auto next = Clock::time_point::min();
++        static pugi::xml_node snapshot;
++        const auto now = Clock::now();
++        if (now >= next)
+         {
+-            window->pushGui(new GuiMsgBox(window, _("STORAGE INFORMATION UNAVAILABLE"), _("OK")));
+-            return;
++            next = now + std::chrono::milliseconds(500);
++            doc.reset();
++            snapshot = readSnapshot(doc);
++        }
++        return snapshot;
++    }
++
++    inline std::string phaseLabel(const std::string& phase)
++    {
++        return phase == "QUEUED" ? _("QUEUED") : phase == "RUNNING" ? _("DOWNLOADING") :
++            phase == "PAUSING" ? _("PAUSING DOWNLOAD") : phase == "PAUSED" ? _("PAUSED") :
++            phase == "RECOVERING" ? _("RECOVERING DOWNLOAD") : phase == "COMPLETE" ? _("DOWNLOAD COMPLETE") :
++            phase == "CANCELLED" ? _("CANCELLED") : phase == "CANCELLING" ? _("CANCELLING DOWNLOAD") :
++            _("DOWNLOAD FAILED");
++    }
++
++    inline bool controllable(pugi::xml_node snapshot, pugi::xml_node job)
++    {
++        const std::string phase = job.attribute("phase").as_string();
++        return std::string(snapshot.attribute("downloads").as_string()) == "pilot" &&
++            (phase == "QUEUED" || phase == "RUNNING" || phase == "PAUSED" || phase == "RECOVERING") &&
++            !job.attribute("cancel_requested").as_bool();
++    }
++
++    class DownloadRow : public GuiComponent
++    {
++    public:
++        DownloadRow(Window* window, std::string id) : GuiComponent(window), mId(id),
++            mTitle(window), mStatus(window), mLeft(window), mRight(window)
++        {
++            auto theme = ThemeData::getMenuTheme();
++            mTitle.setFont(theme->Text.font);
++            for (auto* label : {&mStatus, &mLeft, &mRight}) label->setFont(theme->TextSmall.font);
++            mLeft.setHorizontalAlignment(ALIGN_CENTER);
++            mRight.setHorizontalAlignment(ALIGN_CENTER);
++            setSize(1.f, Renderer::getScreenHeight() * .113f);
++            update(0);
++        }
++
++        void onSizeChanged() override
++        {
++            const float w = mSize.x(), h = mSize.y();
++            mLeft.setPosition(0, 0); mLeft.setSize(w*.23f, h);
++            mRight.setPosition(w*.77f, 0); mRight.setSize(w*.23f, h);
++            mTitle.setPosition(w*.25f, h*.02f); mTitle.setSize(w*.50f, h*.38f);
++            mStatus.setPosition(w*.25f, h*.40f); mStatus.setSize(w*.50f, h*.35f);
+         }
+ 
+-        auto* menu = new GuiSettings(window, _("STORAGE AND DOWNLOADS"));
+-        const std::string state = snapshot.attribute("downloads").as_string();
+-        const bool pilot = state == "pilot";
+-        const std::string unavailable = state == "disabled" ? _("DOWNLOAD PILOT NOT ENABLED") :
+-            state == "usb-required" ? _("DOWNLOADS REQUIRE USB SESSION") :
+-            state == "paused" ? _("DOWNLOADS TEMPORARILY PAUSED") : _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE");
+-        if (!pilot)
+-            menu->addEntry(unavailable);
+-        bool selectedBusy = false;
+-        if (state == "pilot" || state == "paused" || state == "blocked")
++        void setColor(unsigned int color) override
+         {
+-            menu->addEntry(_("REFRESH USB LIBRARY"), true, [window] { reload(window); });
++            mColor = color;
++            for (auto* label : {&mTitle, &mStatus, &mLeft, &mRight}) label->setColor(color);
++        }
++
++        void update(int delta) override
++        {
++            mElapsed += delta;
++            if (mElapsed < 500 && mLoaded) return;
++            mElapsed = 0; mLoaded = true;
++            auto snap = cachedSnapshot();
++            auto job = snap.find_child_by_attribute("job", "id", mId.c_str());
++            mControls = controllable(snap, job);
++            if (!job) { mStatus.setText(_("STORAGE INFORMATION UNAVAILABLE")); mLeft.setText(""); mRight.setText(""); return; }
++            const auto done = job.attribute("done").as_ullong(), total = job.attribute("total").as_ullong();
++            mFraction = total ? std::min(1.0, double(done) / double(total)) : 0.;
++            const std::string phase = job.attribute("phase").as_string();
++            const std::string title = job.attribute("title").as_string();
++            mTitle.setText(title.empty() ? job.attribute("game").as_string() : title);
++            mStatus.setText(phaseLabel(phase) + " · " + std::to_string(int(mFraction*100)) + "% · " + size(done) + " / " + size(total));
++            mLeft.setText(mControls ? (job.attribute("held").as_bool() ? _("RESUME") : _("PAUSE")) : "");
++            mRight.setText(mControls ? _("CANCEL") : "");
++        }
++
++        void render(const Transform4x4f& parent) override
++        {
++            const auto trans = parent * getTransform();
++            Renderer::setMatrix(trans);
++            const float x = mSize.x()*.25f, y = mSize.y()*.85f, w = mSize.x()*.50f;
++            const float h = std::max(3.f, mSize.y()*.07f);
++            Renderer::drawRect(x,y,w,h,(mColor & 0xFFFFFF00) | 0x35);
++            Renderer::drawRect(x,y,float(w*mFraction),h,mColor);
++            for (auto* label : {&mTitle, &mStatus, &mLeft, &mRight}) label->render(trans);
++        }
++
++        bool input(InputConfig* cfg, Input input) override
++        {
++            if (!input.value) return false;
++            const bool toggle = cfg->isMappedLike("left", input) || cfg->isMappedTo(BUTTON_OK, input);
++            const bool cancel = cfg->isMappedLike("right", input);
++            if (!toggle && !cancel) return false;
++            pugi::xml_document doc;
++            auto snap = readSnapshot(doc);
++            auto job = snap.find_child_by_attribute("job", "id", mId.c_str());
++            if (!controllable(snap, job)) return true;
++            auto* window = mWindow;
++            const auto id = mId;
++            if (cancel)
++                window->pushGui(new GuiMsgBox(window, _("CANCEL DOWNLOAD?"), _("YES"),
++                    [window,id] { action(window, "\"op\":\"r29-cancel\",\"id\":\"" + id + "\""); }, _("NO"), nullptr));
++            else
++                action(window, "\"op\":\"r29-hold\",\"id\":\"" + id +
++                    "\",\"held\":" + (job.attribute("held").as_bool() ? "false" : "true"));
++            return true;
++        }
++
++        std::vector<HelpPrompt> getHelpPrompts() override
++        {
++            if (!mControls) return {};
++            return {{"left", _("PAUSE / RESUME")}, {"right", _("CANCEL")}};
++        }
++    private:
++        std::string mId;
++        TextComponent mTitle, mStatus, mLeft, mRight;
++        unsigned int mColor = 0x555555FF;
++        double mFraction = 0.;
++        int mElapsed = 0;
++        bool mLoaded = false, mControls = false;
++    };
++
++    class DownloadsMenu : public GuiSettings
++    {
++    public:
++        DownloadsMenu(Window* window, std::string selected)
++            : GuiSettings(window, _("STORAGE AND DOWNLOADS")), mSelected(selected)
++        {
++            setUpdateType(ComponentListFlags::UPDATE_ALWAYS);
++            rebuild();
++        }
++
++        void update(int delta) override
++        {
++            GuiSettings::update(delta);
++            mElapsed += delta;
++            if (mElapsed >= 750 && mWindow->peekGui() == this)
++            { mElapsed = 0; rebuild(); }
++        }
++
++    private:
++        void rebuild()
++        {
++            pugi::xml_document doc;
++            auto snapshot = readSnapshot(doc);
++            const std::string state = snapshot.attribute("downloads").as_string();
++            std::string signature = state + (mExpanded ? "1" : "0");
++            bool busy = false, complete = false;
++            unsigned jobs = 0;
+             for (auto job : snapshot.children("job"))
+             {
+-                if (!selected.empty() && selected != job.attribute("token").as_string()) continue;
++                if (!mSelected.empty() && mSelected != job.attribute("token").as_string()) continue;
+                 const std::string id = job.attribute("id").as_string();
+                 if (!std::regex_match(id, std::regex("[0-9a-f]{32}"))) continue;
+                 const std::string phase = job.attribute("phase").as_string();
+-                if (phase != "COMPLETE" && phase != "FAILED" && phase != "CANCELLED") selectedBusy = true;
+-                const bool held = job.attribute("held").as_bool();
+-                const std::string title = job.attribute("title").as_string();
+-                const std::string status = phase == "QUEUED" ? _("QUEUED") :
+-                    phase == "RUNNING" ? _("DOWNLOADING") : phase == "PAUSING" ? _("PAUSING DOWNLOAD") :
+-                    phase == "PAUSED" ? _("PAUSED") : phase == "RECOVERING" ? _("RECOVERING DOWNLOAD") :
+-                    phase == "COMPLETE" ? _("DOWNLOAD COMPLETE") : phase == "CANCELLED" ? _("CANCELLED") :
+-                    phase == "CANCELLING" ? _("CANCELLING DOWNLOAD") : _("DOWNLOAD FAILED");
+-                const std::string detail = (title.empty() ? std::string(job.attribute("game").as_string()) : title) + " · " +
+-                    status + " · " + size(job.attribute("done").as_ullong()) + " / " +
+-                    size(job.attribute("total").as_ullong());
+-                menu->addEntry(detail, true, [window, id, phase, held, pilot] {
+-                    auto* controls = new GuiSettings(window, _("DOWNLOAD"));
+-                    if (phase == "COMPLETE")
+-                        controls->addEntry(_("REFRESH USB LIBRARY"), true, [window] { reload(window); });
+-                    else if (pilot && phase != "FAILED" && phase != "CANCELLED" && phase != "CANCELLING")
+-                    {
+-                        controls->addEntry(held ? _("RESUME DOWNLOAD") : _("PAUSE DOWNLOAD"), true,
+-                            [window, id, held] { action(window, "\"op\":\"r29-hold\",\"id\":\"" + id +
+-                                "\",\"held\":" + (held ? "false" : "true")); });
+-                        controls->addEntry(_("CANCEL DOWNLOAD"), true, [window, id] {
+-                            window->pushGui(new GuiMsgBox(window, _("CANCEL DOWNLOAD?"), _("YES"),
+-                                [window, id] { action(window, "\"op\":\"r29-cancel\",\"id\":\"" + id + "\""); }, _("NO"), nullptr));
+-                        });
+-                    }
+-                    window->pushGui(controls);
+-                });
++                busy |= phase != "COMPLETE" && phase != "FAILED" && phase != "CANCELLED";
++                complete |= phase == "COMPLETE";
++                signature += id; ++jobs;
+             }
+-        }
+-        bool internal = false;
+-        unsigned usb = 0;
+-        for (auto volume : snapshot.children("volume"))
+-        {
+-            std::string id = volume.attribute("id").as_string();
+-            bool local = id == "internal";
+-            if (local)
+-                internal = true;
+-            else
++            for (auto volume : snapshot.children("volume"))
++                if (std::string(volume.attribute("id").as_string()) != "internal")
++                    signature += std::string(volume.attribute("id").as_string()) +
++                        volume.attribute("free").as_string() + volume.attribute("candidate").as_string();
++            signature += busy ? "B" : complete ? "C" : "-";
++            if (signature == mSignature) return;
++            mSignature = signature;
++            const auto previous = getMenu().getList()->getSelectedUserData();
++            const auto cursor = getMenu().getCursorIndex();
++            clear();
++            auto* window = mWindow;
++            const bool pilot = state == "pilot";
++            const std::string unavailable = !snapshot ? _("STORAGE INFORMATION UNAVAILABLE") :
++                state == "disabled" ? _("DOWNLOAD PILOT NOT ENABLED") :
++                state == "usb-required" ? _("DOWNLOADS REQUIRE USB SESSION") :
++                state == "paused" ? _("DOWNLOADS TEMPORARILY PAUSED") : _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE");
++            if (!pilot) addEntry(unavailable);
++            getMenu().addEntry(std::string(mExpanded ? "− " : "+ ") + _("DOWNLOADS") + " (" + std::to_string(jobs) + ")",
++                false, [this] { mExpanded = !mExpanded; mSignature.clear(); }, "", false, false, "downloads", false);
++            int focus = -1;
++            if (mExpanded)
++            {
++                for (auto job : snapshot.children("job"))
++                {
++                    if (!mSelected.empty() && mSelected != job.attribute("token").as_string()) continue;
++                    const std::string id = job.attribute("id").as_string();
++                    if (!std::regex_match(id, std::regex("[0-9a-f]{32}"))) continue;
++                    ComponentListRow row;
++                    auto cell = std::make_shared<DownloadRow>(window,id);
++                    row.addElement(cell,true);
++                    row.input_handler = [cell](InputConfig* cfg, Input input) { return cell->input(cfg,input); };
++                    if (id == previous) focus = getMenu().size();
++                    getMenu().addRow(row,false,false,id);
++                }
++            }
++            addGroup(_("USB STORAGE"));
++            if (mSelected.empty() && snapshot)
++                addEntry(_("REFRESH USB LIBRARY"), true, [window] { reload(window); });
++            unsigned usb = 0;
++            for (auto volume : snapshot.children("volume"))
++            {
++                const std::string id = volume.attribute("id").as_string();
++                if (id == "internal" || !identity(id)) continue;
+                 ++usb;
+-            const std::string name = local ? std::string(_("INTERNAL STORAGE")) :
+-                "USB " + std::to_string(usb) + " (" + id + ")";
+-            const std::string label = local ? name :
+-                "USB " + std::to_string(usb) + " · " + id.substr(id.size() > 8 ? id.size() - 8 : 0);
+-            const auto free = size(volume.attribute("free").as_ullong());
+-            const std::string detail = name + "\n" +
+-                volume.attribute("filesystem").as_string() + "\n" +
+-                std::string(_("TOTAL SPACE")) + ": " + size(volume.attribute("total").as_ullong()) + "\n" +
+-                std::string(_("USED SPACE")) + ": " + size(volume.attribute("used").as_ullong()) + "\n" +
+-                std::string(_("FREE SPACE")) + ": " + free + "\n" +
+-                (volume.attribute("readonly").as_bool() ? _("READ-ONLY STORAGE") :
+-                    local ? _("INTERNAL DOWNLOADS DISABLED") : pilot ? _("SPACE WILL BE VERIFIED BEFORE DOWNLOADING") : unavailable);
+-            const bool candidate = pilot && !selectedBusy && !selected.empty() && identity(id) &&
+-                volume.attribute("candidate").as_bool() && !local;
+-            menu->addEntry(label + " · " + free, true, [window, detail, candidate, selected, id] {
+-                if (candidate)
+-                    window->pushGui(new GuiMsgBox(window, detail + "\n" + _("DOWNLOAD TO THIS USB?"), _("YES"),
+-                        [window, selected, id] { action(window, "\"op\":\"r29-enqueue\",\"token\":\"" +
+-                            selected + "\",\"uuid\":\"" + id + "\"", true); }, _("NO"), nullptr));
+-                else
+-                    window->pushGui(new GuiMsgBox(window, detail, _("OK")));
+-            });
+-        }
+-        if (!internal)
+-            menu->addEntry(_("INTERNAL STORAGE UNAVAILABLE"));
+-        if (!usb)
+-            menu->addEntry(_("NO COMPATIBLE USB STORAGE"));
+-        window->pushGui(menu);
++                const std::string label = "USB " + std::to_string(usb) + " · " + id.substr(id.size() > 8 ? id.size()-8 : 0);
++                const auto free = size(volume.attribute("free").as_ullong());
++                const std::string detail = label + "\n" + volume.attribute("filesystem").as_string() + "\n" +
++                    std::string(_("TOTAL SPACE")) + ": " + size(volume.attribute("total").as_ullong()) + "\n" +
++                    _("USED SPACE") + ": " + size(volume.attribute("used").as_ullong()) + "\n" +
++                    _("FREE SPACE") + ": " + free;
++                const auto selected = mSelected;
++                const bool candidate = pilot && !busy && !selected.empty() && volume.attribute("candidate").as_bool();
++                getMenu().addEntry(label + " · " + free,true,[window,detail,candidate,selected,id] {
++                    if (candidate)
++                        window->pushGui(new GuiMsgBox(window, detail + "\n" + _("DOWNLOAD TO THIS USB?"), _("YES"),
++                            [window,selected,id] { action(window,"\"op\":\"r29-enqueue\",\"token\":\"" +
++                                selected + "\",\"uuid\":\"" + id + "\"",true); }, _("NO"), nullptr));
++                    else window->pushGui(new GuiMsgBox(window,detail,_("OK")));
++                },"",false,false,id,false);
++            }
++            if (!usb) addEntry(_("NO COMPATIBLE USB STORAGE"));
++            updateSize();
++            getMenu().getList()->setCursorIndex(focus >= 0 ? focus : std::max(0,std::min(cursor,getMenu().size()-1)));
++        }
++        std::string mSelected, mSignature;
++        int mElapsed = 0;
++        bool mExpanded = true;
++    };
++
++    inline void open(Window* window, std::string selected = "")
++    {
++        window->pushGui(new DownloadsMenu(window,selected));
+     }
+ }
+--- a/es-app/src/guis/GuiGameOptions.cpp
++++ b/es-app/src/guis/GuiGameOptions.cpp
+@@ -96,21 +96,7 @@
+ 		if (!selected.empty())
+ 			mMenu.addEntry(R29StorageView::rowIcon(game).empty() ? _("DOWNLOAD TO USB") : _("MANAGE GAME DOWNLOAD"),
+ 				true, [window, selected] { R29StorageView::open(window, selected); });
+-		const auto actions = R29StorageView::gameActions(selected);
+-		// If there are multiple USB jobs, the manager disambiguates by transfer.
+-		if (actions.size() == 1)
+-		{
+-			const auto job = actions.front();
+-			mMenu.addEntry(job.held ? _("RESUME DOWNLOAD") : _("PAUSE DOWNLOAD"), false, [window, job] {
+-				R29StorageView::action(window, "\"op\":\"r29-hold\",\"id\":\"" + job.id +
+-					"\",\"held\":" + (job.held ? "false" : "true"));
+-			});
+-			mMenu.addEntry(_("CANCEL DOWNLOAD"), false, [window, job] {
+-				window->pushGui(new GuiMsgBox(window, _("CANCEL DOWNLOAD?"), _("YES"),
+-					[window, job] { R29StorageView::action(window, "\"op\":\"r29-cancel\",\"id\":\"" + job.id + "\""); },
+-					_("NO"), nullptr));
+-			});
+-		}
++
+ 	}
+ 
+ 	bool isImageViewer = game->getSourceFileData()->getSystem()->hasPlatformId(PlatformIds::IMAGEVIEWER);
+@@ -525,7 +511,7 @@
+ 	{
+ 		mMenu.addGroup(_("OPTIONS"));
+ 		
+-		if (!cloudGame)
++		if (!addonMode || R29StorageView::scrapable(game))
+ 		mMenu.addEntry(_("SCRAPE"), false, [this, game]
+ 		{
+ 			ScraperSearchParams scraperParams;
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -291,7 +291,8 @@
+ 		}
+ #endif
+ 
+-		addEntry(_("SCRAPER").c_str(), true, [this] { openScraperSettings(); }, "iconScraper");		
++		if (!R29StorageView::addon() || std::getenv("MASQELEC_SCRAPER_TOKEN"))
++            addEntry(R29StorageView::addon() ? _("USB SCRAPER") : _("SCRAPER"), true, [this] { openScraperSettings(); }, "iconScraper");
+ 
+ 		if (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::BATOCERASTORE) || ApiSystem::getInstance()->isScriptingSupported(ApiSystem::THEMESDOWNLOADER) ||
+ 			(ApiSystem::getInstance()->isScriptingSupported(ApiSystem::THEBEZELPROJECT) && ApiSystem::getInstance()->isScriptingSupported(ApiSystem::DECORATIONS)) ||
+--- a/es-app/src/guis/GuiScraperStart.cpp
++++ b/es-app/src/guis/GuiScraperStart.cpp
+@@ -2,6 +2,7 @@
+ #include <fstream>
+ #include <set>
+ #include "guis/GuiScraperStart.h"
++#include "guis/R29StorageView.h"
+ #include <cstdlib>
+ #include "components/OptionListComponent.h"
+ #include "components/SwitchComponent.h"
+@@ -140,8 +141,16 @@
+ 	mSystems = std::make_shared<OptionListComponent<SystemData*>>(mWindow, _("SYSTEMS INCLUDED"), true);
+ 
+ 	for (auto system : SystemData::sSystemVector)
++    {
++        if (R29StorageView::addon())
++        {
++            if (system->isCollection() || !system->isGameSystem()) continue;
++            const auto games = system->getRootFolder()->getFilesRecursive(GAME);
++            if (std::none_of(games.begin(), games.end(), R29StorageView::scrapable)) continue;
++        }
+ 		if (system->isGameSystem() && !system->isCollection() && !system->hasPlatformId(PlatformIds::PLATFORM_IGNORE) && scraper->isSupportedPlatform(system))
+ 			mSystems->add(system->getFullName(), system, currentSystem.empty() ? !system->getPlatformIds().empty() : system->getName() == currentSystem && !system->getPlatformIds().empty());
++    }
+ 
+ 	addWithLabel(_("SYSTEMS INCLUDED"), mSystems);
+ 
+@@ -386,7 +395,7 @@
+ {
+ 	std::queue<ScraperSearchParams> queue;
+ 
+-	const bool master = C13Native::masterConfigured();
++	const bool master = !R29StorageView::addon() && C13Native::masterConfigured();
+ 	std::set<std::string> confirmed, queued;
+ 	if (master)
+ 	{
+@@ -416,7 +425,7 @@
+ 			const auto path = game->getPath();
+ 			const bool cloud = Utils::FileSystem::getExtension(path) == ".cloud";
+ 			if (master ? cloud && confirmed.count(path) && queued.insert(path).second
+-			           : !cloud && dateSelector(game) && mediaSelector(game))
++			           : !cloud && R29StorageView::scrapable(game) && dateSelector(game) && mediaSelector(game))
+ 			{
+ 				ScraperSearchParams search;
+ 				search.game = game;

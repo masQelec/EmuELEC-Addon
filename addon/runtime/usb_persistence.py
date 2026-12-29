@@ -32,13 +32,13 @@ DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 REGULAR = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
 
-def frame(stream, reply=None):
+def frame(stream, reply=None, *, limit=4096):
     if reply is not None:
         stream.write(json.dumps(reply).encode() + b"\n")
         stream.flush()
         return
-    line = stream.readline(4097)
-    if len(line) > 4096 or not line.endswith(b"\n"):
+    line = stream.readline(limit + 1)
+    if len(line) > limit or not line.endswith(b"\n"):
         raise ValueError("Invalid USB persistence frame")
     return json.loads(line)
 
@@ -242,14 +242,18 @@ class Broker:
                 refresh = request["op"] == "r29-library"
                 with self.download_pilot.lock:
                     self.download_pilot.library_peer(peer_pid, refresh=refresh)
+                    jobs = self.download_pilot.owner.queue.snapshot()
+                    snapshot = self.download_pilot.owner.snapshot()
                     if refresh:
                         if self.refresh_library is None:
                             raise PermissionError("USB library refresh unavailable")
                         self.replace_library(*self.refresh_library())
+                        self.catalog_aliases = self.download_pilot.catalog_aliases(self.games, self.volumes, jobs)
                     from download_status import completion_generation
                     reply = {"writable": self.writable(),
-                             "completion": completion_generation(self.download_pilot.owner.snapshot())}
-                    if len(json.dumps(reply).encode()) >= 4096:
+                             "completion": completion_generation(snapshot),
+                             "aliases": getattr(self, "catalog_aliases", [])}
+                    if len(json.dumps(reply).encode()) >= 32768:
                         raise ValueError("USB library exceeds credential limit")
                     return frame(stream, reply)
             return frame(stream,self.download_pilot.request(peer_pid,request))

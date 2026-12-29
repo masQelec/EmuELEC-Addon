@@ -257,6 +257,13 @@ while :; do
         /usr/bin/python3 -IB "$dispatch" prepare
         export MASQELEC_VISUAL_HANDOFF=resume
         # A nonempty sentinel selects the existing no-splash path; it is not a game.
+        if [ -f "$runtime/r29-focus-aliases" ]; then
+            replacement=$(awk -v token="$refresh_token" '$1 == token {print $2; exit}' "$runtime/r29-focus-aliases")
+            case "$replacement" in
+                ''|*[!0-9a-f]*) ;;
+                *) [ "${#replacement}" = 64 ] && refresh_token=$replacement ;;
+            esac
+        fi
         export MASQELEC_CATALOG_RESUME="$refresh_token"
         splash=''
         continue

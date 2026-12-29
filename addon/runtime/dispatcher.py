@@ -773,6 +773,9 @@ def projection(entries, run_dir, home, *, only=None):
                         metadata["masqelecStatus"] = entry.cloud_status
                 elif entry.source.startswith("usb-") or entry.strategy == "NATIVE_USB":
                     metadata["masqelecSource"] = "usb"
+                    from scraper_service import eligible
+                    if eligible(entry):
+                        metadata["masqelecStatus"] = "usb-scrape"
                 elif entry.source in {"local", "native-local"}:
                     metadata["masqelecSource"] = "local"
                 metadata = merge_history(metadata, history.get(key_for(entry)))
@@ -782,10 +785,18 @@ def projection(entries, run_dir, home, *, only=None):
                     else:
                         XML.SubElement(game, name).text = value
             gamelist = XML.tostring(games, encoding="utf-8")
-            durable_replace(section / "gamelist.xml", gamelist)
+            target = section / "gamelist.xml"
+            if not target.is_file() or target.read_bytes() != gamelist:
+                durable_replace(target, gamelist)
+            expected = {key_for(entry) + ".game" for entry in grouped[system]}
+            for stale in section.glob("*.game"):
+                if stale.name not in expected and re.fullmatch(r"[a-f0-9]{64}\.game", stale.name):
+                    stale.unlink()
             if any(entry.source == "cloud" or (entry.source.startswith("usb-") and not entry.readonly)
                    for entry in grouped[system]):
-                durable_replace(run_dir / ("catalog-baseline-" + system + ".xml"), gamelist)
+                baseline = run_dir / ("catalog-baseline-" + system + ".xml")
+                if not baseline.is_file() or baseline.read_bytes() != gamelist:
+                    durable_replace(baseline, gamelist)
         item = XML.SubElement(systems, "system")
         for key, value in {"name": system, "fullname": "Sega Mega CD" if system == "segacd" else system.upper(), "path": str(section),
                            "extension": ".game", "command": "/bin/false",
@@ -865,6 +876,13 @@ def main():
                           "engines": sorted(engine_plan["sha256"].keys())}))
         return 0
     if action == "prepare":
+        aliases = usb_credential.get("aliases", []) if usb_credential else []
+        if aliases:
+            from download_catalog import prefer_local, persist_titles
+            persist_titles(entries, aliases, available, usb_credential, key_for)
+            entries = prefer_local(entries, aliases, key_for)
+        durable_replace(run_dir / "r29-focus-aliases",
+                        "".join(f"{remote} {local}\n" for remote, local in aliases).encode("ascii"))
         from ram_budget import require_space
         require_space(run_dir, 16 * 1024 * 1024)
         from presentation import defaults
@@ -878,6 +896,9 @@ def main():
         return 0
     if action == "commit":
         if admitted == "USB":
+            if usb_credential and usb_credential.get("aliases"):
+                from download_catalog import prefer_local
+                entries = prefer_local(entries, usb_credential["aliases"], key_for)
             from usb_collections import native_directory, persist
             from usb_gamelist import reconcile
             from cloud_personal import persist as persist_cloud

@@ -849,3 +849,26 @@ manifest preflight, writer synchronization and backend admission are retained.
 The per-volume informational status uses the same pilot state as the XML root.
 No frontend patch changed: re-use a recorded build whose ABI and all pinned
 patch hashes match `package.frontend_bytes`. Physical proof is still required.
+
+### R29-FIX5 — storage manager and exact catalog precedence
+
+The user-facing storage XML contains only external USB devices. The private
+reservation path continues checking internal capacity for operational data.
+The manager polls bounded local status, shows one current row per exact
+library/game/revision/destination, offers direct pause/resume and cancel,
+and shows durable byte progress rather than optimistic success. The private
+queue is never pruned by the projection.
+
+The existing renderer exit/commit/prepare boundary is retained. The trusted
+broker verifies the completed manifest, current signed revision and local
+bytes before suppressing the corresponding Cloud row. Title-only portable
+metadata is written via the existing gamelist compare-and-swap; the signed
+editorial source and personal saves remain independent. Other USB copies and
+different revisions are not removed. Unchanged platform XML is preserved.
+The source inventory still refreshes (not an in-memory frontend delta).
+The bounded proof can defer precedence if the USB is absent or very slow;
+downloaded files remain ordinary USB games regardless. No production rollout.
+
+The addon scraper is restricted to writable manual USB games; the native
+standalone scraper remains unchanged. Cloud and managed offline installations
+do not enter the provider's game allowlist.

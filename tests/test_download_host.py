@@ -99,6 +99,19 @@ class Host(unittest.TestCase):
             from storage import Source
             source = Source("usb-USB-A",self.usb/"roms",False,None,self.usb,self.mount)
             self.assertEqual(host.inspect_completed(ident,source).entry.path,rom)
+            self.assertEqual(host.enqueue(self.manifest,"USB-A"),ident)
+            from download_runtime import Pilot
+            from types import SimpleNamespace
+            from dispatcher import key_for
+            entry = host.inspect_completed(ident,source).entry
+            nav = SimpleNamespace(library=LIBRARY, games={GAME: {"platform":"gba", "resource_revision":REV}})
+            pilot = Pilot(host,None,nav,self.observe)
+            proof = pilot.catalog_aliases({key_for(entry):entry},{source.identity:(source,self.mount)}, host.queue.snapshot())
+            self.assertEqual(len(proof),1)
+            self.assertEqual(proof[0][1],key_for(entry))
+            rom.write_bytes(b"x"*len(self.data))
+            self.assertEqual(pilot.catalog_aliases({key_for(entry):entry},{source.identity:(source,self.mount)},host.queue.snapshot()),[])
+            rom.write_bytes(self.data)
             self.assertTrue(host.pause_for_launch())
             self.assertIsNone(host.controller.step(ready_ids=[ident]))
             self.exited = False
