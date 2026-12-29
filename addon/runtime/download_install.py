@@ -13,6 +13,7 @@ import hashlib
 import os
 from pathlib import PurePosixPath
 import secrets
+import re
 import stat
 
 from download_plan import Plan, RECEIPT, MAX_DESCRIPTOR, relative_parts
@@ -212,7 +213,7 @@ class Stage:
     initial worker retries at whole-resource boundaries while it owns the tree.
     Failure on a lost mount leaves partial files hidden for reconciliation.
     """
-    def __init__(self, volume_fd, mount, plan, *, revalidate, folder="roms", common_layout=True):
+    def __init__(self, volume_fd, mount, plan, *, revalidate, folder="roms", common_layout=True, recovery=None):
         if not isinstance(plan, Plan):
             raise ValueError("An admitted installation plan is required")
         self.root = os.dup(volume_fd)
@@ -223,19 +224,37 @@ class Stage:
         self.common_layout = common_layout
         self.stage = None
         self.published = False
+        self.recovered = recovery is not None
         self.name = STAGE_PREFIX + secrets.token_hex(16)
         try:
             self.guard()
             self.roms = library_parts(self.root, self.mount, folder=folder,
                                       common_layout=common_layout)
             self.target = _system_parts(self.root, self.mount, self.roms, plan.system)
-            # Exclusive name; never reopen an existing staging directory.
-            os.mkdir(self.name, 0o700, dir_fd=self.root)
-            self.stage = os.open(self.name, DIRECTORY, dir_fd=self.root)
-            _mount(self.stage, self.mount)
-            self.identity = os.fstat(self.stage).st_ino
-            os.fchmod(self.stage, 0o700)
-            os.fsync(self.root)
+            if recovery is None:
+                # A new staging directory is always exclusive.
+                os.mkdir(self.name, 0o700, dir_fd=self.root)
+                self.stage = os.open(self.name, DIRECTORY, dir_fd=self.root)
+                _mount(self.stage, self.mount)
+                self.identity = os.fstat(self.stage).st_ino
+                os.fchmod(self.stage, 0o700)
+                os.fsync(self.stage)
+                os.fsync(self.root)
+            else:
+                # Only a trusted private recovery record may supply this tuple.
+                name, inode, target = recovery
+                if (not isinstance(name, str)
+                        or not re.fullmatch(STAGE_PREFIX + r"[0-9a-f]{32}", name)
+                        or type(inode) is not int or inode <= 0
+                        or tuple(target) != self.target):
+                    raise PermissionError("Invalid recorded staging identity or layout")
+                self.name = name
+                self.identity = inode
+                self.stage = os.open(name, DIRECTORY, dir_fd=self.root)
+                _mount(self.stage, self.mount)
+                if os.fstat(self.stage).st_ino != inode:
+                    raise PermissionError("Recorded staging inode changed")
+                self.guard()
         except BaseException:
             self.close()
             raise
@@ -325,7 +344,21 @@ class Stage:
 
     def publish(self, *, checkpoint=lambda: None):
         """Publish the complete ordinary library directory, or fail closed."""
-        self.verify(checkpoint=checkpoint)
+        self.guard()
+        # A crash after the receipt fsync but before the atomic rename leaves
+        # a hidden installation. Only a recovered, exactly matching receipt
+        # and a fresh full-content verification permit retrying publication.
+        receipt_exists = False
+        if self.recovered:
+            try:
+                os.stat(RECEIPT, dir_fd=self.stage, follow_symlinks=False)
+                receipt_exists = True
+            except FileNotFoundError:
+                pass
+        if receipt_exists:
+            _verify_tree(self.stage, self.mount, self.plan, checkpoint=checkpoint, published=True)
+        else:
+            self.verify(checkpoint=checkpoint)
         # Re-evaluate the exact manual layout before any publication.
         if (library_parts(self.root, self.mount, folder=self.folder, common_layout=self.common_layout) != self.roms
                 or _system_parts(self.root, self.mount, self.roms, self.plan.system) != self.target):
@@ -336,14 +369,21 @@ class Stage:
             # tree. It proves nothing by itself; re-admission verifies hashes.
             checkpoint()
             self.guard()
-            fd = os.open(RECEIPT, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
-                         os.O_NOFOLLOW | os.O_CLOEXEC, 0o644, dir_fd=self.stage)
-            with os.fdopen(fd, "wb") as stream:
-                _mount(fd, self.mount)
-                stream.write(self.plan.receipt)
-                stream.flush()
-                os.fchmod(fd, 0o644)
-                os.fsync(fd)
+            if not receipt_exists:
+                fd = os.open(RECEIPT, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                             os.O_NOFOLLOW | os.O_CLOEXEC, 0o644, dir_fd=self.stage)
+                with os.fdopen(fd, "wb") as stream:
+                    _mount(fd, self.mount)
+                    stream.write(self.plan.receipt)
+                    stream.flush()
+                    os.fchmod(fd, 0o644)
+                    os.fsync(fd)
+            else:
+                fd = _open_regular(self.stage, self.mount, RECEIPT)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
             os.fchmod(self.stage, 0o755)
             os.fsync(self.stage)
             self.guard()

@@ -751,3 +751,10 @@ named environment failures as B1. No production transport, new service,
 mount or live supervisor activation. Durable plan/lease recovery, the
 Cloud transfer contract, live host integration, contextual Download,
 catalog refresh and save coordination remain pending.
+
+- R29-B5 (development): private per-transfer plan/USB/space-intent records,
+  descriptor-bound 1 MiB sequential writes, fsync-before-ACK checkpoints,
+  prefix revalidation and safe hidden-stage reopen; exact-tree publication
+  remains mandatory. Recovery after a durable receipt but before rename is
+  supported. Production transport, signed-envelope admission, recovered
+  reservation accounting and supervisor reconciliation remain gated.

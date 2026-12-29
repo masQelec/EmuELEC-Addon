@@ -333,3 +333,40 @@ unknown activity, missing USB, hold and failed journal write.
 Review-host regression: 503 tests, 13 skipped, 16 errors and one failure;
 the named failures exactly match the unchanged 495-test B1 baseline.
 Real Ubuntu regression, NG/NE build and physical checks remain required.
+
+### R29-B5: durable block recovery primitives (not enabled)
+
+The private queue owner can optionally open a recovery store under the same
+exclusive flock. Per-transfer records contain the normalized plan (including
+its manifest hash), USB UUID, original reservation intent, exact staging
+directory identity/layout and per-resource inode, committed offset and prefix
+SHA-256. A changed plan, revision, USB or reservation intent is rejected.
+The record is **not** a signed envelope or a renewed USB lease. The future
+adapter must authenticate the manifest and independently re-admit the device.
+
+A single block writer accepts sequential blocks up to 1 MiB. It synchronizes
+the USB file before atomically synchronizing the private record. Only then
+does it return the next offset. On reopen it hashes the committed prefix
+once, rejects corruption/identity changes, and truncates an unacknowledged
+tail only inside the recorded file. The final block must match the full
+resource SHA-256. The independent exact-tree/descriptor verification and
+atomic no-replace publication remain mandatory. If interrupted after a
+complete receipt but before rename, recovery can retry publication after
+verifying the receipt and full tree; after rename the existing published
+verification is still required.
+
+A lost journal write poisons the current handle. The next owner reads durable
+state again, not a speculative offset. Files or stage directories created
+just before a failed initial identity commit may remain hidden and are not
+adopted or deleted automatically. A partial/corrupt receipt fails closed.
+Stored progress is not proof of recovered free-space credit until all
+prefixes and the device are revalidated. Recovery of reservation intent into
+the live ledger, signed envelope persistence, reconciliation of queue versus
+resource checkpoints, orphan cleanup, transport, supervisor lifecycle, and
+physical effective pause are still outstanding. No production download
+action is enabled. No changes to either architecture's binaries.
+
+Review-host checks: 85 directed download tests passed (10 new recovery
+tests). Full suite: 513 tests, 13 skipped, 16 errors and one failure;
+the named failures exactly match the unchanged 503-test B2 baseline
+on this host. Ubuntu regression and physical NG/NE checks still pending.

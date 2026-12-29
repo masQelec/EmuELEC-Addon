@@ -26,9 +26,9 @@ def _check_file(fd, directory):
         raise PermissionError("Untrusted download journal file")
 
 
-def _read(directory):
+def _read(directory, filename=JOURNAL):
     try:
-        fd = os.open(JOURNAL, os.O_RDONLY | FLAGS, dir_fd=directory)
+        fd = os.open(filename, os.O_RDONLY | FLAGS, dir_fd=directory)
     except FileNotFoundError:
         return None
     with os.fdopen(fd, "rb") as stream:
@@ -39,7 +39,7 @@ def _read(directory):
     return raw
 
 
-def _write(directory, raw):
+def _write(directory, raw, filename=JOURNAL):
     name = ".downloads-" + secrets.token_hex(16)
     fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | FLAGS,
                  0o600, dir_fd=directory)
@@ -49,7 +49,7 @@ def _write(directory, raw):
             stream.write(raw)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(name, JOURNAL, src_dir_fd=directory, dst_dir_fd=directory)
+        os.replace(name, filename, src_dir_fd=directory, dst_dir_fd=directory)
         os.fsync(directory)
     finally:
         try:
@@ -59,7 +59,7 @@ def _write(directory, raw):
 
 
 @contextmanager
-def open_queue(directory_fd):
+def open_queue(directory_fd, *, with_recovery=False):
     """Hold an exclusive process owner lock for the entire queue lifetime."""
     directory = os.dup(directory_fd)
     active = False
@@ -80,7 +80,23 @@ def open_queue(directory_fd):
                     raise RuntimeError("Download journal owner is closed")
                 _write(directory, raw)
 
-            yield Queue(save=save, raw=_read(directory))
+            queue = Queue(save=save, raw=_read(directory))
+            if with_recovery:
+                from download_recovery import RecoveryStore
+                def check_owner():
+                    if not active:
+                        raise RuntimeError("Download journal owner is closed")
+
+                def access(filename, raw=None):
+                    check_owner()
+                    if raw is None:
+                        return _read(directory, filename)
+                    if len(raw) > MAX_JOURNAL:
+                        raise ValueError("Recovery record exceeds journal bound")
+                    _write(directory, raw, filename)
+                yield queue, RecoveryStore(access, check_owner)
+            else:
+                yield queue
         finally:
             active = False
             os.close(lock)

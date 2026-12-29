@@ -1,0 +1,181 @@
+import hashlib
+import os
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from download_journal import open_queue
+from download_plan import Plan, Resource
+from download_queue import Job
+from path_trust import descriptor_mount
+
+
+class RecoveryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.usb = root / "usb"
+        self.state = root / "state"
+        self.usb.mkdir()
+        self.state.mkdir(mode=0o700)
+        self.ufd = os.open(self.usb, os.O_RDONLY | os.O_DIRECTORY)
+        self.sfd = os.open(self.state, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, self.ufd)
+        self.addCleanup(os.close, self.sfd)
+        self.mount = descriptor_mount(self.ufd)
+        self.data = b"abcdefgh"
+        self.plan = Plan("library", "game", "a"*64, "b"*64, "gba", "Game.gba",
+                         (Resource("Game.gba", 8, hashlib.sha256(self.data).hexdigest()),))
+        self.job = Job("transfer", "library", "game", "a"*64, "usb-A", 8)
+        self.allowed = True
+
+    def recover(self, store, job=None, plan=None, **options):
+        return store.open(job or self.job, plan or self.plan, **(
+            dict(peak_bytes=16, reserve_bytes=2, internal_required_bytes=1) | options))
+
+    def stage(self, record, **options):
+        return record.open_stage(self.ufd, self.mount, **(
+            dict(usb_uuid="usb-A", revalidate=lambda: self.allowed) | options))
+
+    def partial(self):
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.stage(rec) as stage:
+                with rec.resource(stage, "Game.gba") as writer:
+                    self.assertEqual(writer.append(0, b"abcd"), 4)
+                return self.usb / stage.name / "Game.gba"
+
+    def test_restart_tail_and_publish(self):
+        path = self.partial()
+        with path.open("ab") as stream:
+            stream.write(b"XX")  # crash between USB write and checkpoint
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store, replace(self.job, done=4, epoch=1, phase="PAUSED"))
+            self.assertEqual(rec.done, 4)
+            self.assertEqual(rec.reservation_intent, (16, 2, 1))
+            with self.stage(rec) as stage:
+                with rec.resource(stage, "Game.gba") as writer:
+                    self.assertEqual(path.read_bytes(), b"abcd")
+                    self.assertEqual(writer.offset, 4)
+                    self.assertEqual(writer.append(4, b"efgh"), 8)
+                self.assertEqual(rec.done, 8)
+                final = self.usb / stage.publish()
+                self.assertEqual(final.read_bytes(), self.data)
+
+    def test_corrupt_prefix_refused_without_truncating(self):
+        path = self.partial()
+        path.write_bytes(b"XbcdXX")
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.stage(rec) as stage:
+                with self.assertRaises(ValueError), rec.resource(stage, "Game.gba"):
+                    pass
+        self.assertEqual(path.read_bytes(), b"XbcdXX")
+
+    def test_identity_change_and_symlink_refused(self):
+        path = self.partial()
+        path.rename(path.with_suffix(".old"))
+        path.symlink_to(path.with_suffix(".old"))
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.stage(rec) as stage:
+                with self.assertRaises(OSError), rec.resource(stage, "Game.gba"):
+                    pass
+
+    def test_wrong_volume_plan_and_reservation(self):
+        self.partial()
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            with self.assertRaises(ValueError):
+                self.recover(store, plan=replace(self.plan, manifest_sha256="c"*64))
+            with self.assertRaises(ValueError):
+                self.recover(store, peak_bytes=17)
+            rec = self.recover(store)
+            with self.assertRaises(PermissionError), self.stage(rec, usb_uuid="usb-B"):
+                pass
+            with self.assertRaises(RuntimeError):
+                self.recover(store)
+
+    def test_bad_block_no_ack_and_revoked_lease(self):
+        path = self.partial()
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.stage(rec) as stage:
+                with rec.resource(stage, "Game.gba") as writer:
+                    with self.assertRaises(ValueError):
+                        writer.append(0, b"efgh")
+                    with self.assertRaises(ValueError):
+                        writer.append(4, b"xxxx")
+                self.assertEqual(rec.done, 4)
+                with rec.resource(stage, "Game.gba") as writer:
+                    self.allowed = False
+                    with self.assertRaises(PermissionError):
+                        writer.append(4, b"efgh")
+        self.assertEqual(path.read_bytes(), b"abcd")
+
+    def test_journal_failure_leaves_unacknowledged_tail(self):
+        path = self.partial()
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.stage(rec) as stage:
+                with rec.resource(stage, "Game.gba") as writer:
+                    with patch("download_journal._write", side_effect=OSError("disk full")):
+                        with self.assertRaises(OSError):
+                            writer.append(4, b"efgh")
+                    self.assertEqual(rec.done, 4)
+                    with self.assertRaises(RuntimeError):
+                        writer.append(4, b"efgh")
+        self.assertEqual(path.read_bytes(), self.data)
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.stage(rec) as stage, rec.resource(stage, "Game.gba") as writer:
+                self.assertEqual(writer.offset, 4)
+                self.assertEqual(writer.append(4, b"efgh"), 8)
+
+    def test_missing_dispatched_record_and_closed_owner(self):
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            with self.assertRaises(ValueError):
+                self.recover(store, replace(self.job, phase="PAUSED", epoch=1))
+            rec = self.recover(store)
+        with self.assertRaises(RuntimeError), self.stage(rec):
+            pass
+
+    def test_replaced_stage_and_changed_layout(self):
+        path = self.partial()
+        original = path.parent
+        original.rename(self.usb / "old")
+        original.mkdir()
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.assertRaises(PermissionError), self.stage(rec):
+                pass
+        original.rmdir()
+        (self.usb / "old").rename(original)
+        (self.usb / "roms").mkdir()
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.assertRaises(PermissionError), self.stage(rec):
+                pass
+
+    def test_retry_after_receipt_before_rename(self):
+        self.partial()
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.stage(rec) as stage:
+                with rec.resource(stage, "Game.gba") as writer:
+                    writer.append(4, b"efgh")
+                with patch("download_install._rename_noreplace", side_effect=OSError("interrupted")):
+                    with self.assertRaises(OSError):
+                        stage.publish()
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.stage(rec) as stage:
+                self.assertEqual((self.usb / stage.publish()).read_bytes(), self.data)
+
+    def test_queue_cannot_credit_uncommitted_bytes(self):
+        self.partial()
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            with self.assertRaises(ValueError):
+                self.recover(store, replace(self.job, done=5, epoch=1, phase="PAUSED"))
