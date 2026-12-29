@@ -841,3 +841,22 @@ and system-only Iconic foreground seam mitigation. Addon-specific menu guards.
 The authenticated broker, writer/transport pause barrier, offline publication,
 SRAM policy and explicit MASTER pilot remain unchanged. NG/NE compilation and
 physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
+
+### R29-FIX2 (1.0.39 source candidate)
+
+- On MASTER NG 1.0.38 the system help overlapped the clock, a child
+  dialog closed game options, and the USB port row showed NO GLYPH.
+- Reserve a right-hand footer area; move/scale the full help grid in addon
+  mode only. Keep the contextual window for modal options and close on launch
+  or destructive/navigation operations. Use the existing FontAwesome plug
+  glyph U+F1E6 for USB (pinned font blob
+  ed9372f8ea0fbaa04f42630a48887e4b38945345; U+F287 is absent).
+- Report the distinct conservative states disabled, usb-required, paused,
+  and blocked. No mutation authority comes from the XML view or UI.
+- `tools/r29-download-preflight.py` is read-only and uses the existing IPC
+  to identify actual MASTER role, advertised download capability, FIX1
+  operations, pinned key, markers and candidate manifest count.
+- Neither pilot marker is created by the addon. Require Cloud's approved
+  MASTER NG pilot, one signed manifest for a supported game, normality and
+  bilateral physical validation before downloads; NE remains unqualified.
+- Build and verify on Ubuntu; physical acceptance remains pending.

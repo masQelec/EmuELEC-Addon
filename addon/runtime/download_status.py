@@ -22,11 +22,13 @@ def completion_generation(downloads):
     return hashlib.sha256("\n".join(complete).encode("ascii")).hexdigest()
 
 
-def document(snapshot, *, observed, downloads=None, permitted=None):
+def document(snapshot, *, observed, downloads=None, permitted=None, unavailable="unavailable"):
     """No mount paths, device nodes, credentials or installation authority."""
+    if unavailable not in {"unavailable", "disabled", "usb-required"}:
+        raise ValueError("Invalid conservative download state")
     root = XML.Element("storage", version="1", observed=str(observed),
                        status="unavailable" if snapshot is None else "ok",
-                       downloads="unavailable")
+                       downloads=unavailable if snapshot is not None else "unavailable")
     if snapshot is not None:
         view = destinations(snapshot)
         if len(view["usb"]) > MAX_VOLUMES:
@@ -46,8 +48,8 @@ def document(snapshot, *, observed, downloads=None, permitted=None):
         root.set("completion", completion_generation(downloads))
         if len(rows) > MAX_JOBS:
             raise ValueError("Too many download jobs")
-        root.set("downloads", "pilot" if downloads["available"] and
-                 not downloads["handoff_pending"] and downloads["mode"] == "CATALOG" else "paused")
+        root.set("downloads", "blocked" if not downloads["available"] else
+                 "paused" if downloads["handoff_pending"] or downloads["mode"] != "CATALOG" else "pilot")
         for job in rows:
             XML.SubElement(root,"job",id=job["id"],game=job["game"],usb=job["usb_uuid"],token=job.get("token", ""),
                            phase=job["phase"],title=job.get("title", ""),total=str(job["total_bytes"]),done=str(job["done_bytes"]),
@@ -72,13 +74,15 @@ def publish(path, raw):
             temp.unlink(missing_ok=True)
 
 
-def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, downloads=None, permitted=None):
+def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, downloads=None, permitted=None,
+            unavailable="unavailable"):
     while not done.is_set():
         # Stamp at the START of observation, not after a slow device probe.
         observed = int(clock())
         try:
             raw = document(observe(), observed=observed,
-                           downloads=downloads() if downloads is not None else None, permitted=permitted)
+                           downloads=downloads() if downloads is not None else None, permitted=permitted,
+                           unavailable=unavailable)
         except (OSError, ValueError, RuntimeError):
             raw = document(None, observed=observed)
         if done.is_set():
@@ -92,7 +96,8 @@ def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, download
 
 
 @contextmanager
-def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=None, permitted=None):
+def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=None, permitted=None,
+                   unavailable="unavailable"):
     """Use a single existing supervisor thread; never mount or write USB.
 
     A slow/broken USB probe cannot delay frontend startup or session teardown.
@@ -106,7 +111,7 @@ def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=N
         publish(path, document(None, observed=int(time.time())))
         directory.chmod(0o755)
         done = Event()
-        worker = Thread(target=refresh, args=(path, observe, done), kwargs={"downloads":downloads,"permitted":permitted}, daemon=True)
+        worker = Thread(target=refresh, args=(path, observe, done), kwargs={"downloads":downloads,"permitted":permitted,"unavailable":unavailable}, daemon=True)
         worker.start()
         try:
             yield path

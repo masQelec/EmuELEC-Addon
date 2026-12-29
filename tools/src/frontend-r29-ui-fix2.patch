@@ -1,0 +1,254 @@
+--- a/es-app/src/guis/GuiGameOptions.cpp
++++ b/es-app/src/guis/GuiGameOptions.cpp
+@@ -130,7 +130,7 @@
+ 			mMenu.addEntry(_("VIEW GAME MANUAL"), false, [window, game, this]
+ 			{
+ 				GuiImageViewer::showPdf(window, game->getMetadata(MetaDataId::Manual));
+-				close();
++				if (!R29StorageView::addon()) close();
+ 			});
+ 		}
+ 
+@@ -139,7 +139,7 @@
+ 			mMenu.addEntry(_("VIEW GAME MAGAZINE"), false, [window, game, this]
+ 			{
+ 				GuiImageViewer::showPdf(window, game->getMetadata(MetaDataId::Magazine));
+-				close();
++				if (!R29StorageView::addon()) close();
+ 			});
+ 		}		
+ 
+@@ -149,7 +149,7 @@
+ 			{
+ 				auto imagePath = game->getMetadata(MetaDataId::Map);
+ 				GuiImageViewer::showImage(window, imagePath, Utils::String::toLower(Utils::FileSystem::getExtension(imagePath)) != ".pdf");
+-				close();
++				if (!R29StorageView::addon()) close();
+ 			});
+ 		}
+ 
+@@ -159,7 +159,7 @@
+ 			{
+ 				auto imagePath = game->getMetadata(MetaDataId::Video);
+ 				GuiVideoViewer::playVideo(mWindow, imagePath);
+-				close();
++				if (!R29StorageView::addon()) close();
+ 			});
+ 		}
+ 		
+@@ -169,7 +169,7 @@
+ 			{
+ 				auto imageList = game->getSourceFileData()->getFileMedias();
+ 				GuiImageViewer::showImages(mWindow, imageList);
+-				close();
++				if (!R29StorageView::addon()) close();
+ 			});
+ 		}
+ 
+@@ -189,7 +189,7 @@
+ 				mMenu.addWithDescription(_("VIEW THIS GAME'S ACHIEVEMENTS"), msg, nullptr, [window, game, this]
+ 				{
+ 					GuiGameAchievements::show(window, Utils::String::toInteger(game->getMetadata(MetaDataId::CheevosId)));
+-					close();
++					if (!R29StorageView::addon()) close();
+ 				}, "", false, true);
+ 			}
+ 			else
+@@ -197,7 +197,7 @@
+ 				mMenu.addEntry(_("VIEW THIS GAME'S ACHIEVEMENTS"), false, [window, game, this]
+ 				{
+ 					GuiGameAchievements::show(window, Utils::String::toInteger(game->getMetadata(MetaDataId::CheevosId)));
+-					close();
++					if (!R29StorageView::addon()) close();
+ 				});
+ 			}
+ 		}
+@@ -291,17 +291,22 @@
+ 		{
+ 			mMenu.addEntry(_("SAVE STATES"), false, [window, game, this]
+ 			{
+-				mWindow->pushGui(new GuiSaveState(mWindow, game, [this, game](SaveState* state)
+-				{
++				// On back, the contextual menu remains in the stack. Close it
++				// only when a game is actually launched, not when opening slots.
++				const bool keepParent = R29StorageView::addon();
++				auto* parent = keepParent ? this : nullptr;
++				mWindow->pushGui(new GuiSaveState(mWindow, game, [parent, game](SaveState* state)
++				{
++					if (parent) parent->close();
+ 					LaunchGameOptions options;
+ 					options.saveStateInfo = state;
+ 					ViewController::get()->launch(game, options);
+ 				}));
+ #ifdef _ENABLEEMUELEC
+-					guiSaveStateLoad(mWindow, game);
++					if (!keepParent) guiSaveStateLoad(mWindow, game);
+ #endif
+ 
+-				this->close();
++				if (!keepParent) this->close();
+ 			});
+ 		}
+ 		else
+@@ -368,7 +373,7 @@
+ 					delete copyOfIndex;
+ 				});
+ 
+-				close();
++				if (!R29StorageView::addon() || mWindow->peekGui() == this) close();
+ 			});
+ 		}
+ 
+@@ -575,7 +580,7 @@
+ 					mMenu.addEntry(_("ADVANCED GAME OPTIONS"), false, [this, game]
+ 					{
+ 						GuiMenu::popGameConfigurationGui(mWindow, game);
+-						close();
++						if (!R29StorageView::addon()) close();
+ 					});
+ 				}
+ 			}
+@@ -752,7 +757,7 @@
+ 
+ 	std::function<void()> deleteBtnFunc = nullptr;
+ 
+-	if (file->getType() == GAME)
++	if (!R29StorageView::addon() && file->getType() == GAME)
+ 	{
+ 		auto sourceFile = file->getSourceFileData();
+ 		deleteBtnFunc = [sourceFile] { GuiGameOptions::deleteGame(sourceFile); };
+@@ -765,7 +770,7 @@
+ 	mWindow->pushGui(new GuiMetaDataEd(mWindow, &file->getMetadata(), file->getMetadata().getMDD(), p, Utils::FileSystem::getFileName(file->getPath()),
+ 		std::bind(&ViewController::onFileChanged, ViewController::get(), file, FILE_METADATA_CHANGED), deleteBtnFunc, file));
+ 
+-	close();
++	if (!R29StorageView::addon()) close();
+ }
+ 
+ bool GuiGameOptions::input(InputConfig* config, Input input)
+@@ -779,7 +784,7 @@
+ 	if (mHasAdvancedGameOptions && config->isMappedTo("x", input) && input.value)
+ 	{
+ 		GuiMenu::popGameConfigurationGui(mWindow, mGame);
+-		close();
++		if (!R29StorageView::addon()) close();
+ 		return true;
+ 	}
+ 
+@@ -803,7 +808,7 @@
+ 		prompts.push_back(HelpPrompt("x", _("ADVANCED GAME OPTIONS"), [&] 
+ 		{
+ 			GuiMenu::popGameConfigurationGui(mWindow, mGame);
+-			close();
++			if (!R29StorageView::addon()) close();
+ 		}));
+ 	}
+ 
+--- a/es-app/src/guis/R29StorageView.h
++++ b/es-app/src/guis/R29StorageView.h
+@@ -289,10 +289,13 @@
+         auto* menu = new GuiSettings(window, _("STORAGE AND DOWNLOADS"));
+         const std::string state = snapshot.attribute("downloads").as_string();
+         const bool pilot = state == "pilot";
++        const std::string unavailable = state == "disabled" ? _("DOWNLOAD PILOT NOT ENABLED") :
++            state == "usb-required" ? _("DOWNLOADS REQUIRE USB SESSION") :
++            state == "paused" ? _("DOWNLOADS TEMPORARILY PAUSED") : _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE");
+         if (!pilot)
+-            menu->addEntry(_("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"));
++            menu->addEntry(unavailable);
+         bool selectedBusy = false;
+-        if (state == "pilot" || state == "paused")
++        if (state == "pilot" || state == "paused" || state == "blocked")
+         {
+             menu->addEntry(_("REFRESH USB LIBRARY"), true, [window] { reload(window); });
+             for (auto job : snapshot.children("job"))
+@@ -351,7 +354,7 @@
+                 std::string(_("USED SPACE")) + ": " + size(volume.attribute("used").as_ullong()) + "\n" +
+                 std::string(_("FREE SPACE")) + ": " + free + "\n" +
+                 (volume.attribute("readonly").as_bool() ? _("READ-ONLY STORAGE") :
+-                    local ? _("INTERNAL DOWNLOADS DISABLED") : pilot ? _("SPACE WILL BE VERIFIED BEFORE DOWNLOADING") : _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"));
++                    local ? _("INTERNAL DOWNLOADS DISABLED") : pilot ? _("SPACE WILL BE VERIFIED BEFORE DOWNLOADING") : unavailable);
+             const bool candidate = pilot && !selectedBusy && !selected.empty() && identity(id) &&
+                 volume.attribute("candidate").as_bool() && !local;
+             menu->addEntry(label + " · " + free, true, [window, detail, candidate, selected, id] {
+--- a/es-app/src/views/gamelist/GameNameFormatter.cpp
++++ b/es-app/src/views/gamelist/GameNameFormatter.cpp
+@@ -251,7 +251,7 @@
+ 		{
+ 			const auto origin = source->getMetadata(MetaDataId::MasqelecSource);
+ 			if (origin == "cloud") lang = _U("\uF0C2 ") + lang;
+-			else if (origin == "usb") lang = _U("\uF287 ") + lang;
++			else if (origin == "usb") lang = _U("\uF1E6 ") + lang;
+ 			else if (origin == "local") lang = _U("\uF0A0 ") + lang;
+ 		}
+ 	}
+--- a/es-core/src/components/HelpComponent.cpp
++++ b/es-core/src/components/HelpComponent.cpp
+@@ -8,6 +8,8 @@
+ #include "Log.h"
+ #include "Settings.h"
+ #include "InputConfig.h"
++#include <algorithm>
++#include <cstdlib>
+ 
+ // space between [icon] and [text] (px)
+ #define ICON_TEXT_SPACING Renderer::getScreenWidth() * 0.0042f
+@@ -85,6 +87,13 @@
+ 		maxWidth = Renderer::getScreenWidth() - size.x();
+ 	}
+ 
++	// Iconic anchors the system carousel help near the middle of the footer.
++	// Its clock/status panel is independent of Settings::DrawClock().
++	const float screenWidth = Renderer::getScreenWidth();
++	const bool addonFooter = std::getenv("MASQELEC_KODIELEC_MODE") &&
++		mStyle.position.y() >= Renderer::getScreenHeight() * 0.90f &&
++		mStyle.origin.x() == 0.0f;
++
+ 	bool is43screen = Renderer::getScreenProportion() < 1.4;
+ 
+ 	float width = 0;
+@@ -121,7 +130,7 @@
+ 		auto lbl = std::make_shared<TextComponent>(mWindow, text, font, mStyle.textColor);
+ 		
+ 		width += icon->getSize().x() + lbl->getSize().x() + ICON_TEXT_SPACING + ENTRY_SPACING;
+-		if (width >= maxWidth)
++		if (!addonFooter && width >= maxWidth)
+ 			break;
+ 
+ 		if (mStyle.glowSize)
+@@ -132,6 +141,12 @@
+ 		}
+ 
+ 		items.push_back({ icon, lbl });
++	}
++
++	if (items.empty())
++	{
++		mGrid.reset();
++		return;
+ 	}
+ 
+ 	mGrid = std::make_shared<ComponentGrid>(mWindow, Vector2i(items.size() * 4, 1));
+@@ -150,7 +165,21 @@
+ 		mGrid->setEntry(item.second, Vector2i(col + 2, 0), false, false);
+ 	}
+ 
+-	mGrid->setPosition(Vector3f(mStyle.position.x(), mStyle.position.y(), 0.0f));
++	float left = mStyle.position.x();
++	if (addonFooter)
++	{
++		// Keep the clock and its neighbouring status icons clear at every
++		// resolution. First move the full-width help left; shrink only if
++		// the translated labels still cannot fit. Never drop the last action.
++		const float margin = screenWidth * (left >= screenWidth * 0.25f ? 0.06f : 0.01f);
++		const float right = std::min(screenWidth * 0.88f, static_cast<float>(maxWidth));
++		const float available = std::max(1.0f, right - margin);
++		const float scale = std::min(1.0f, available / width);
++		left = std::max(margin, std::min(left, right - width * scale));
++		mGrid->setScaleOrigin(Vector2f(0, 0));
++		mGrid->setScale(scale);
++	}
++	mGrid->setPosition(Vector3f(left, mStyle.position.y(), 0.0f));
+ 	mGrid->setOrigin(mStyle.origin);
+ }
+ 

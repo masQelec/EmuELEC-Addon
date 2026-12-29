@@ -40,8 +40,8 @@ class R29Package(unittest.TestCase):
             archive = folder / (r29.ROOT + "-1.0.36.zip")
             output = folder / "result"
             theme = {"bin/themes/iconic-es/theme.xml":b"<theme/>"}
-            native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION"
-            sources = [("addon.xml",b'<addon version="1.0.38"/>',0o644),
+            native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION DOWNLOAD PILOT NOT ENABLED"
+            sources = [("addon.xml",b'<addon version="1.0.39"/>',0o644),
                        ("runtime/download_runtime.py",b"fixture",0o644)]
             with patch.dict(r29.BASES,ng=("1.0.36",pkg.sha(archive))), \
                  patch.object(pkg,"frontend_bytes",return_value=native), \
@@ -54,7 +54,7 @@ class R29Package(unittest.TestCase):
             self.assertEqual((out/pkg.ES_MESSAGES).read_bytes(),original[pkg.ES_MESSAGES])
             self.assertFalse((out/"bin/themes/iconic-es/stale.xml").exists())
             self.assertEqual((out/"bin/themes/iconic-es/theme.xml").read_bytes(),theme["bin/themes/iconic-es/theme.xml"])
-            with ZipFile(output/(r29.ROOT+"-1.0.38.zip")) as result:
+            with ZipFile(output/(r29.ROOT+"-1.0.39.zip")) as result:
                 self.assertIsNone(result.testzip())
 
     def test_rejects_unknown_base_before_output(self):

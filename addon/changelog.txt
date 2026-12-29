@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.39 · R29-FIX2 (candidato)
+
+- Reserva espacio para el reloj y ajusta la barra de mandos sin cortar las acciones.
+- Conserva las opciones del juego al cerrar ventanas secundarias.
+- Sustituye el glifo USB ausente por el conector existente en la fuente fijada.
+- Identifica piloto desactivado, sesión sin USB y descargas temporalmente en pausa.
+
 ## 1.0.38 · R29-FIX (candidato)
 
 - Acceso a descargas desde el menú de juego y la pantalla de sistemas.
