@@ -237,3 +237,216 @@ def seed_sram(workspace_fd, *, data, staged_gba=False):
             os.unlink(temp, dir_fd=workspace_fd)
         except FileNotFoundError:
             pass
+
+# Initially only cartridge SRAM with a known libretro engine. Disc memory
+# cards, N64, native ports and savestates need separate format qualification.
+SHARED_ENGINES = {
+    "nes": "fceumm", "snes": "snes9x", "gb": "gambatte", "gbc": "gambatte",
+    "megadrive": "genesis-plus-gx", "mastersystem": "genesis-plus-gx",
+    "gamegear": "genesis-plus-gx", "gba": "mgba",
+}
+MAX_ALIASES = 8
+MAX_ALIAS_ROM = 64 * 1024 * 1024
+ENGINE_RECEIPT = "r29-sram-engine.json"
+
+
+def token_for_key(key):
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def verified_pairs(owner, navigation, mixed, games, volumes, token):
+    """Root-only proof at the existing launch barrier, no network/USB writes.
+
+    A completed private job is only a candidate index. Authenticate its
+    durable envelope and hash the exact ordinary USB entry on its live
+    admitted mount. Never trust a receipt on the USB or a name match.
+    """
+    import json
+    import time
+    from download_host import Destination
+    from download_transfer import Transfer
+    from direct_content import SINGLE, engine as direct_engine
+
+    # Avoid legacy resolve paths that can remap the chosen game ID.
+    if (mixed is None or not mixed.remote or not getattr(mixed.client, "direct_prepare", False)
+            or mixed.pinned.library != navigation.library
+            or mixed.pinned.generation != navigation.generation
+            or mixed.client.clock() >= mixed.pinned.expires_at):
+        return []
+    selected = games.get(token)
+    candidates = []
+    deadline = time.monotonic() + 15
+    with owner.lock:
+        if owner.admission.phase != "GAME" or not owner.adapter.quiet():
+            raise PermissionError("Save proof requires a joined writer")
+        for job in owner.queue.snapshot():
+            if job.phase != "COMPLETE" or job.library != navigation.library:
+                continue
+            row = navigation.games.get(job.game, {})
+            system = row.get("platform")
+            engine = SHARED_ENGINES.get(system)
+            cloud = token_for_key(f"{job.library}:{system}:{job.game}")
+            if (engine is None or row.get("format") not in SINGLE[system][1]
+                    or row.get("resource_revision") != job.revision
+                    or cloud not in mixed.tokens or job.total > MAX_ALIAS_ROM):
+                continue
+            signed = mixed.pinned.platforms.get(system, {}).get(job.game, {})
+            if (signed.get("format") != row.get("format") or
+                    direct_engine(system, row["format"], signed.get("romset"),
+                                  content_set=signed.get("content_set") is True) != engine):
+                continue
+            identity = "usb-" + job.usb_uuid
+            if identity not in volumes:
+                continue
+            if selected is not None and (selected.source != identity or selected.system != system):
+                continue
+            if selected is None and token != cloud:
+                continue
+            source, _ = volumes[identity]
+            directory = "gc-" + token_for_key(json.dumps(
+                [job.library, system, job.game], separators=(",", ":")))
+            parent = source.system_directory(system) / directory
+            if selected is not None and not selected.path.is_relative_to(parent):
+                continue
+            candidates.append((job, source, parent, cloud, system, engine))
+        if len(candidates) > MAX_ALIASES:
+            raise ValueError("Too many save aliases")
+        result = []
+        for job, source, parent, cloud, system, engine in candidates:
+            def checkpoint():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Save identity proof deadline")
+            checkpoint()
+            transfer = Transfer(owner.adapter.client, job, owner.adapter.store.wire_access(job),
+                                key_reader=owner.adapter.key_reader)
+            manifest = transfer.manifest
+            plan = manifest.plan
+            if (plan.system != system or len(plan.files) != 1
+                    or plan.directory != parent.name or
+                    plan.entrypoint.rsplit(".", 1)[-1].lower() != navigation.games[job.game]["format"]):
+                raise ValueError("Save manifest and catalog differ")
+            path = parent / plan.entrypoint
+            local = token_for_key(f"{source.identity}:{path.relative_to(source.roms).as_posix()}")
+            if token not in (local, cloud):
+                continue
+            entry = games.get(local)
+            if entry is None or entry.path != path or entry.readonly:
+                raise ValueError("Downloaded save source unavailable")
+            destination = Destination(owner.adapter.observe, job.usb_uuid)
+            try:
+                alias = prove(manifest, entry, source, destination.fd,
+                              revalidate=lambda: (owner.adapter.permitted_volume(job.usb_uuid) is True
+                                                  and destination.inspect()),
+                              key_reader=owner.adapter.key_reader, checkpoint=checkpoint)
+            finally:
+                destination.close()
+            if token_for_key(alias.remote_key) != cloud or token_for_key(alias.local_key) != local:
+                raise ValueError("Save alias identity changed")
+            pair = dict(cloud=cloud, usb=local, source=source.identity, system=system, engine=engine)
+            if pair not in result:
+                result.append(pair)
+        return result
+
+
+def shared_pairs(credential, token):
+    import socket
+    import re
+    from usb_persistence import frame
+    from storage import IDENTITY
+    if credential is None or credential.get("download_pilot") is not True:
+        return []
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(25)
+        connection.connect(credential["socket"])
+        with connection.makefile("rwb") as stream:
+            frame(stream, dict(op="r29-save-aliases", secret=credential["secret"], token=token))
+            reply = frame(stream)
+    pairs = reply.get("pairs")
+    if not isinstance(pairs, list) or len(pairs) > MAX_ALIASES:
+        raise ValueError("Save alias proof unavailable")
+    for pair in pairs:
+        if (not isinstance(pair, dict) or set(pair) != {"cloud", "usb", "source", "system", "engine"}
+                or any(not isinstance(pair[k], str) for k in pair)
+                or not all(re.fullmatch(r"[a-f0-9]{64}", pair[k]) for k in ("cloud", "usb"))
+                or pair["cloud"] == pair["usb"] or token not in (pair["cloud"], pair["usb"])
+                or not pair["source"].startswith("usb-") or not IDENTITY.fullmatch(pair["source"])
+                or pair["engine"] != SHARED_ENGINES.get(pair["system"])):
+            raise ValueError("Invalid save alias proof")
+    return pairs
+
+
+def _read_workspace(workspace, home, key, engine):
+    from profiles import directory
+    try:
+        directory(workspace, home)
+    except FileNotFoundError:
+        return None
+    fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        return read_sram(fd, key=key, engine=engine)
+    finally:
+        os.close(fd)
+
+
+def stamp_usb_engine(workspace, engine):
+    """Provenance for GBA, which can run either mGBA or gpSP."""
+    import json
+    from editorial import durable_replace
+    save = _read_workspace(workspace, workspace, "", engine)
+    if save is not None:
+        durable_replace(workspace / ENGINE_RECEIPT, json.dumps(
+            dict(engine=engine, sha256=hashlib.sha256(save.data).hexdigest())).encode())
+
+
+def seed_from_origin(workspace, home, token, engine, credential, *, staged_gba=False):
+    """Copy an unambiguous missing SRAM, never touch a non-selected origin."""
+    from tempfile import TemporaryDirectory
+    from profiles import directory, read_profile
+    from pathlib import Path
+    from usb_persistence import Personal
+    try:
+        directory(workspace, workspace)
+        # Primary wins even if malformed. No fallback on a read error.
+        if any(os.path.lexists(workspace / name) for name in SRAM_NAMES):
+            return "PRIMARY"
+        pairs = shared_pairs(credential, token)
+        candidate = None
+        for pair in pairs:
+            if pair["engine"] != engine:
+                continue
+            if token == pair["usb"]:
+                remote = home / "personal" / pair["cloud"]
+                # Historical Cloud GBA uses only mGBA. Other eligible systems
+                # also have a single engine in the Cloud launch policy.
+                save = _read_workspace(remote, home, pair["cloud"], engine)
+            else:
+                # Restore only SRAM/provenance, never another origin's states
+                # or settings. Scratch lives on internal disk, not runtime RAM.
+                with TemporaryDirectory(dir=home, prefix=".r29-sram-") as scratch:
+                    secondary = Path(scratch)
+                    Personal(credential, pair["source"], pair["system"], pair["usb"]).load_sram(secondary)
+                    save = _read_workspace(secondary, secondary, pair["usb"], engine)
+                    if save is not None and pair["system"] == "gba":
+                        # Old GBA USB archives may be gpSP; do not guess.
+                        try:
+                            receipt = read_profile(secondary / ENGINE_RECEIPT, secondary)
+                        except FileNotFoundError:
+                            return "UNVERIFIED_ENGINE"
+                        if receipt != dict(engine=engine, sha256=hashlib.sha256(save.data).hexdigest()):
+                            return "UNVERIFIED_ENGINE"
+            if save is not None:
+                if candidate is not None and candidate != save.data:
+                    return "CONFLICT"
+                candidate = save.data
+        if candidate is None:
+            return "EMPTY"
+        fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            seed_sram(fd, data=candidate, staged_gba=staged_gba)
+        finally:
+            os.close(fd)
+        return "FALLBACK"
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        # A failed optional lookup must never overwrite or prevent ordinary
+        # launch with the primary save. Do not report a successful migration.
+        return "UNAVAILABLE"

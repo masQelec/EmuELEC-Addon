@@ -179,10 +179,26 @@ def local_game(entry, source, home, root, engine_plan, profile, *, run=subproces
                 if not isinstance(selected, dict) or selected.keys() - {"engine", "bios", "bios_sha256", "refresh"}:
                     raise ValueError("Configuración particular USB inválida")
                 profile = {**profile, **selected}
+                if usb_credential.get("download_pilot") is True:
+                    from download_personal import seed_from_origin
+                    outcome = seed_from_origin(workspace, home, key_for(entry),
+                                               profile.get("engine", GATED.get(entry.system)),
+                                               usb_credential,
+                                               staged_gba=entry.system == "gba" and content == boundary / "content.gba")
+                    print("R29 USB SRAM=" + outcome, flush=True)
             status = launch_game(entry, source, home, root, engine_plan, profile, run, native,
                                  workspace, boundary, content=content)
             if status == 0 and personal is not None:
                 local_phase("SAVING_GAME")
+                if entry.system == "gba" and usb_credential.get("download_pilot") is True:
+                    from download_personal import stamp_usb_engine, ENGINE_RECEIPT
+                    # Remove stale provenance first; an ambiguous legacy pair
+                    # must not accidentally authorize the previous engine.
+                    (workspace / ENGINE_RECEIPT).unlink(missing_ok=True)
+                    try:
+                        stamp_usb_engine(workspace, profile.get("engine", GATED[entry.system]))
+                    except (OSError, ValueError, RuntimeError):
+                        print("R29 USB SRAM_ENGINE=UNVERIFIED", flush=True)
                 personal.save(workspace)
             return status
     workspace = private_workspace(home, key_for(entry))
@@ -856,6 +872,12 @@ def main():
             raise ValueError("Este juego Cloud aún no está disponible para ejecución")
         from gaming_catalog import launch_selection
 
+        if usb_credential is not None and usb_credential.get("download_pilot") is True:
+            from download_personal import seed_from_origin, SHARED_ENGINES
+            if entry.system in SHARED_ENGINES:
+                outcome = seed_from_origin(private_workspace(home, token), home, token,
+                                           SHARED_ENGINES[entry.system], usb_credential)
+                print("R29 CLOUD SRAM=" + outcome, flush=True)
         return launch_selection(token)
     if entry.source == "native-local":
         from gaming_catalog import launch_selection

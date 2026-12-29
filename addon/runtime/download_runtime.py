@@ -200,6 +200,16 @@ class Pilot:
                 return True
             return False
 
+    def save_aliases(self, pid, token, games, volumes):
+        from download_personal import verified_pairs
+        with self.lock:
+            if (self.finished or self.bridge_used or self.owner.admission.phase != "GAME"
+                    or self.claim != (self.life.peer(pid, launch=True), token)
+                    or not self.life.game_exited()):
+                raise PermissionError("Save alias launch barrier missing")
+            return verified_pairs(self.owner, self.navigation, self.life.platform.mixed_session,
+                                  games, volumes, token)
+
     def bridge(self, pid, token):
         """Cloud/native bridge must match the one already-persisted claim."""
         with self.lock:

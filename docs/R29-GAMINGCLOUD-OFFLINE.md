@@ -744,3 +744,29 @@ theme bytes. No ZIP has been generated from real inputs in the review
 environment. The pilot marker must remain absent until the remaining
 integration and physical validation are complete; no MASTER or CLIENT
 production enablement.
+
+### R29 — pilot SRAM wiring
+
+The existing broker now supplies a bounded, authenticated alias proof only
+to the dispatcher holding the current launch claim, after the download
+writer has joined. A completed job is merely an index: its durable signed
+manifest, current pinned catalogue revision, admitted USB mount and actual
+ROM bytes must agree. Both launch paths may seed missing SRAM from the
+other origin; the selected origin remains authoritative and receives its
+own normal saves. Existing SRAM is never replaced by the fallback.
+Conflicting alternatives or an unknown GBA USB core disable the fallback.
+No savestates, configurations or remaps are implicitly transferred.
+
+The initial scope is one-file cartridge ROMs from completed R29 downloads,
+up to 64 MiB, for NES/SNES/GB/GBC/GBA (mGBA)/MD/SMS/GG. USB GBA fallback to
+Cloud requires the same-engine SRAM digest recorded after a successful USB
+game. Arbitrary manual copies, other machines without the private download
+journal, legacy GBA provenance, disc memory cards and native ports are not
+covered by automatic fallback. Historical Cloud SRAM lacks a per-save
+content revision receipt. The current proof establishes the present game
+identity, not the creation revision of an older save. No synchronization
+or conflict resolution between two existing saves is performed; catalogue
+rows still represent separate origins. These limitations are intentional
+for this candidate. Physical tests of the SRAM filenames, launch timing
+and USB persistence on MASTER remain mandatory. No change to Cloud IPC,
+no production enablement, no NE package without its accredited base.

@@ -15,7 +15,7 @@ import struct
 from tempfile import TemporaryFile
 from threading import Event, Thread
 from xml.etree import ElementTree as XML
-from zipfile import ZipFile
+from zipfile import ZipFile, BadZipFile
 
 from path_trust import descriptor_mount
 from storage import IDENTITY
@@ -143,6 +143,7 @@ class Broker:
         self.done = Event()
 
     def replace_library(self, sources, games):
+        games = tuple(games)
         volumes, roms, mounts = {}, {}, {}
         for source in sources:
             if source.volume is None:
@@ -173,6 +174,8 @@ class Broker:
                     parents = game.path.parent.relative_to(source.volume).parts
                     roms[game.source, token] = (source.volume, mount, parents, relative.name, info)
         self.volumes, self.roms = volumes, roms
+        self.games = {hashlib.sha256(game.key.encode()).hexdigest(): game
+                      for game in games if game.source in volumes}
 
     def writable(self):
         return {identity: str(source.volume) for identity, (source, _) in self.volumes.items()}
@@ -228,6 +231,11 @@ class Broker:
         if isinstance(request.get("op"), str) and request["op"].startswith("r29-"):
             if self.download_pilot is None or peer_pid is None:
                 raise PermissionError("Download pilot unavailable")
+            if request["op"] == "r29-save-aliases":
+                if set(request) != {"op", "secret", "token"}:
+                    raise ValueError("Invalid save alias request")
+                return frame(stream, {"pairs": self.download_pilot.save_aliases(
+                    peer_pid, request["token"], self.games, self.volumes)})
             if request["op"] in {"r29-library", "r29-library-status"}:
                 if set(request) != {"op", "secret"}:
                     raise ValueError("Invalid USB library request")
@@ -455,6 +463,44 @@ class Personal:
                     if transfer(stream, data, reply["size"]) != self.previous:
                         raise ValueError("USB snapshot digest mismatch")
                     restore_archive(data, workspace, roots=roots)
+
+    def load_sram(self, workspace):
+        """Read only save RAM and engine provenance from a secondary archive."""
+        from download_personal import SRAM_NAMES, MAX_SRAM, ENGINE_RECEIPT
+        limits = {name: MAX_SRAM for name in SRAM_NAMES}
+        limits[ENGINE_RECEIPT] = 4096
+        with self.connect("load") as stream:
+            reply = self.response(stream)
+            size = reply["size"]
+            if type(size) is not int or not 0 <= size <= MAX_BYTES:
+                raise ValueError("Invalid secondary USB snapshot size")
+            if not size:
+                return
+            with TemporaryFile(dir=workspace) as raw:
+                if transfer(stream, raw, size) != reply["sha256"]:
+                    raise ValueError("Secondary USB snapshot digest mismatch")
+                try:
+                    with ZipFile(raw) as archive:
+                        members = archive.infolist()
+                        if (len(members) > 4096 or len({m.filename for m in members}) != len(members)
+                                or sum(m.file_size for m in members) > MAX_BYTES
+                                or any(not archive_path(m.filename) for m in members)):
+                            raise ValueError("Invalid secondary USB archive")
+                        for member in members:
+                            if member.filename not in limits:
+                                continue
+                            if not 0 < member.file_size <= limits[member.filename]:
+                                raise ValueError("Invalid secondary SRAM size")
+                            with archive.open(member) as source:
+                                data = source.read(limits[member.filename] + 1)
+                            if len(data) != member.file_size:
+                                raise ValueError("Incomplete secondary SRAM")
+                            fd = os.open(workspace / member.filename,
+                                         os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                            with os.fdopen(fd, "wb") as target:
+                                target.write(data)
+                except BadZipFile as error:
+                    raise ValueError("Invalid secondary USB archive") from error
 
     def load_gba(self, target):
         with self.connect("gba") as stream:

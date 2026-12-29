@@ -827,3 +827,9 @@ catalog refresh and save coordination remain pending.
   the same 1 failure and 16 error names as B11, 16 skipped. No real ARM ZIP or
   physical test here. Cross-origin save routing and deduplication by verified
   identity remain unfinished; keep the MASTER pilot unarmed until closed.
+
+- R29 SRAM pilot: existing USB/Cloud launch paths now call missing-save
+  fallback behind the authenticated launch fence and verified completed-job
+  identity. No cross-origin overwrite or fast-state/config migration.
+  Restricted to qualified single-file cartridge engines; see R29 document
+  for exclusions. Physical validation and both ABI package gates remain.
