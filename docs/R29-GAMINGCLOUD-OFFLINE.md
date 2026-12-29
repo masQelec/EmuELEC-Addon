@@ -770,3 +770,47 @@ rows still represent separate origins. These limitations are intentional
 for this candidate. Physical tests of the SRAM filenames, launch timing
 and USB persistence on MASTER remain mandatory. No change to Cloud IPC,
 no production enablement, no NE package without its accredited base.
+
+### R29-FIX — presentation and download access (1.0.38 candidate)
+
+- The 1.0.37 physical report confirmed Iconic but no download option. Previously
+  the context action required the storage snapshot environment variable.
+  The action now depends on the projected Cloud game/token, independently of
+  snapshot availability. Storage information is read-only in LOCAL/CLOUD as
+  well as USB; write actions still require USB admission, the authenticated
+  broker, explicit MASTER pilot, and Cloud navigation-admission/1.
+- Hold the game's select/accept button for download management. Matching
+  pending jobs expose pause/resume and cancel (with confirmation); multiple
+  jobs are disambiguated in the selected-game manager. The manager selects
+  only jobs whose token is derived from the current signed library and
+  platform. No name-based association and no destination paths in IPC.
+- SHARE (the logical select button) opens storage/downloads on the system
+  screen in addon mode; standalone retains its old quit shortcut. START
+  retains the regular menu and Kodi return. The footer activity icon blinks
+  for active transfers; queued/paused transfers use a static indicator.
+- Source icons precede the visual name for Cloud, USB (including native USB)
+  and local entries. The text-list component reserves a separate fixed
+  trailing column; marquee text is clipped before this column. The canonical
+  title, sort, search and launch token are unchanged. Snapshot polling is
+  cached and expires; does not drive transfer authorization.
+- Hide splash media, netplay, deletion/hiding of projected game files,
+  multidisc creation and pad-to-keyboard scripting in addon mode. Cloud
+  metadata and scraper controls are not exposed in the individual game
+  menu; retain favorites, collections, launch, local editorial actions
+  and supported advanced options. Uninstall is not implemented here.
+- The translated Iconic archive is preserved. Its system foreground and
+  background already use identical position/size; remove only the optional
+  duplicate system foreground layer in the packaged layout to avoid the
+  alpha edge. All images, metadata, translations and game-view overlay
+  are unchanged. Visual confirmation is required; the foreground pop
+  effect is intentionally sacrificed rather than guessing an offset.
+- Candidate build uses the same archived NG 1.0.36 base and final Iconic SHA,
+  rebuilding both frontends. NE package remains conditional on its original
+  validated base. tools/prepare-r29.sh remains the reproducible entrypoint.
+
+Physical gate: MASTER NG, test Share, long-press context, location icons,
+fixed status column on long names, active/paused/no-download indicator,
+all translated menus, return and both RetroArch/Galaxy. Then coordinate
+the already-defined guarded MASTER pilot with Cloud; confirm real transfer,
+pause before game, resume, USB publication, offline and SRAM fallback.
+No production enablement, automatic pilot marker or CLIENT rollout.

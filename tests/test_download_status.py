@@ -35,12 +35,13 @@ class DownloadStatus(unittest.TestCase):
     def test_pilot_projection_has_durable_progress_without_credentials(self):
         job = dict(id="a"*32,game="g",usb_uuid="A",phase="RUNNING",total_bytes=100,
                    done_bytes=50,held=False,cancel_requested=False,secret="never expose",
-                   path="/private")
+                   path="/private",token="b"*64)
         snapshot = dict(available=True,handoff_pending=False,mode="CATALOG",jobs=(job,))
         raw = document({"internal":None,"usb":(volume("A"),)},observed=123,downloads=snapshot)
         root = XML.fromstring(raw)
         self.assertEqual(root.get("downloads"),"pilot")
         self.assertEqual(root.find("job").get("done"),"50")
+        self.assertEqual(root.find("job").get("token"),"b"*64)
         self.assertNotIn(b"/private",raw)
         self.assertNotIn(b"secret",raw)
         snapshot["handoff_pending"] = True

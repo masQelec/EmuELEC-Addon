@@ -32,7 +32,7 @@ LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
 REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
 FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
-FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch", "frontend-kodielec-scripting.patch", "frontend-r27-controls.patch", "frontend-r28-addon-menu.patch", "frontend-r28-persistence.patch", "frontend-r29-cloud-indicator.patch", "frontend-r29-storage-view.patch", "frontend-r29-download-controls.patch")
+FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch", "frontend-kodielec-scripting.patch", "frontend-r27-controls.patch", "frontend-r28-addon-menu.patch", "frontend-r28-persistence.patch", "frontend-r29-cloud-indicator.patch", "frontend-r29-storage-view.patch", "frontend-r29-download-controls.patch", "frontend-r29-ui-fix.patch")
 
 ES_PO = "locale/lang/es_ES/LC_MESSAGES/emulationstation2.po"
 ES_PO_BLOB = "de476207ff585ddd89e7fb54b8000e1cc65a6023"
@@ -42,6 +42,8 @@ ES_MESSAGES = "bin/locale/runtime/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES"
 
 # R28: supplemental messages absent from the pinned upstream Spanish PO.
 ES_SPANISH_EXTRA = (
+    ("DOWNLOADS", "DESCARGAS"),
+    ("MANAGE GAME DOWNLOAD", "GESTIONAR DESCARGA DEL JUEGO"),
     ("DOWNLOAD TO USB", "DESCARGAR AL USB"),
     ("DOWNLOAD", "DESCARGA"),
     ("QUEUED", "EN COLA"),
@@ -457,7 +459,7 @@ def main():
         parser.error("Final Iconic theme requires both ZIP and explicit SHA256")
     theme = {}
     if args.iconic_theme:
-        from iconic_theme_final import assets as final_theme_assets
+        from iconic_theme_final import addon_assets as final_theme_assets
         theme = final_theme_assets(args.iconic_theme, args.iconic_theme_sha256)
     if args.retroarch_vulkan_build and not args.vulkan_provider:
         parser.error("Experimental Vulkan engine requires an explicit provider")

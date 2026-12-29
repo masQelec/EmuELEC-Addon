@@ -83,6 +83,33 @@ def assets(path, expected_sha256):
     return result
 
 
+def addon_assets(path, expected_sha256):
+    """Import the translated source; apply one addon-only system layer override.
+
+    Both original background and foreground have identical position and size.
+    The foreground's separate alpha edge can expose a seam over the carousel.
+    Keep the intact background and all assets, omit only the duplicate layer.
+    """
+    result = assets(path, expected_sha256)
+    name = PREFIX + "_inc/ui-components/background.xml"
+    raw = result.get(name)
+    if raw is None:
+        raise ValueError("Missing Iconic background layout")
+    start = b'    <view name="system">\n        <image name="background-art-overlay" extra="true">'
+    end = b'        </image>\n    </view>'
+    if raw.count(start) != 1:
+        raise ValueError("Unexpected Iconic foreground layout")
+    first = raw.index(start)
+    last = raw.index(end, first) + len(end)
+    block = raw[first:last]
+    parsed = ET.fromstring(block)
+    if len(parsed) != 1 or parsed[0].get("name") != "background-art-overlay":
+        raise ValueError("Unexpected Iconic foreground elements")
+    result[name] = raw[:first] + b"    <!-- Addon: use the intact system background without a duplicate alpha edge. -->" + raw[last:]
+    ET.fromstring(result[name])
+    return result
+
+
 def verify_records(records, theme):
     """Reject missing, changed or stale bundled theme assets."""
     expected = {name: hashlib.sha256(data).hexdigest() for name, data in theme.items()}
@@ -113,14 +140,15 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--package", type=Path)
+    parser.add_argument("--addon-layout", action="store_true", help="Verify R29-FIX system overlay correction")
     args = parser.parse_args()
-    theme = assets(args.archive, args.sha256)
+    theme = (addon_assets if args.addon_layout else assets)(args.archive, args.sha256)
     print(f"ICONIC_SOURCE_SHA256={args.sha256.lower()}")
     print(f"ICONIC_ASSETS={len(theme)}")
     print(f"ICONIC_XML_VALIDATED={sum(name.lower().endswith('.xml') for name in theme)}")
     if args.package:
         verify_package(args.package, theme)
-        print("ICONIC_BYTE_EXACT_PACKAGE=PASS")
+        print("ICONIC_ADDON_LAYOUT=PASS" if args.addon_layout else "ICONIC_BYTE_EXACT_PACKAGE=PASS")
     print("ICONIC_FINAL_IMPORT=PASS")
 
 

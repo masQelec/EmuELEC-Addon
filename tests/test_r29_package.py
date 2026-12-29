@@ -41,12 +41,12 @@ class R29Package(unittest.TestCase):
             output = folder / "result"
             theme = {"bin/themes/iconic-es/theme.xml":b"<theme/>"}
             native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION"
-            sources = [("addon.xml",b'<addon version="1.0.37"/>',0o644),
+            sources = [("addon.xml",b'<addon version="1.0.38"/>',0o644),
                        ("runtime/download_runtime.py",b"fixture",0o644)]
             with patch.dict(r29.BASES,ng=("1.0.36",pkg.sha(archive))), \
                  patch.object(pkg,"frontend_bytes",return_value=native), \
                  patch.object(pkg,"frontend_locales",return_value={pkg.ES_MESSAGES:b"not target",pkg.ES_MO:b"es"}), \
-                 patch.object(r29.iconic_theme_final,"assets",return_value=theme), \
+                 patch.object(r29.iconic_theme_final,"addon_assets",return_value=theme), \
                  patch.object(r29,"source_files",return_value=sources):
                 r29.repackage(archive,output,"ng",folder,folder,folder)
             out = output/r29.ROOT
@@ -54,7 +54,7 @@ class R29Package(unittest.TestCase):
             self.assertEqual((out/pkg.ES_MESSAGES).read_bytes(),original[pkg.ES_MESSAGES])
             self.assertFalse((out/"bin/themes/iconic-es/stale.xml").exists())
             self.assertEqual((out/"bin/themes/iconic-es/theme.xml").read_bytes(),theme["bin/themes/iconic-es/theme.xml"])
-            with ZipFile(output/(r29.ROOT+"-1.0.37.zip")) as result:
+            with ZipFile(output/(r29.ROOT+"-1.0.38.zip")) as result:
                 self.assertIsNone(result.testzip())
 
     def test_rejects_unknown_base_before_output(self):

@@ -113,7 +113,7 @@ class Refresh(unittest.TestCase):
             self.assertEqual((untouched.stat().st_ino, untouched.read_bytes()), before)
             tree = XML.parse(run/"catalog/gba/gamelist.xml")
             self.assertEqual(tree.findtext("game/path"), "./"+key_for(local)+".game")
-            self.assertIsNone(tree.find("game/masqelecSource"))
+            self.assertEqual(tree.findtext("game/masqelecSource"), "usb")
             with self.assertRaises(PermissionError):
                 refresh(rows, installed, run, home, authenticated_revision="a"*64,
                         frontend_stopped=lambda: False, commit_personal=lambda: self.fail("commit"),

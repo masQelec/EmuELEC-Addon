@@ -51,6 +51,14 @@ class Runtime(unittest.TestCase):
     def pilot(self, owner):
         return Pilot(owner,self.life,self.navigation,self.host.observe)
 
+    def test_snapshot_projects_token_only_for_current_signed_library(self):
+        owner = Mock()
+        owner.snapshot.return_value = {"jobs": [
+            {"game":"game", "library":"fixture"}, {"game":"game", "library":"other"},
+            {"game":"missing", "library":"fixture"}]}
+        jobs = self.pilot(owner).snapshot()["jobs"]
+        self.assertEqual([row["token"] for row in jobs], [self.token, "", ""])
+
     def test_dispatcher_gate_same_peer_return_and_next_launch(self):
         with self.host.owner() as owner:
             pilot = self.pilot(owner)

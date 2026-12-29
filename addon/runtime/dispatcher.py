@@ -743,6 +743,10 @@ def projection(entries, run_dir, home, *, only=None):
                     metadata["masqelecSource"] = "cloud"
                     if entry.cloud_status:
                         metadata["masqelecStatus"] = entry.cloud_status
+                elif entry.source.startswith("usb-") or entry.strategy == "NATIVE_USB":
+                    metadata["masqelecSource"] = "usb"
+                elif entry.source in {"local", "native-local"}:
+                    metadata["masqelecSource"] = "local"
                 for name, value in metadata.items():
                     if name == "scrap":
                         XML.SubElement(game, "scrap", name="ScreenScraper", date=value)

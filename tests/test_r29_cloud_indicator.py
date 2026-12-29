@@ -37,7 +37,7 @@ class CloudIndicator(unittest.TestCase):
         self.assertEqual(row["title"], "Game (GamingCloud)")
         self.assertIn("sin conexión", row["status"])
 
-    def test_only_cloud_entries_receive_internal_indicator(self):
+    def test_projected_entries_receive_trusted_origin_indicator(self):
         with TemporaryDirectory() as work:
             root = Path(work)
             view, _ = navigation({}).document(root)
@@ -57,8 +57,24 @@ class CloudIndicator(unittest.TestCase):
             self.assertEqual(cloud_xml.findtext("masqelecSource"), "cloud")
             self.assertEqual(cloud_xml.findtext("masqelecStatus"), "sin conexión")
             self.assertEqual(usb_xml.findtext("name"), "Game")
-            self.assertIsNone(usb_xml.find("masqelecSource"))
+            self.assertEqual(usb_xml.findtext("masqelecSource"), "usb")
             self.assertIsNone(usb_xml.find("masqelecStatus"))
+
+    def test_local_and_native_usb_origin_from_runtime_not_editorial(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            entries = (
+                Entry("local:gba/a", "gba", "A", "local", root/"a", "LOCAL", True,
+                      (("masqelecSource", "cloud"),)),
+                Entry("native-usb:usb-A:g", "ports", "B", "native-local", root/"b", "NATIVE_USB", True),
+                Entry("native-local:g", "ports", "C", "native-local", root/"c", "NATIVE_LOCAL", True),
+            )
+            projection(entries, root, root)
+            for entry, expected in zip(entries, ("local", "usb", "local")):
+                games = XML.parse(root/"catalog"/entry.system/"gamelist.xml").findall("game")
+                row = next(g for g in games if g.findtext("path") == "./"+key_for(entry)+".game")
+                self.assertEqual(row.findtext("masqelecSource"), expected)
+                self.assertEqual(row.findtext("name"), entry.title)
 
     def test_backward_compatible_status_and_malformed_status_rejected(self):
         with TemporaryDirectory() as work:
@@ -75,6 +91,18 @@ class CloudIndicator(unittest.TestCase):
                     row["status"] = value
                     path.write_text(json.dumps(view))
                     load_view(path)
+
+    def test_r29_fix_presentation_has_own_column_and_no_authority(self):
+        patch = "frontend-r29-ui-fix.patch"
+        self.assertIn(patch, pkg.FRONTEND_PATCHES)
+        source = (ROOT / "tools/src" / patch).read_text()
+        additions = "\n".join(line[1:] for line in source.splitlines() if line.startswith("+"))
+        for token in ("lang = _U", "setTrailingIconProvider", "titleWidth",
+                      "Renderer::pushClipRect", "entry.data.trailingCache",
+                      'HelpPrompt("select", _("DOWNLOADS")', "selectedBusy",
+                      "R29StorageView::gameActions(selected)", 'phase != "CANCELLING"'):
+            self.assertIn(token, source)
+        self.assertNotIn('name += " (" + status', additions)
 
     def test_patch_is_required_and_only_formats_projected_games(self):
         patch = "frontend-r29-cloud-indicator.patch"

@@ -49,7 +49,7 @@ def document(snapshot, *, observed, downloads=None, permitted=None):
         root.set("downloads", "pilot" if downloads["available"] and
                  not downloads["handoff_pending"] and downloads["mode"] == "CATALOG" else "paused")
         for job in rows:
-            XML.SubElement(root,"job",id=job["id"],game=job["game"],usb=job["usb_uuid"],
+            XML.SubElement(root,"job",id=job["id"],game=job["game"],usb=job["usb_uuid"],token=job.get("token", ""),
                            phase=job["phase"],title=job.get("title", ""),total=str(job["total_bytes"]),done=str(job["done_bytes"]),
                            held="1" if job["held"] else "0",
                            cancel_requested="1" if job["cancel_requested"] else "0")

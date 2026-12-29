@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.38 · R29-FIX (candidato)
+
+- Acceso a descargas desde el menú de juego y la pantalla de sistemas.
+- Iconos de origen delante del nombre y estado de descarga en una columna independiente.
+- Oculta acciones standalone no aplicables y evita el borde del overlay duplicado de Iconic.
+- Conserva las barreras del piloto y la homologación física pendiente.
+
 ## 1.0.37 · R29 (candidato, descargas desactivadas por defecto)
 
 - Controles de cola y selección USB con reserva e integridad en el supervisor.

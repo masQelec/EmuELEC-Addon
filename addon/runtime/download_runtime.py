@@ -133,12 +133,14 @@ class Pilot:
                        for game, row in navigation.games.items()}
 
     def snapshot(self):
+        from gaming_session import token_for
         snapshot = self.owner.snapshot()
         rows = []
         for job in snapshot["jobs"]:
             row = self.navigation.games.get(job["game"], {}) if job["library"] == self.navigation.library else {}
             title = row.get("title", "")
-            rows.append(dict(job, title=title[:160] if isinstance(title, str) else ""))
+            token = token_for(job["library"], row["platform"], job["game"]) if row.get("platform") else ""
+            rows.append(dict(job, token=token, title=title[:160] if isinstance(title, str) else ""))
         return dict(snapshot, jobs=tuple(rows))
 
     def tick(self):

@@ -12,7 +12,7 @@ import package as pkg
 import iconic_theme_final
 
 ROOT = "script.emuelec.masqelec"
-VERSION = "1.0.37"
+VERSION = "1.0.38"
 BASES = {
     "ng": ("1.0.36", "f2ef98d6670490338bb69c952be3accddd816392379001b091fa10f84399babc"),
     "ne": ("1.0.31", "191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc"),
@@ -53,7 +53,7 @@ def repackage(base, output, arch, frontend_build, es_source, theme_zip):
         raise ValueError("Frontend lacks R29 controls")
     locales = pkg.frontend_locales(es_source)
     locales.pop(pkg.ES_MESSAGES)  # retain target's working private libc locale
-    theme = iconic_theme_final.assets(theme_zip, THEME_SHA)
+    theme = iconic_theme_final.addon_assets(theme_zip, THEME_SHA)
     output.mkdir(parents=True, exist_ok=False)
     out = output / ROOT
     out.mkdir(mode=0o755)

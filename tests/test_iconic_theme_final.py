@@ -33,6 +33,26 @@ class FinalIconic(unittest.TestCase):
         self.assertEqual(final.assets(self.archive, self.write(wrapper="")),
                          result)
 
+    def test_addon_only_removes_system_overlay_not_translation_or_game_overlay(self):
+        background = b"""<theme>
+    <view name="system">
+        <image name="background-art-overlay" extra="true">
+            <path>foreground.webp</path>
+        </image>
+    </view>
+    <view name="basic, detailed, grid">
+        <image name="background-art-overlay" extra="true"><path>dark.webp</path></image>
+    </view>
+</theme>"""
+        digest = self.write({**self.data, "_inc/ui-components/background.xml": background})
+        original = final.assets(self.archive, digest)
+        amended = final.addon_assets(self.archive, digest)
+        key = final.PREFIX + "_inc/ui-components/background.xml"
+        self.assertEqual({k for k in original if original[k] != amended[k]}, {key})
+        self.assertNotIn(b"foreground.webp", amended[key])
+        self.assertIn(b"dark.webp", amended[key])
+        self.assertEqual(original[key], background)
+
     def test_pin_required_and_legacy_refused(self):
         digest = self.write()
         for pin in (None, "", "0" * 64, final.LEGACY_SHA256):

@@ -833,3 +833,11 @@ catalog refresh and save coordination remain pending.
   identity. No cross-origin overwrite or fast-state/config migration.
   Restricted to qualified single-file cartridge engines; see R29 document
   for exclusions. Physical validation and both ABI package gates remain.
+
+### R29-FIX (1.0.38 source candidate)
+Context access independent of download admission; per-game controls, logical
+select/Share download manager, origin prefixes, fixed trailing download column,
+and system-only Iconic foreground seam mitigation. Addon-specific menu guards.
+The authenticated broker, writer/transport pause barrier, offline publication,
+SRAM policy and explicit MASTER pilot remain unchanged. NG/NE compilation and
+physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.

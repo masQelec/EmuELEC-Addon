@@ -1,0 +1,497 @@
+--- a/es-app/src/guis/GuiGameOptions.cpp
++++ b/es-app/src/guis/GuiGameOptions.cpp
+@@ -88,8 +88,30 @@
+ 
+ 	addChild(&mMenu);
+ 
+-	if (R29StorageView::cloud(game))
+-		mMenu.addEntry(_("DOWNLOAD TO USB"), true, [window, game] { R29StorageView::open(window, R29StorageView::token(game)); });
++	const bool addonMode = R29StorageView::addon();
++	const bool cloudGame = R29StorageView::cloud(game);
++	if (cloudGame)
++	{
++		const auto selected = R29StorageView::token(game);
++		if (!selected.empty())
++			mMenu.addEntry(R29StorageView::rowIcon(game).empty() ? _("DOWNLOAD TO USB") : _("MANAGE GAME DOWNLOAD"),
++				true, [window, selected] { R29StorageView::open(window, selected); });
++		const auto actions = R29StorageView::gameActions(selected);
++		// If there are multiple USB jobs, the manager disambiguates by transfer.
++		if (actions.size() == 1)
++		{
++			const auto job = actions.front();
++			mMenu.addEntry(job.held ? _("RESUME DOWNLOAD") : _("PAUSE DOWNLOAD"), false, [window, job] {
++				R29StorageView::action(window, "\"op\":\"r29-hold\",\"id\":\"" + job.id +
++					"\",\"held\":" + (job.held ? "false" : "true"));
++			});
++			mMenu.addEntry(_("CANCEL DOWNLOAD"), false, [window, job] {
++				window->pushGui(new GuiMsgBox(window, _("CANCEL DOWNLOAD?"), _("YES"),
++					[window, job] { R29StorageView::action(window, "\"op\":\"r29-cancel\",\"id\":\"" + job.id + "\""); },
++					_("NO"), nullptr));
++			});
++		}
++	}
+ 
+ 	bool isImageViewer = game->getSourceFileData()->getSystem()->hasPlatformId(PlatformIds::IMAGEVIEWER);
+ 	bool hasManual = ApiSystem::getInstance()->isScriptingSupported(ApiSystem::ScriptId::PDFEXTRACTION) && Utils::FileSystem::exists(game->getMetadata(MetaDataId::Manual));
+@@ -187,6 +209,7 @@
+ 		mMenu.addGroup(_("GAME"));
+ 		
+ #ifdef _ENABLEEMUELEC
++		if (!addonMode)
+ 		mMenu.addEntry(_("SET GAME SPECIFIC SPLASH MEDIA"), false, [this, game]
+ 		{
+ 			const std::string gamePath = game->getPath();
+@@ -290,7 +313,7 @@
+ 			});
+ 		}
+ 
+-		if (game->isNetplaySupported())
++		if (!addonMode && game->isNetplaySupported())
+ 		{
+ 			mMenu.addEntry(_("START A NETPLAY GAME"), false, [window, game, this]
+ 				{
+@@ -349,7 +372,7 @@
+ 			});
+ 		}
+ 
+-		if (UIModeController::getInstance()->isUIModeFull())
++		if (!addonMode && UIModeController::getInstance()->isUIModeFull())
+ 		{
+ 			mMenu.addEntry(isImageViewer ? _("DELETE ITEM") : _("DELETE GAME"), false, [this, game]
+ 			{
+@@ -386,7 +409,7 @@
+ 
+ #ifdef _ENABLEEMUELEC
+ 	std::regex str_expr (".*(disc\\s*\\d)[^\\d]{0,1}.*", std::regex_constants::icase);
+-	if (std::regex_match(game->getName(),str_expr))
++	if (!addonMode && std::regex_match(game->getName(),str_expr))
+ 		mMenu.addEntry(isImageViewer ? _("CREATE MULTIDISC") : _("CREATE MULTIDISC"), false, [this, game]
+ 		{
+ 			mWindow->pushGui(new GuiMsgBox(mWindow, _("THIS WILL CREATE A MULTI-DISC FILE(S)!\nARE YOU SURE?"), _("YES"),
+@@ -497,6 +520,7 @@
+ 	{
+ 		mMenu.addGroup(_("OPTIONS"));
+ 		
++		if (!cloudGame)
+ 		mMenu.addEntry(_("SCRAPE"), false, [this, game]
+ 		{
+ 			ScraperSearchParams scraperParams;
+@@ -518,7 +542,7 @@
+ 			close();
+ 		});
+ 
+-		if (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::ScriptId::EVMAPY) && game->getType() != FOLDER)
++		if (!addonMode && ApiSystem::getInstance()->isScriptingSupported(ApiSystem::ScriptId::EVMAPY) && game->getType() != FOLDER)
+ 		{
+ 			if (game->hasKeyboardMapping())
+ 			{
+@@ -557,12 +581,14 @@
+ 			}
+ 		}
+ 
++		if (!cloudGame) {
+ 		if (game->getType() == FOLDER)
+ 			mMenu.addEntry(_("EDIT FOLDER METADATA"), false, std::bind(&GuiGameOptions::openMetaDataEd, this));
+ 		else
+ 			mMenu.addEntry(_("EDIT THIS GAME'S METADATA"), false, std::bind(&GuiGameOptions::openMetaDataEd, this));
++		}
+ 	}
+-	else if (game->hasKeyboardMapping())
++	else if (!addonMode && game->hasKeyboardMapping())
+ 	{
+ 		mMenu.addEntry(_("VIEW PAD TO KEYBOARD INFORMATION"), false, [this, game]
+ 		{ 
+--- a/es-app/src/guis/R29StorageView.h
++++ b/es-app/src/guis/R29StorageView.h
+@@ -14,6 +14,10 @@
+ #include <locale>
+ #include <sstream>
+ #include <regex>
++#include <chrono>
++#include <map>
++#include <vector>
++#include "utils/StringUtil.h"
+ #include <cstring>
+ #include <sys/socket.h>
+ #include <sys/un.h>
+@@ -23,6 +27,8 @@
+ 
+ namespace R29StorageView
+ {
++    inline bool addon() { return std::getenv("MASQELEC_KODIELEC_MODE") != nullptr; }
++
+     inline const char* path()
+     {
+         if (!std::getenv("MASQELEC_KODIELEC_MODE"))
+@@ -33,7 +39,7 @@
+     inline bool cloud(FileData* game)
+     {
+         const char* catalog = std::getenv("MASQELEC_CATALOG");
+-        if (!path() || !catalog || !game || game->getType() != GAME)
++        if (!addon() || !catalog || !game || game->getType() != GAME)
+             return false;
+         auto* source = game->getSourceFileData();
+         const std::string prefix = std::string(catalog) + "/";
+@@ -66,7 +72,83 @@
+         const auto value = game->getSourceFileData()->getPath();
+         const auto pos = value.find_last_of('/');
+         const auto name = value.substr(pos + 1);
+-        return std::regex_match(name, std::regex("[0-9a-f]{64}\\.game")) ? name.substr(0, 64) : "";
++        static const std::regex pattern("[0-9a-f]{64}\\.game");
++        return std::regex_match(name, pattern) ? name.substr(0, 64) : "";
++    }
++
++    struct JobAction { std::string id; bool held; };
++
++    struct Indicators
++    {
++        std::map<std::string, int> games;
++        std::map<std::string, std::vector<JobAction>> controls;
++        int activity = 0;
++    };
++
++    inline const Indicators& indicators()
++    {
++        using Clock = std::chrono::steady_clock;
++        static Indicators result;
++        static auto next = Clock::time_point::min();
++        const auto now = Clock::now();
++        if (now < next) return result;
++        next = now + std::chrono::seconds(1);
++        result = Indicators{};
++        const char* filename = path();
++        if (!filename) return result;
++        std::ifstream input(filename, std::ios::binary);
++        std::string raw(65537, '\0');
++        input.read(&raw[0], raw.size());
++        raw.resize(static_cast<size_t>(input.gcount()));
++        pugi::xml_document doc;
++        if (raw.empty() || raw.size() > 65536 || !doc.load_buffer(raw.data(), raw.size())) return result;
++        const auto snapshot = doc.child("storage");
++        const auto observed = snapshot.attribute("observed").as_llong();
++        const auto wall = static_cast<long long>(std::time(nullptr));
++        if (snapshot.attribute("version").as_int() != 1 || observed <= 0 ||
++            observed > wall || wall - observed > 30 ||
++            std::string(snapshot.attribute("status").as_string()) != "ok") return result;
++        for (auto job : snapshot.children("job"))
++        {
++            const std::string phase = job.attribute("phase").as_string();
++            const int activity = (phase == "RUNNING" || phase == "PAUSING" || phase == "RECOVERING" ||
++                phase == "CANCELLING") ? 2 : (phase == "QUEUED" || phase == "PAUSED") ? 1 : 0;
++            if (activity > result.activity) result.activity = activity;
++            const std::string key = job.attribute("token").as_string();
++            if (key.size() != 64 || key.find_first_not_of("0123456789abcdef") != std::string::npos) continue;
++            if (activity > result.games[key]) result.games[key] = activity;
++            const std::string id = job.attribute("id").as_string();
++            if (activity && phase != "CANCELLING" && phase != "PAUSING" &&
++                std::string(snapshot.attribute("downloads").as_string()) == "pilot" &&
++                id.size() == 32 && id.find_first_not_of("0123456789abcdef") == std::string::npos)
++                result.controls[key].push_back({id, job.attribute("held").as_bool()});
++        }
++        return result;
++    }
++
++    inline std::string rowIcon(FileData* game)
++    {
++        if (!cloud(game)) return "";
++        const auto& jobs = indicators().games;
++        const auto found = jobs.find(token(game));
++        if (found == jobs.end() || found->second == 0) return "";
++        return found->second == 2 ? _U("\uF019") : _U("\uF017");
++    }
++
++    inline std::vector<JobAction> gameActions(const std::string& selected)
++    {
++        const auto& controls = indicators().controls;
++        const auto found = controls.find(selected);
++        return found == controls.end() ? std::vector<JobAction>{} : found->second;
++    }
++
++    inline std::string activityIcon()
++    {
++        const int active = indicators().activity;
++        if (active == 0) return "";
++        if (active == 2 && (std::chrono::duration_cast<std::chrono::milliseconds>(
++                std::chrono::steady_clock::now().time_since_epoch()).count() / 750) % 2) return "";
++        return _U("\uF019");
+     }
+ 
+     // Existing authenticated local broker only. Never invoke a shell or open
+@@ -96,15 +178,23 @@
+         if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) ||
+             setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout))) { close(fd); return false; }
+         const auto message = "{\"secret\":\"" + secret[1].str() + "\"," + fields + "}\n";
+-        if (send(fd, message.data(), message.size(), MSG_NOSIGNAL) != static_cast<ssize_t>(message.size()))
+-        { close(fd); return false; }
++        size_t sent = 0;
++        while (sent < message.size())
++        {
++            const auto n = send(fd, message.data() + sent, message.size() - sent, MSG_NOSIGNAL);
++            if (n <= 0) { close(fd); return false; }
++            sent += static_cast<size_t>(n);
++        }
+         std::string reply;
+-        char buffer[4097];
+-        // One bounded response. Broker replies with a single JSON frame.
+-        const auto n = recv(fd, buffer, sizeof(buffer), 0);
++        char buffer[1024];
++        while (reply.size() <= 4096 && reply.find('\n') == std::string::npos)
++        {
++            const auto n = recv(fd, buffer, sizeof(buffer), 0);
++            if (n <= 0) break;
++            reply.append(buffer, static_cast<size_t>(n));
++        }
+         close(fd);
+-        if (n <= 0 || n > 4096) return false;
+-        reply.assign(buffer, static_cast<size_t>(n));
++        if (reply.empty() || reply.size() > 4096) return false;
+         return std::regex_match(reply, enqueue ?
+             std::regex(R"rx(\{\s*"id"\s*:\s*"[0-9a-f]{32}"\s*\}\n)rx") :
+             std::regex(R"rx(\{\s*"ok"\s*:\s*true\s*\}\n)rx"));
+@@ -170,7 +260,10 @@
+     {
+         const char* filename = path();
+         if (!filename)
++        {
++            window->pushGui(new GuiMsgBox(window, _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"), _("OK")));
+             return;
++        }
+         std::ifstream input(filename, std::ios::binary);
+         // Bounded local read; no subprocess, socket or synchronous device scan.
+         std::string raw(65537, '\0');
+@@ -198,14 +291,17 @@
+         const bool pilot = state == "pilot";
+         if (!pilot)
+             menu->addEntry(_("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"));
++        bool selectedBusy = false;
+         if (state == "pilot" || state == "paused")
+         {
+             menu->addEntry(_("REFRESH USB LIBRARY"), true, [window] { reload(window); });
+             for (auto job : snapshot.children("job"))
+             {
++                if (!selected.empty() && selected != job.attribute("token").as_string()) continue;
+                 const std::string id = job.attribute("id").as_string();
+                 if (!std::regex_match(id, std::regex("[0-9a-f]{32}"))) continue;
+                 const std::string phase = job.attribute("phase").as_string();
++                if (phase != "COMPLETE" && phase != "FAILED" && phase != "CANCELLED") selectedBusy = true;
+                 const bool held = job.attribute("held").as_bool();
+                 const std::string title = job.attribute("title").as_string();
+                 const std::string status = phase == "QUEUED" ? _("QUEUED") :
+@@ -220,7 +316,7 @@
+                     auto* controls = new GuiSettings(window, _("DOWNLOAD"));
+                     if (phase == "COMPLETE")
+                         controls->addEntry(_("REFRESH USB LIBRARY"), true, [window] { reload(window); });
+-                    else if (pilot && phase != "FAILED" && phase != "CANCELLED")
++                    else if (pilot && phase != "FAILED" && phase != "CANCELLED" && phase != "CANCELLING")
+                     {
+                         controls->addEntry(held ? _("RESUME DOWNLOAD") : _("PAUSE DOWNLOAD"), true,
+                             [window, id, held] { action(window, "\"op\":\"r29-hold\",\"id\":\"" + id +
+@@ -256,7 +352,7 @@
+                 std::string(_("FREE SPACE")) + ": " + free + "\n" +
+                 (volume.attribute("readonly").as_bool() ? _("READ-ONLY STORAGE") :
+                     local ? _("INTERNAL DOWNLOADS DISABLED") : pilot ? _("SPACE WILL BE VERIFIED BEFORE DOWNLOADING") : _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"));
+-            const bool candidate = pilot && !selected.empty() && identity(id) &&
++            const bool candidate = pilot && !selectedBusy && !selected.empty() && identity(id) &&
+                 volume.attribute("candidate").as_bool() && !local;
+             menu->addEntry(label + " · " + free, true, [window, detail, candidate, selected, id] {
+                 if (candidate)
+--- a/es-app/src/views/SystemView.cpp
++++ b/es-app/src/views/SystemView.cpp
+@@ -1,5 +1,6 @@
+ #include "views/SystemView.h"
+ #include <cstdlib>
++#include "guis/R29StorageView.h"
+ 
+ #include "animations/LambdaAnimation.h"
+ #include "guis/GuiMsgBox.h"
+@@ -541,7 +542,8 @@
+ 
+ 		if (config->isMappedTo("select", input))
+ 		{
+-			GuiMenu::openQuitMenu_static(mWindow, true);
++			if (R29StorageView::addon()) R29StorageView::open(mWindow);
++			else GuiMenu::openQuitMenu_static(mWindow, true);
+ 			return true;
+ 		}
+ 
+@@ -922,11 +924,31 @@
+ 		renderInfoBar(trans);
+ 
+ 	renderExtras(trans, minMax.second, INT16_MAX);
++	if (R29StorageView::addon())
++	{
++		const auto icon = R29StorageView::activityIcon();
++		if (!icon.empty())
++		{
++			auto font = Font::get(FONT_SIZE_SMALL);
++			static std::shared_ptr<Font> cachedFont;
++			static std::unique_ptr<TextCache> cache;
++			if (cachedFont != font || !cache)
++			{
++				cache.reset(font->buildTextCache(icon, 0, 0, 0xFFFFFFFF));
++				cachedFont = font;
++			}
++			auto iconTrans = trans;
++			iconTrans.translate(Vector3f(mSize.x() * 0.015f, mSize.y() * 0.94f, 0));
++			Vector2f glowOffset(0, 0);
++			font->renderTextCacheEx(cache.get(), iconTrans, 0, 0, glowOffset, 255);
++		}
++	}
+ }
+ 
+ std::vector<HelpPrompt> SystemView::getHelpPrompts()
+ {
+ 	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
++	if (R29StorageView::addon()) prompts.push_back(HelpPrompt("select", _("DOWNLOADS"), [&] { R29StorageView::open(mWindow); }));
+ 
+ 	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
+ 
+--- a/es-app/src/views/gamelist/BasicGameListView.cpp
++++ b/es-app/src/views/gamelist/BasicGameListView.cpp
+@@ -1,3 +1,4 @@
++#include "guis/R29StorageView.h"
+ #include "views/gamelist/BasicGameListView.h"
+ 
+ #include "utils/FileSystemUtil.h"
+@@ -15,6 +16,7 @@
+ BasicGameListView::BasicGameListView(Window* window, FolderData* root)
+ 	: ISimpleGameListView(window, root), mList(window)
+ {
++	if (R29StorageView::addon()) mList.setTrailingIconProvider(R29StorageView::rowIcon);
+ 	mList.longMouseClick += this;
+ 
+ 	mList.setSize(mSize.x(), mSize.y() * 0.8f);
+--- a/es-app/src/views/gamelist/GameNameFormatter.cpp
++++ b/es-app/src/views/gamelist/GameNameFormatter.cpp
+@@ -247,13 +247,12 @@
+ 		const char* catalog = std::getenv("MASQELEC_CATALOG");
+ 		auto* source = fd->getSourceFileData();
+ 		if (catalog && source && source->getPath().compare(0, std::string(catalog).size() + 1,
+-			std::string(catalog) + "/") == 0 &&
+-			source->getMetadata(MetaDataId::MasqelecSource) == "cloud")
++			std::string(catalog) + "/") == 0)
+ 		{
+-			const auto status = source->getMetadata(MetaDataId::MasqelecStatus);
+-			if (!status.empty())
+-				name += " (" + status + ")";
+-			after.push_back(_U("\uF0C2")); // Font Awesome cloud, existing fallback font.
++			const auto origin = source->getMetadata(MetaDataId::MasqelecSource);
++			if (origin == "cloud") lang = _U("\uF0C2 ") + lang;
++			else if (origin == "usb") lang = _U("\uF287 ") + lang;
++			else if (origin == "local") lang = _U("\uF0A0 ") + lang;
+ 		}
+ 	}
+ 
+--- a/es-core/src/components/TextListComponent.h
++++ b/es-core/src/components/TextListComponent.h
+@@ -8,6 +8,8 @@
+ #include "Log.h"
+ #include "Sound.h"
+ #include <memory>
++#include <functional>
++#include <algorithm>
+ #include "components/ScrollbarComponent.h"
+ #include "Settings.h"
+ #include "Window.h"
+@@ -24,6 +26,8 @@
+ {
+ 	unsigned int colorId;
+ 	std::shared_ptr<TextCache> textCache;
++	std::shared_ptr<TextCache> trailingCache;
++	std::string trailingIcon;
+ 	std::shared_ptr<GuiComponent> itemTemplate;
+ };
+ 
+@@ -35,6 +39,7 @@
+ class TextListComponent : public IList<TextListData, T>
+ {
+ protected:
++	std::function<std::string(const T&)> mTrailingIcon;
+ 	using IList<TextListData, T>::mEntries;
+ 	using IList<TextListData, T>::listUpdate;
+ 	using IList<TextListData, T>::listInput;
+@@ -61,6 +66,7 @@
+ 	using IList<TextListData, T>::isShowing;
+ 	
+ 	TextListComponent(Window* window);
++	void setTrailingIconProvider(std::function<std::string(const T&)> provider) { mTrailingIcon = provider; }
+ 
+ 	bool input(InputConfig* config, Input input) override;
+ 	void update(int deltaTime) override;
+@@ -90,7 +96,10 @@
+ 	{
+ 		mFont = font;
+ 		for (auto it = mEntries.begin(); it != mEntries.end(); it++)
++		{
+ 			it->data.textCache.reset();
++			it->data.trailingCache.reset();
++		}
+ 	}
+ 
+ 	inline void setUppercase(bool uppercase)
+@@ -354,6 +363,8 @@
+ 			else
+ 				entry.data.textCache->setColor(color);
+ 
++			const float trailingWidth = mTrailingIcon ? std::min(font->getHeight(1.0) * 1.8f, mSize.x() * 0.25f) : 0.f;
++			const float titleWidth = mSize.x() - trailingWidth;
+ 			Vector3f offset(0, y, 0);
+ 
+ 			if (mLineCount > 0) // Vertical center
+@@ -365,12 +376,12 @@
+ 				offset[0] = mHorizontalMargin;
+ 				break;
+ 			case ALIGN_CENTER:
+-				offset[0] = (int)((mSize.x() - entry.data.textCache->metrics.size.x()) / 2);
++				offset[0] = (int)((titleWidth - entry.data.textCache->metrics.size.x()) / 2);
+ 				if (offset[0] < mHorizontalMargin)
+ 					offset[0] = mHorizontalMargin;
+ 				break;
+ 			case ALIGN_RIGHT:
+-				offset[0] = (mSize.x() - entry.data.textCache->metrics.size.x());
++				offset[0] = (titleWidth - entry.data.textCache->metrics.size.x());
+ 				offset[0] -= mHorizontalMargin;
+ 				if (offset[0] < mHorizontalMargin)
+ 					offset[0] = mHorizontalMargin;
+@@ -420,6 +431,7 @@
+ 					mSelectorColorGradientHorizontal);
+ 			}
+ 
++			if (mTrailingIcon) Renderer::pushClipRect(Renderer::getScreenRect(trans, Vector2f(titleWidth, mSize.y())));
+ 			font->renderTextCacheEx(entry.data.textCache.get(), drawTrans, mGlowSize, mGlowColor, mGlowOffset, getOpacity());
+ 
+ 			// render currently selected item text again if
+@@ -431,6 +443,24 @@
+ 
+ 				font->renderTextCacheEx(entry.data.textCache.get(), drawTrans, mGlowSize, mGlowColor, mGlowOffset, getOpacity());
+ 			}
++			if (mTrailingIcon)
++			{
++				Renderer::popClipRect();
++				const auto icon = mTrailingIcon(entry.object);
++				if (entry.data.trailingIcon != icon || !entry.data.trailingCache)
++				{
++					entry.data.trailingIcon = icon;
++					entry.data.trailingCache.reset(icon.empty() ? nullptr : font->buildTextCache(icon, 0, 0, color));
++				}
++				if (entry.data.trailingCache)
++				{
++					entry.data.trailingCache->setColor(color);
++					auto iconTrans = trans;
++					iconTrans.translate(Vector3f(titleWidth + (trailingWidth - entry.data.trailingCache->metrics.size.x()) / 2,
++						offset[1], 0));
++					font->renderTextCacheEx(entry.data.trailingCache.get(), iconTrans, mGlowSize, mGlowColor, mGlowOffset, getOpacity());
++				}
++			}
+ 		}
+ 
+ 		y += entrySize;
+@@ -551,7 +581,7 @@
+ 
+ 		// if we're not scrolling and this object's text goes outside our size, marquee it!
+ 		const float textLength = mFont->sizeText(name).x();
+-		const float limit = mSize.x() - mHorizontalMargin * 2;
++		const float limit = mSize.x() - mHorizontalMargin * 2 - (mTrailingIcon ? std::min(mFont->getHeight(1.0) * 1.8f, mSize.x() * 0.25f) : 0.f);
+ 
+ 		if (textLength > limit)
+ 		{

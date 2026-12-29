@@ -862,11 +862,15 @@ class Systemd:
             credentials["native-selection"] = self.usb_service.enter_context(self.native_session.socket())
         try:
             with contextlib.ExitStack() as temporary:
-                if self.admitted_source == "USB":
+                if self.admitted_source in {"USB", "LOCAL", "CLOUD"}:
                     from download_status import storage_status
                     try:
+                        # Display only, even when the session cannot install to USB.
+                        protection = credentials.get(USB_PROTECTION.name)
+                        if protection is None:
+                            protection = usb_protection_snapshot(observed_mounts())
                         storage_view = self.usb_service.enter_context(storage_status(
-                            protection=credentials[USB_PROTECTION.name],
+                            protection=protection,
                             downloads=self.download_pilot.snapshot if self.download_pilot is not None else None,
                             permitted=lambda uuid: not (self.source_preferences or {}).get("usb_uuids")
                                 or uuid in self.source_preferences["usb_uuids"]))
