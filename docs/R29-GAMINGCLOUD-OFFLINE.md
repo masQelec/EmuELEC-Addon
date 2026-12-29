@@ -836,3 +836,16 @@ fingerprints the installed source, not a userdata marker; creating the
 marker alone does not ensure the persistent daemon reloads its provider.
 Follow the Cloud project's controlled admission/reload and publication
 procedure, with no multimedia interruption, before arming EmuELEC.
+
+### FIX4: storage-view handoff across the filtered launcher
+
+The source of the contradictory availability message is the explicit
+`execve(..., env)` in `tools/src/seccomp-launch.c`: it preserves a minimal
+allowlist, not the supervisor's `--setenv=MASQELEC_STORAGE_VIEW` argument.
+FIX4 passes the ephemeral path as a systemd credential `storage-view`,
+then validates and exports it in `frontend.sh`. The mutable XML itself
+is never loaded as an immutable credential. The original security boundary,
+manifest preflight, writer synchronization and backend admission are retained.
+The per-volume informational status uses the same pilot state as the XML root.
+No frontend patch changed: re-use a recorded build whose ABI and all pinned
+patch hashes match `package.frontend_bytes`. Physical proof is still required.

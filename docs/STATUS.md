@@ -890,3 +890,32 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
 - Validate on MASTER NG: play Cloud, USB, and native; exit normally, check
   recent ordering, return to Kodi, restart addon and verify history and
   icons. NE package still requires its preserved/rebuilt base.
+
+### R29-FIX4 (1.0.41 source candidate)
+
+- MASTER NG: both pilot markers and FIX1 negotiation accredited by Cloud; root
+  storage view reported `downloads="pilot"` and a compatible external USB, but
+  the EmulationStation menu still said unavailable. The verified source defect
+  is that `seccomp-launch` explicitly constructs its environment, dropping
+  `MASQELEC_STORAGE_VIEW` supplied by the supervisor via systemd --setenv.
+- Deliver only the session-specific XML *path* via LoadCredential=storage-view.
+  The existing frontend shell validates the bounded /run path and exports it
+  after the filtered exec. The root-owned snapshot continues to be atomically
+  replaced; no bind of a stale file inode, no cached XML in the credential,
+  no change to seccomp, download authority, or Cloud. Log VISIBLE/UNAVAILABLE.
+- Use the same live pilot state for the volume's informational transport
+  status; UNKNOWN_SIZE means authenticated manifest and space preflight are
+  still required. Internal storage is never a download destination.
+- The existing scraper broker admits only writable external USB games on
+  supported platforms; Cloud editorial remains provider-owned. Bulk scraper
+  menu filtering is separate from this transport fix.
+- Frontend patches and ELF binaries are unchanged; reuse the matching NG/NE
+  frontend receipts via repackage-r29.py, with the original accredited bases.
+  Physical retry on MASTER NG, actual download/pause/resume/offline execution,
+  NE package and qualification, and production authorization remain pending.
+- Review environment: 20 directed storage, package, launch and presentation
+  checks passed. Broad comparison: 595 cases before vs 596 after; both have
+  the same 16 error names, one failure name and 16 skips (restricted sockets,
+  missing pinned native source, environment-specific trust/USB fixtures).
+  Ubuntu regression and physical runtime are the release gates; not a full
+  green regression here.

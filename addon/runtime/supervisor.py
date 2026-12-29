@@ -878,7 +878,13 @@ class Systemd:
                     except (OSError, ValueError, RuntimeError):
                         print("R29 STORAGE_VIEW=UNAVAILABLE", flush=True)
                     else:
-                        command.append(f"--setenv=MASQELEC_STORAGE_VIEW={storage_view}")
+                        # seccomp-launch deliberately constructs a minimal environment.
+                        # Pass the path via an immutable unit credential, not SetEnvironment
+                        # (and not a credential containing the changing XML contents).
+                        file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
+                        file.write(str(storage_view) + "\n")
+                        file.flush()
+                        command.append(f"--property=LoadCredential=storage-view:{file.name}")
                 provider = self.mixed_session if self.mixed_session is not None else self.navigation_view
                 navigation = self.navigation_view
                 if (navigation is not None and self.media_gateway is not None

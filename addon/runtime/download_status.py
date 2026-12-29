@@ -29,8 +29,12 @@ def document(snapshot, *, observed, downloads=None, permitted=None, unavailable=
     root = XML.Element("storage", version="1", observed=str(observed),
                        status="unavailable" if snapshot is None else "ok",
                        downloads=unavailable if snapshot is not None else "unavailable")
+    state = unavailable
+    if downloads is not None:
+        state = ("blocked" if not downloads["available"] else
+                 "paused" if downloads["handoff_pending"] or downloads["mode"] != "CATALOG" else "pilot")
     if snapshot is not None:
-        view = destinations(snapshot)
+        view = destinations(snapshot, transport_available=state == "pilot")
         if len(view["usb"]) > MAX_VOLUMES:
             raise ValueError("Too many download destinations")
         for volume in ([view["internal"]] if view["internal"] else []) + view["usb"]:
@@ -48,8 +52,7 @@ def document(snapshot, *, observed, downloads=None, permitted=None, unavailable=
         root.set("completion", completion_generation(downloads))
         if len(rows) > MAX_JOBS:
             raise ValueError("Too many download jobs")
-        root.set("downloads", "blocked" if not downloads["available"] else
-                 "paused" if downloads["handoff_pending"] or downloads["mode"] != "CATALOG" else "pilot")
+        root.set("downloads", state)
         for job in rows:
             XML.SubElement(root,"job",id=job["id"],game=job["game"],usb=job["usb_uuid"],token=job.get("token", ""),
                            phase=job["phase"],title=job.get("title", ""),total=str(job["total_bytes"]),done=str(job["done_bytes"]),

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.41 · R29-FIX4 (candidato)
+
+- Restablece la publicación del estado de almacenamiento en EmulationStation a través de una credencial de la unidad filtrada.
+- El estado por volumen distingue la disponibilidad del piloto de la comprobación pendiente de espacio e integridad.
+- Sin cambios en seccomp, motores, tema, contrato Cloud ni permisos de descarga.
+
 ## 1.0.40 · R29-FIX3 (candidato)
 
 - Un único icono de almacenamiento para USB, ports y memoria interna; nube diferenciada.

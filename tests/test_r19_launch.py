@@ -132,10 +132,17 @@ class Recovery(unittest.TestCase):
                     if arg.startswith("--property=LoadCredential="):
                         name, path = arg.split("=", 2)[2].split(":", 1)
                         self.assertEqual(Path(path).stat().st_mode & 0o777, 0o600)
-                        captured[name] = json.loads(Path(path).read_text())
+                        if name == "storage-view":
+                            captured[name] = Path(path).read_text().strip()
+                        else:
+                            captured[name] = json.loads(Path(path).read_text())
 
+            from contextlib import nullcontext
+            expected_view = "/run/masqelec-storage-view-a1_b2c3d/storage.xml"
             with patch.object(platform, "call", side_effect=unit), patch("supervisor.LOCK_PATH", tmp), \
-                    patch("storage.usb_protection_snapshot", return_value={"fixture": True}):
+                    patch("storage.usb_protection_snapshot", return_value={"fixture": True}), \
+                    patch("download_status.storage_status", return_value=nullcontext(Path(expected_view))):
                 platform.start_frontend()
+            self.assertEqual(captured.pop("storage-view"), expected_view)
             self.assertEqual(captured, {"usb-system-disks": {"fixture": True},
                                         "source-preferences": platform.source_preferences})
