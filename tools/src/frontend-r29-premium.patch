@@ -1,0 +1,821 @@
+diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
+index 9630112..33bedc0 100644
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -1501,7 +1501,7 @@ void GuiMenu::addEntry(const std::string& name, bool add_arrow, const std::funct
+ 
+ 	ComponentListRow row;
+ 
+-	MenuComponent::addMenuIcon(mWindow, row, iconName);
++	MenuComponent::addMenuIcon(mWindow, row, iconName, name);
+ 
+ 	auto text = std::make_shared<TextComponent>(mWindow, name, font, color);
+ 	row.addElement(text, true);
+@@ -1874,7 +1874,7 @@ void GuiMenu::openDeveloperSettings()
+ 	Window *window = mWindow;
+ 
+ 	auto s = new GuiSettings(mWindow, _("FRONTEND DEVELOPER OPTIONS").c_str());
+-	
++
+ 	s->addGroup(_("VIDEO OPTIONS"));
+ 
+ 	// maximum vram
+@@ -2647,6 +2647,18 @@ void GuiMenu::openSystemSettings()
+ 
+ 	if (std::getenv("MASQELEC_KODIELEC_MODE"))
+ 	{
++        // Diagnostic fallback: only expose this in the advanced submenu, never
++        // in the transfer queue. Keep the existing renderer-exit security gate.
++        const char* generation = std::getenv("MASQELEC_R29_GENERATION");
++        if (generation && Utils::FileSystem::exists(generation))
++            s->addEntry(_("ADVANCED"), true, [window] {
++                auto* maintenance = new GuiSettings(window, _("ADVANCED"));
++                maintenance->addEntry(_("REFRESH USB LIBRARY"), true, [window] {
++                    window->pushGui(new GuiMsgBox(window, _("REFRESH USB LIBRARY?"), _("YES"),
++                        [window] { R29StorageView::reload(window); }, _("NO"), nullptr));
++                }, "mqStorage");
++                window->pushGui(maintenance);
++            }, "iconAdvanced");
+ 		s->onFinalize([s, this, window]
+ 		{
+ 			if (s->getVariable("exitreboot") && Settings::getInstance()->getBool("ExitOnRebootRequired"))
+diff --git a/es-app/src/guis/R29StorageView.h b/es-app/src/guis/R29StorageView.h
+index d3d20f0..bc6c2b2 100644
+--- a/es-app/src/guis/R29StorageView.h
++++ b/es-app/src/guis/R29StorageView.h
+@@ -7,6 +7,7 @@
+ #include "LocaleES.h"
+ #include "Window.h"
+ #include "ThemeData.h"
++#include "components/PremiumMenu.h"
+ #include "renderers/Renderer.h"
+ #include <algorithm>
+ #include <pugixml/src/pugixml.hpp>
+@@ -314,6 +315,12 @@ namespace R29StorageView
+             _("DOWNLOAD FAILED");
+     }
+ 
++    inline bool visibleJob(pugi::xml_node job)
++    {
++        const std::string phase = job.attribute("phase").as_string();
++        return job && phase != "COMPLETE" && phase != "CANCELLED";
++    }
++
+     inline bool controllable(pugi::xml_node snapshot, pugi::xml_node job)
+     {
+         const std::string phase = job.attribute("phase").as_string();
+@@ -326,30 +333,37 @@ namespace R29StorageView
+     {
+     public:
+         DownloadRow(Window* window, std::string id) : GuiComponent(window), mId(id),
+-            mTitle(window), mStatus(window), mLeft(window), mRight(window)
++            mTitle(window), mStatus(window), mLeft(window, true), mRight(window, true)
+         {
+             auto theme = ThemeData::getMenuTheme();
+             mTitle.setFont(theme->Text.font);
+-            for (auto* label : {&mStatus, &mLeft, &mRight}) label->setFont(theme->TextSmall.font);
+-            mLeft.setHorizontalAlignment(ALIGN_CENTER);
+-            mRight.setHorizontalAlignment(ALIGN_CENTER);
+-            setSize(1.f, Renderer::getScreenHeight() * .113f);
++            mStatus.setFont(theme->TextSmall.font);
++            mTitle.setMultiLine(TextComponent::MultiLineType::SINGLELINE);
++            mStatus.setMultiLine(TextComponent::MultiLineType::SINGLELINE);
++            mLeft.setAllowFading(false);
++            mRight.setAllowFading(false);
++            setSize(1.f, std::max(Renderer::getScreenHeight() * .113f,
++                theme->Text.font->getLetterHeight() * 3.1f));
+             update(0);
+         }
+ 
+         void onSizeChanged() override
+         {
+             const float w = mSize.x(), h = mSize.y();
+-            mLeft.setPosition(0, 0); mLeft.setSize(w*.23f, h);
+-            mRight.setPosition(w*.77f, 0); mRight.setSize(w*.23f, h);
+-            mTitle.setPosition(w*.25f, h*.02f); mTitle.setSize(w*.50f, h*.38f);
+-            mStatus.setPosition(w*.25f, h*.40f); mStatus.setSize(w*.50f, h*.35f);
++            const float icon = PremiumMenu::iconSize(), gap = PremiumMenu::gap();
++            const float x = icon + gap;
++            const float content = std::max(1.f, w - 2.f * x);
++            mLeft.setPosition(0, (h-icon)*.5f);
++            mRight.setPosition(std::max(0.f, w-icon), (h-icon)*.5f);
++            mTitle.setPosition(x, h*.02f); mTitle.setSize(content, h*.38f);
++            mStatus.setPosition(x, h*.40f); mStatus.setSize(content, h*.35f);
+         }
+ 
+         void setColor(unsigned int color) override
+         {
+             mColor = color;
+-            for (auto* label : {&mTitle, &mStatus, &mLeft, &mRight}) label->setColor(color);
++            mTitle.setColor(color); mStatus.setColor(color);
++            mLeft.setColorShift(color); mRight.setColorShift(color);
+         }
+ 
+         void update(int delta) override
+@@ -360,26 +374,40 @@ namespace R29StorageView
+             auto snap = cachedSnapshot();
+             auto job = snap.find_child_by_attribute("job", "id", mId.c_str());
+             mControls = controllable(snap, job);
+-            if (!job) { mStatus.setText(_("STORAGE INFORMATION UNAVAILABLE")); mLeft.setText(""); mRight.setText(""); return; }
++            if (!visibleJob(job))
++            {
++                mControls = false;
++                mFraction = 0.;
++                mStatus.setText("");
++                changeIcons("", "");
++                return;
++            }
+             const auto done = job.attribute("done").as_ullong(), total = job.attribute("total").as_ullong();
+             mFraction = total ? std::min(1.0, double(done) / double(total)) : 0.;
+             const std::string phase = job.attribute("phase").as_string();
+             const std::string title = job.attribute("title").as_string();
+-            mTitle.setText(title.empty() ? job.attribute("game").as_string() : title);
++            mTitle.setText(title.empty() ? _("UNKNOWN GAME") : title);
+             mStatus.setText(phaseLabel(phase) + " · " + std::to_string(int(mFraction*100)) + "% · " + size(done) + " / " + size(total));
+-            mLeft.setText(mControls ? (job.attribute("held").as_bool() ? _("RESUME") : _("PAUSE")) : "");
+-            mRight.setText(mControls ? _("CANCEL") : "");
++            const bool held = job.attribute("held").as_bool();
++            const std::string statusIcon = phase == "FAILED" ? "alert" :
++                phase == "PAUSED" || phase == "PAUSING" || held ? "pause" :
++                phase == "QUEUED" ? "clock" : phase == "CANCELLING" ? "cancel" : "download";
++            changeIcons(mControls ? (held ? "play" : "pause") : statusIcon,
++                        mControls ? "cancel" : "");
+         }
+ 
+         void render(const Transform4x4f& parent) override
+         {
+             const auto trans = parent * getTransform();
+             Renderer::setMatrix(trans);
+-            const float x = mSize.x()*.25f, y = mSize.y()*.85f, w = mSize.x()*.50f;
++            const float x = PremiumMenu::iconSize() + PremiumMenu::gap();
++            const float y = mSize.y()*.85f, w = std::max(1.f, mSize.x() - 2.f*x);
+             const float h = std::max(3.f, mSize.y()*.07f);
+             Renderer::drawRect(x,y,w,h,(mColor & 0xFFFFFF00) | 0x35);
+             Renderer::drawRect(x,y,float(w*mFraction),h,mColor);
+-            for (auto* label : {&mTitle, &mStatus, &mLeft, &mRight}) label->render(trans);
++            mTitle.render(trans); mStatus.render(trans);
++            if (!mLeftId.empty()) mLeft.render(trans);
++            if (!mRightId.empty()) mRight.render(trans);
+         }
+ 
+         bool input(InputConfig* cfg, Input input) override
+@@ -409,8 +437,23 @@ namespace R29StorageView
+             return {{"left", _("PAUSE / RESUME")}, {"right", _("CANCEL")}};
+         }
+     private:
+-        std::string mId;
+-        TextComponent mTitle, mStatus, mLeft, mRight;
++        void changeIcons(const std::string& left, const std::string& right)
++        {
++            if (left != mLeftId)
++            {
++                mLeftId = left;
++                PremiumMenu::setIcon(mLeft, left);
++            }
++            if (right != mRightId)
++            {
++                mRightId = right;
++                PremiumMenu::setIcon(mRight, right);
++            }
++        }
++
++        std::string mId, mLeftId, mRightId;
++        TextComponent mTitle, mStatus;
++        ImageComponent mLeft, mRight;
+         unsigned int mColor = 0x555555FF;
+         double mFraction = 0.;
+         int mElapsed = 0;
+@@ -442,23 +485,22 @@ namespace R29StorageView
+             auto snapshot = readSnapshot(doc);
+             const std::string state = snapshot.attribute("downloads").as_string();
+             std::string signature = state + (mExpanded ? "1" : "0");
+-            bool busy = false, complete = false;
++            bool busy = false;
+             unsigned jobs = 0;
+             for (auto job : snapshot.children("job"))
+             {
+                 if (!mSelected.empty() && mSelected != job.attribute("token").as_string()) continue;
+                 const std::string id = job.attribute("id").as_string();
+-                if (!std::regex_match(id, std::regex("[0-9a-f]{32}"))) continue;
++                if (!std::regex_match(id, std::regex("[0-9a-f]{32}")) || !visibleJob(job)) continue;
+                 const std::string phase = job.attribute("phase").as_string();
+-                busy |= phase != "COMPLETE" && phase != "FAILED" && phase != "CANCELLED";
+-                complete |= phase == "COMPLETE";
++                busy |= phase != "FAILED";
+                 signature += id; ++jobs;
+             }
+             for (auto volume : snapshot.children("volume"))
+                 if (std::string(volume.attribute("id").as_string()) != "internal")
+                     signature += std::string(volume.attribute("id").as_string()) +
+                         volume.attribute("free").as_string() + volume.attribute("candidate").as_string();
+-            signature += busy ? "B" : complete ? "C" : "-";
++            signature += busy ? "B" : "-";
+             if (signature == mSignature) return;
+             mSignature = signature;
+             const auto previous = getMenu().getList()->getSelectedUserData();
+@@ -470,17 +512,18 @@ namespace R29StorageView
+                 state == "disabled" ? _("DOWNLOAD PILOT NOT ENABLED") :
+                 state == "usb-required" ? _("DOWNLOADS REQUIRE USB SESSION") :
+                 state == "paused" ? _("DOWNLOADS TEMPORARILY PAUSED") : _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE");
+-            if (!pilot) addEntry(unavailable);
+-            getMenu().addEntry(std::string(mExpanded ? "− " : "+ ") + _("DOWNLOADS") + " (" + std::to_string(jobs) + ")",
+-                false, [this] { mExpanded = !mExpanded; mSignature.clear(); }, "", false, false, "downloads", false);
+-            int focus = -1;
++            if (!pilot) addEntry(unavailable, false, nullptr, "mqAlert");
++            int focus = previous == "downloads" ? getMenu().size() : -1;
++            getMenu().addEntry(_("DOWNLOADS") + " (" + std::to_string(jobs) + ")",
++                false, [this] { mExpanded = !mExpanded; mSignature.clear(); },
++                mExpanded ? "mqExpand" : "mqCollapse", false, false, "downloads", false);
+             if (mExpanded)
+             {
+                 for (auto job : snapshot.children("job"))
+                 {
+                     if (!mSelected.empty() && mSelected != job.attribute("token").as_string()) continue;
+                     const std::string id = job.attribute("id").as_string();
+-                    if (!std::regex_match(id, std::regex("[0-9a-f]{32}"))) continue;
++                    if (!std::regex_match(id, std::regex("[0-9a-f]{32}")) || !visibleJob(job)) continue;
+                     ComponentListRow row;
+                     auto cell = std::make_shared<DownloadRow>(window,id);
+                     row.addElement(cell,true);
+@@ -489,16 +532,16 @@ namespace R29StorageView
+                     getMenu().addRow(row,false,false,id);
+                 }
+             }
++            if (mExpanded && snapshot && !jobs)
++                getMenu().addEntry(_("NO ACTIVE DOWNLOADS"), false, nullptr, "mqInfo", false, false, "empty-downloads", false);
+             addGroup(_("USB STORAGE"));
+-            if (mSelected.empty() && snapshot)
+-                addEntry(_("REFRESH USB LIBRARY"), true, [window] { reload(window); });
+             unsigned usb = 0;
+             for (auto volume : snapshot.children("volume"))
+             {
+                 const std::string id = volume.attribute("id").as_string();
+                 if (id == "internal" || !identity(id)) continue;
+                 ++usb;
+-                const std::string label = "USB " + std::to_string(usb) + " · " + id.substr(id.size() > 8 ? id.size()-8 : 0);
++                const std::string label = "USB " + std::to_string(usb);
+                 const auto free = size(volume.attribute("free").as_ullong());
+                 const std::string detail = label + "\n" + volume.attribute("filesystem").as_string() + "\n" +
+                     std::string(_("TOTAL SPACE")) + ": " + size(volume.attribute("total").as_ullong()) + "\n" +
+@@ -506,16 +549,21 @@ namespace R29StorageView
+                     _("FREE SPACE") + ": " + free;
+                 const auto selected = mSelected;
+                 const bool candidate = pilot && !busy && !selected.empty() && volume.attribute("candidate").as_bool();
++                if (id == previous) focus = getMenu().size();
+                 getMenu().addEntry(label + " · " + free,true,[window,detail,candidate,selected,id] {
+                     if (candidate)
+                         window->pushGui(new GuiMsgBox(window, detail + "\n" + _("DOWNLOAD TO THIS USB?"), _("YES"),
+                             [window,selected,id] { action(window,"\"op\":\"r29-enqueue\",\"token\":\"" +
+                                 selected + "\",\"uuid\":\"" + id + "\"",true); }, _("NO"), nullptr));
+                     else window->pushGui(new GuiMsgBox(window,detail,_("OK")));
+-                },"",false,false,id,false);
++                },"mqUSB",false,false,id,false);
+             }
+-            if (!usb) addEntry(_("NO COMPATIBLE USB STORAGE"));
++            if (!usb) addEntry(_("NO COMPATIBLE USB STORAGE"), false, nullptr, "mqInfo");
+             updateSize();
++            // Keep the selected row by identity. If it disappeared, prefer the
++            // queue header rather than accidentally selecting another download.
++            if (focus < 0 && !previous.empty())
++                focus = pilot ? 0 : 1;
+             getMenu().getList()->setCursorIndex(focus >= 0 ? focus : std::max(0,std::min(cursor,getMenu().size()-1)));
+         }
+         std::string mSelected, mSignature;
+diff --git a/es-core/src/components/HelpComponent.cpp b/es-core/src/components/HelpComponent.cpp
+index 8614728..d75fcdf 100644
+--- a/es-core/src/components/HelpComponent.cpp
++++ b/es-core/src/components/HelpComponent.cpp
+@@ -1,4 +1,5 @@
+ #include "components/HelpComponent.h"
++#include "components/PremiumMenu.h"
+ 
+ #include "components/ComponentGrid.h"
+ #include "components/ImageComponent.h"
+@@ -105,7 +106,11 @@ void HelpComponent::updateGrid()
+ 
+ 		auto label = InputConfig::buttonLabel(it->first);
+ 
+-		if (mStyle.iconMap.find(label) != mStyle.iconMap.end() && ResourceManager::getInstance()->fileExists(mStyle.iconMap[label]))
++		if (PremiumMenu::enabled() && it->first == BUTTON_BACK)
++			icon->setImage(PremiumMenu::path("circle"));
++		else if (PremiumMenu::enabled() && it->first == BUTTON_OK)
++			icon->setImage(PremiumMenu::path("cross"));
++		else if (mStyle.iconMap.find(label) != mStyle.iconMap.end() && ResourceManager::getInstance()->fileExists(mStyle.iconMap[label]))
+ 			icon->setImage(mStyle.iconMap[label]);
+ 		else
+ 			icon->setImage(getIconTexture(label.c_str()));
+diff --git a/es-core/src/components/MenuComponent.cpp b/es-core/src/components/MenuComponent.cpp
+index 9de5982..6c11945 100644
+--- a/es-core/src/components/MenuComponent.cpp
++++ b/es-core/src/components/MenuComponent.cpp
+@@ -1,4 +1,5 @@
+ #include "components/MenuComponent.h"
++#include "components/PremiumMenu.h"
+ #include "components/ButtonComponent.h"
+ #include "components/MultiLineMenuEntry.h"
+ #include "TextToSpeech.h"
+@@ -125,8 +126,21 @@ void MenuComponent::addTab(const std::string label, const std::string value, boo
+ 		mTabs->addTab(label, value, setCursorHere);
+ }
+ 
+-void MenuComponent::addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName)
++void MenuComponent::addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName, const std::string& label)
+ {
++    if (PremiumMenu::enabled())
++    {
++        auto theme = ThemeData::getMenuTheme();
++        auto icon = std::make_shared<ImageComponent>(window, true);
++        PremiumMenu::setIcon(*icon, PremiumMenu::iconFor(iconName, label));
++        icon->setAllowFading(false);
++        icon->setColorShift(theme->Text.color);
++        row.addElement(icon, false);
++        auto spacer = std::make_shared<GuiComponent>(window);
++        spacer->setSize(PremiumMenu::gap(), 0);
++        row.addElement(spacer, false);
++        return;
++    }
+ 	if (iconName.empty())
+ 		return;
+ 		
+@@ -174,13 +188,34 @@ void MenuComponent::addMenuIcon(Window* window, ComponentListRow& row, const std
+ 	}
+ }
+ 
++void MenuComponent::addRow(const ComponentListRow& row, bool setCursorHere, bool doUpdateSize, const std::string& userData)
++{
++    ComponentListRow decorated = row;
++    if (PremiumMenu::enabled() && row.selectable && !row.group && !row.elements.empty())
++    {
++        const auto& leading = EsLocale::isRTL() ? row.elements.back() : row.elements.front();
++        auto label = std::dynamic_pointer_cast<TextComponent>(leading.component);
++        if (label && leading.resize_width)
++        {
++            ComponentListRow prefix;
++            addMenuIcon(mWindow, prefix, "", label->getText());
++            if (EsLocale::isRTL())
++                decorated.elements.insert(decorated.elements.end(), prefix.elements.begin(), prefix.elements.end());
++            else
++                decorated.elements.insert(decorated.elements.begin(), prefix.elements.begin(), prefix.elements.end());
++        }
++    }
++    mList->addRow(decorated, setCursorHere, true, userData);
++    if (doUpdateSize) updateSize();
++}
++
+ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr<GuiComponent>& comp, const std::function<void()>& func, const std::string& iconName, bool setCursorHere)
+ {
+ 	auto theme = ThemeData::getMenuTheme();
+ 
+ 	ComponentListRow row;
+ 
+-	addMenuIcon(mWindow, row, iconName);
++	addMenuIcon(mWindow, row, iconName, label);
+ 
+ 	auto text = std::make_shared<TextComponent>(mWindow, Utils::String::toUpper(label), theme->Text.font, theme->Text.color);
+ 	row.addElement(text, true);
+@@ -203,7 +238,7 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
+ 
+ 	ComponentListRow row;
+ 
+-	addMenuIcon(mWindow, row, iconName);
++	addMenuIcon(mWindow, row, iconName, label);
+ 
+ 	if (!description.empty())
+ 	{
+@@ -234,7 +269,7 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
+ 	// populate the list
+ 	ComponentListRow row;
+ 
+-	addMenuIcon(mWindow, row, iconName);
++	addMenuIcon(mWindow, row, iconName, name);
+ 
+ 	auto text = std::make_shared<TextComponent>(mWindow, name, font, color);
+ 	row.addElement(text, true);
+diff --git a/es-core/src/components/MenuComponent.h b/es-core/src/components/MenuComponent.h
+index a698e6f..dc260bb 100644
+--- a/es-core/src/components/MenuComponent.h
++++ b/es-core/src/components/MenuComponent.h
+@@ -30,7 +30,7 @@ public:
+ 
+ 	inline void setUpdateType(ComponentListFlags::UpdateType updateType) { mList->setUpdateType(updateType); }
+ 
+-	inline void addRow(const ComponentListRow& row, bool setCursorHere = false, bool doUpdateSize = true, const std::string& userData = "") { mList->addRow(row, setCursorHere, true, userData); if (doUpdateSize) updateSize(); }
++	void addRow(const ComponentListRow& row, bool setCursorHere = false, bool doUpdateSize = true, const std::string& userData = "");
+ 	inline void clear() { mList->clear(); }
+ 
+ 	void addWithLabel(const std::string& label, const std::shared_ptr<GuiComponent>& comp, const std::function<void()>& func = nullptr, const std::string& iconName = "", bool setCursorHere = false);
+@@ -77,7 +77,7 @@ public:
+ 
+ 	std::shared_ptr<ComponentList> getList() { return mList; };
+ 	
+-	static void addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName);
++	static void addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName, const std::string& label = "");
+ 
+ 	void addTab(const std::string label, const std::string value = "", bool setCursorHere = false);
+ 	inline void setOnTabIndexChanged(const std::function<void()>& callback) { mOnTabIndexChanged = callback; };
+diff --git a/es-core/src/components/PremiumMenu.h b/es-core/src/components/PremiumMenu.h
+new file mode 100644
+index 0000000..d4a3ccd
+--- /dev/null
++++ b/es-core/src/components/PremiumMenu.h
+@@ -0,0 +1,372 @@
++#pragma once
++// Original, bundled masQelec outline icons. Theme supplies the foreground color.
++// No assets or fonts downloaded at runtime; standalone UI is left untouched.
++#include "components/ImageComponent.h"
++#include "ThemeData.h"
++#include "LocaleES.h"
++#include "utils/StringUtil.h"
++#include <algorithm>
++#include <cstdlib>
++#include <map>
++
++namespace PremiumMenu
++{
++    inline bool enabled() { return std::getenv("MASQELEC_KODIELEC_MODE") != nullptr; }
++    inline float iconSize() { return std::max(12.f, ThemeData::getMenuTheme()->Text.font->getLetterHeight() * 1.15f); }
++    inline float gap() { return std::max(6.f, iconSize() * .40f); }
++    inline std::string path(const std::string& id) { return ":/masqelec-menu/" + id + ".svg"; }
++
++    inline void setIcon(ImageComponent& image, const std::string& id)
++    {
++        image.setImage(id.empty() ? "" : path(id));
++        image.setResize(iconSize(), iconSize());
++    }
++
++    inline std::string iconFor(const std::string& iconName, const std::string& label)
++    {
++        static const std::map<std::string,std::string> named = {
++            {"iconGames","game"}, {"iconControllers","controller"}, {"iconUI","palette"},
++            {"iconSound","sound"}, {"iconNetwork","network"}, {"iconAdvanced","sliders"},
++            {"iconScraper","scraper"}, {"iconUpdates","download"}, {"iconSystem","settings"},
++            {"iconQuit","exit"}, {"iconEmuelec","game"}, {"audio","sound"},
++            {"keyboard","keyboard"}, {"joystick","controller"}, {"mouse","controller"},
++            {"unknown","settings"}, {"mqStorage","storage"}, {"mqQueue","queue"},
++            {"mqExpand","chevron-down"}, {"mqCollapse","chevron-right"}, {"mqUSB","usb"},
++            {"mqInfo","info"}, {"mqAlert","alert"}, {"mqDownload","download"}
++        };
++        // Specific labels take precedence over a generic legacy icon (e.g. Information
++        // uses iconSystem in the original UI). Cache the translated names per locale.
++        static const std::pair<const char*, const char*> source[] = {
++            {"ACCESS GAME OPTIONS WITH NORTH BUTTON", "game"},
++            {"ACTIVATE WIIMOTE WITH IR-SENSORBAR", "controller"},
++            {"ADD RETROARCH ARGUMENTS", "chip"},
++            {"ADD TO CUSTOM COLLECTION...", "grid"},
++            {"ADVANCED GAME OPTIONS", "game"},
++            {"AI GAME TRANSLATION", "language"},
++            {"ALWAYS SHOW BOOT VIDEO", "video"},
++            {"ASYNC IMAGE LOADING", "image"},
++            {"AUDIO DEVICE", "sound"},
++            {"AUDIO OUTPUT", "sound"},
++            {"AUDIO PROFILE", "sound"},
++            {"AUTO CONFIG ADVANCEMAME GAMEPAD", "controller"},
++            {"AUTO CONFIG DOLPHIN GAMEPAD", "controller"},
++            {"AUTO CONFIG DUCKSTATION GAMEPAD", "controller"},
++            {"AUTO CONFIG FLYCAST GAMEPAD", "controller"},
++            {"AUTO CONFIG MUPEN64PLUS GAMEPAD", "controller"},
++            {"AUTO CONFIG PPSSPPSDL GAMEPAD", "controller"},
++            {"AUTO CONFIG YABASANSHIRO GAMEPAD", "controller"},
++            {"AUTO FRAME DELAY", "performance"},
++            {"AUTO SAVE/LOAD", "save"},
++            {"AUTO SAVE/LOAD ON GAME LAUNCH", "save"},
++            {"AUTOCONFIGURE CONTROLLERS", "controller"},
++            {"BACKUP USER DATA", "save"},
++            {"BEZEL", "video"},
++            {"BEZEL (16:9)", "video"},
++            {"BOTTOM BORDER", "video"},
++            {"BRIGHTNESS", "video"},
++            {"BUILD IMAGE CACHE", "image"},
++            {"BUTTON LED COLOR", "palette"},
++            {"CANCEL DOWNLOAD", "cancel"},
++            {"CAROUSEL TRANSITIONS", "grid"},
++            {"CHANGE SCREEN LAYOUT", "video"},
++            {"CHECK BIOS FILES BEFORE RUNNING A GAME", "chip"},
++            {"CHECK FOR UPDATES", "refresh"},
++            {"CLEAN GAMELISTS & REMOVE UNUSED MEDIA", "trash"},
++            {"CLEAR CACHES", "trash"},
++            {"CLOUD BACKUP SETTINGS AND GAME SAVES", "save"},
++            {"CLOUD DOWNLOADS CURRENTLY UNAVAILABLE", "alert"},
++            {"CLOUD RESTORE SETTINGS AND GAME SAVES", "save"},
++            {"COLORIZATION", "palette"},
++            {"COMPLETE QUIT MENU", "exit"},
++            {"CONFIGURE INPUT", "controller"},
++            {"CONFIGURE SPLASH OPTIONS", "palette"},
++            {"CONNECT WIIMOTE(S)", "controller"},
++            {"CONTENT DOWNLOADER", "download"},
++            {"CONTROL EMULATIONSTATION WITH FIRST JOYSTICK ONLY", "controller"},
++            {"CREATE A SUPPORT FILE", "file"},
++            {"CREATE NEW DYNAMIC COLLECTION", "grid"},
++            {"CUSTOM .PNG IMAGE PATH", "image"},
++            {"CUSTOM MENU SCROLL SOUND", "sound"},
++            {"DANGER ZONE", "warning"},
++            {"DECORATION SET", "video"},
++            {"DECORATIONS", "video"},
++            {"DEFAULT GRID SIZE", "grid"},
++            {"DEFAULT YOUTUBE SEARCH WORD", "search"},
++            {"DELAY BETWEEN TRIES", "clock"},
++            {"DELETE COLLECTION", "trash"},
++            {"DELETE REMAP", "trash"},
++            {"DEVICE TO FORMAT", "trash"},
++            {"DISPLAY SONG TITLES", "music"},
++            {"DOWNLOAD PILOT NOT ENABLED", "lock"},
++            {"DOWNLOAD TO USB", "download"},
++            {"DOWNLOADS", "queue"},
++            {"DOWNLOADS REQUIRE USB SESSION", "usb"},
++            {"DOWNLOADS TEMPORARILY PAUSED", "pause"},
++            {"EDIT DYNAMIC COLLECTION FILTERS", "grid"},
++            {"EDIT FOLDER METADATA", "edit"},
++            {"EDIT PADTOKEY PROFILE", "edit"},
++            {"EDIT REMAP", "edit"},
++            {"EDIT THIS GAME'S METADATA", "edit"},
++            {"EMULATED WIIMOTES", "controller"},
++            {"EMULATOR SETTINGS", "chip"},
++            {"ENABLE BLUETOOTH", "bluetooth"},
++            {"ENABLE CLOUD SAVE", "save"},
++            {"ENABLE GAME FILTERING", "filter"},
++            {"ENABLE HID JOYSTICK DRIVERS", "controller"},
++            {"ENABLE MAX PERFORMANCE", "performance"},
++            {"ENABLE NAVIGATION SOUNDS", "sound"},
++            {"ENABLE PS3 CONTROLLER SUPPORT", "controller"},
++            {"ENABLE RA BEZELS", "video"},
++            {"ENABLE RA SPLASH", "palette"},
++            {"ENABLE SSH", "network"},
++            {"ENABLE VIDEO PREVIEW AUDIO", "sound"},
++            {"ENABLE WIFI", "network"},
++            {"ENFORCE SECURITY", "lock"},
++            {"EXTERNAL MOUNT OPTIONS", "storage"},
++            {"Emulator", "chip"},
++            {"FAST SHUTDOWN SYSTEM", "exit"},
++            {"FIND ALL GAMES WITH NETPLAY/ACHIEVEMENTS", "star"},
++            {"FIND SIMILAR GAMES...", "search"},
++            {"FORCE MOUNT NOW", "storage"},
++            {"FORCE SMALL SCREEN THEMING", "video"},
++            {"FORCE UPDATE", "download"},
++            {"FORMAT", "trash"},
++            {"FORMAT A DISK", "trash"},
++            {"FORMAT NOW", "trash"},
++            {"FRONTEND MUSIC", "music"},
++            {"FULL SCREEN MENUS", "video"},
++            {"GAME ASPECT RATIO", "video"},
++            {"GAME COLLECTION SETTINGS", "grid"},
++            {"GAME LAUNCH TRANSITION", "video"},
++            {"GAME MEDIAS DURING FAST SCROLLING", "image"},
++            {"GAME SETTINGS", "game"},
++            {"GAMELIST VIEW STYLE", "palette"},
++            {"GAMES TO SCRAPE FOR", "scraper"},
++            {"HIDE EMULATIONSTATION WHEN RUNNING A GAME", "eye"},
++            {"HIDE GAME", "eye"},
++            {"HIDE SORTNAMES IN GAMELIST", "grid"},
++            {"HOSTNAME", "network"},
++            {"IGNORE LEADING ARTICLES WHEN SORTING", "sort"},
++            {"IGNORE MULTI-FILE DISK CONTENT (CUE/GDI/CCD/M3U)", "storage"},
++            {"IGNORE RECENTLY SCRAPED GAMES", "scraper"},
++            {"IMAGE SOURCE", "image"},
++            {"INCREMENTAL SAVESTATES", "save"},
++            {"INFORMATION", "info"},
++            {"INSTALL ON A NEW DISK", "storage"},
++            {"INTEGER SCALING (OVERSCALE)", "video"},
++            {"INTEGER SCALING (PIXEL PERFECT)", "video"},
++            {"INTERNAL RESOLUTION", "video"},
++            {"INTERNAL VIDEO OPTIONS", "video"},
++            {"INTERNET STATUS", "network"},
++            {"INVERT AXIS FOR ADVANCEMAME ", "controller"},
++            {"IP ADDRESS", "network"},
++            {"LANGUAGE (REGION)", "language"},
++            {"LATENCY REDUCTION", "performance"},
++            {"LAUNCH SCREENSAVER", "video"},
++            {"LAUNCH THIS GAME AT STARTUP", "game"},
++            {"LED BRIGHTNESS", "video"},
++            {"LEFT BORDER", "video"},
++            {"LOCAL BACKUP EMUELEC CONFIGS", "save"},
++            {"LOG LEVEL", "file"},
++            {"LOGO SOURCE", "image"},
++            {"LOWER MUSIC WHEN PLAYING VIDEO", "music"},
++            {"MANAGE GAME DOWNLOAD", "download"},
++            {"MANUAL", "file"},
++            {"MENU FONT SCALE", "palette"},
++            {"MISSING BIOS CHECK", "chip"},
++            {"MULTIMEDIA KEYS", "sound"},
++            {"MULTISCREENS", "video"},
++            {"MUSIC VOLUME", "sound"},
++            {"NATIVE VIDEO", "video"},
++            {"NETPLAY SETTINGS", "network"},
++            {"NETWORK SETTINGS", "network"},
++            {"NO ACTIVE DOWNLOADS", "info"},
++            {"NO COMPATIBLE USB STORAGE", "info"},
++            {"ON-SCREEN HELP", "video"},
++            {"ON-SCREEN KEYBOARD", "keyboard"},
++            {"ONLY PLAY SYSTEM-SPECIFIC MUSIC FOLDER", "music"},
++            {"OPTIMIZE IMAGES VRAM USE", "performance"},
++            {"OPTIMIZE VIDEO VRAM USAGE", "video"},
++            {"OTHER FILTERS", "filter"},
++            {"OVERCLOCK", "warning"},
++            {"OVERSCAN", "video"},
++            {"OVERWRITE DESCRIPTIONS", "file"},
++            {"PARSE GAMELISTS ONLY", "grid"},
++            {"PASSWORD", "lock"},
++            {"PAUSE DOWNLOAD", "pause"},
++            {"PAUSE ON TRANSLATED SCREEN", "pause"},
++            {"PER SYSTEM ADVANCED CONFIGURATION", "sliders"},
++            {"PLAY ONLY SONGS FROM YOUR FAVORITES PLAYLIST", "star"},
++            {"PLAY SYSTEM-SPECIFIC MUSIC", "music"},
++            {"PLAYER PASSWORD", "lock"},
++            {"POWER LED COLOR", "power"},
++            {"POWER SAVING MODE", "power"},
++            {"PREFERED REGION", "language"},
++            {"PRELOAD METADATA MEDIA ON BOOT", "scraper"},
++            {"PRELOAD UI ELEMENTS ON BOOT", "refresh"},
++            {"PUBLICLY ANNOUNCE GAME", "game"},
++            {"Persistent Autoshutdown", "exit"},
++            {"QUIT", "exit"},
++            {"QUIT EMULATIONSTATION", "exit"},
++            {"RANDOMIZE BOOT VIDEO", "video"},
++            {"REBOOT FROM NAND", "power"},
++            {"REBOOT TO USB", "power"},
++            {"REDETECT ALL GAMES' LANG/REGION", "refresh"},
++            {"REMOVE CURRENT SONG FROM THE FAVORITES PLAYLIST", "star"},
++            {"RESET CUSTOMIZATIONS", "warning"},
++            {"RESET EMUELEC SCRIPTS AND BINARIES TO DEFAULT", "warning"},
++            {"RESET FILE EXTENSIONS", "warning"},
++            {"RESET FILTERS", "warning"},
++            {"RESET GAMELISTS USAGE DATA", "warning"},
++            {"RESET RETROARCH CONFIG TO DEFAULT", "warning"},
++            {"RESET SYSTEM TO DEFAULT CONFIG", "warning"},
++            {"RESTART EMULATIONSTATION", "refresh"},
++            {"RESTART SYSTEM", "refresh"},
++            {"RESUME DOWNLOAD", "play"},
++            {"RETROACHIEVEMENT SETTINGS", "star"},
++            {"RETROACHIEVEMENTS", "star"},
++            {"RETROARCH LOGGING", "file"},
++            {"RETROARCH MENU", "chip"},
++            {"RETROARCH MENU DRIVER", "chip"},
++            {"RETROARCH MIDI", "chip"},
++            {"RETRY TIMES", "clock"},
++            {"RETURN TO KODI", "exit"},
++            {"RGA SCALING", "video"},
++            {"RIGHT BORDER", "video"},
++            {"ROOT PASSWORD", "lock"},
++            {"RUMBLE STRENGTH", "controller"},
++            {"RUN-AHEAD FRAMES", "performance"},
++            {"Reboot to CoreELEC", "power"},
++            {"SAVE CURRENT SONG TO THE FAVORITES PLAYLIST", "star"},
++            {"SAVE METADATA ON EXIT", "save"},
++            {"SAVE STATES", "save"},
++            {"SCRAPE", "scraper"},
++            {"SCRAPE CARTRIDGE", "scraper"},
++            {"SCRAPE FROM", "scraper"},
++            {"SCRAPE TITLESHOT", "scraper"},
++            {"SCRAPE XML PATH", "scraper"},
++            {"SCRAPER", "scraper"},
++            {"SCREEN READER (TEXT TO SPEECH)", "sound"},
++            {"SCREEN ROTATION", "video"},
++            {"SCREENSAVER SETTINGS", "video"},
++            {"SEARCH FOR LOCAL ART", "search"},
++            {"SECURITY", "lock"},
++            {"SELECT EMULATOR", "chip"},
++            {"SELECT RANDOM GAME", "game"},
++            {"SELECTION OF FAVORITE SONGS", "star"},
++            {"SET CUSTOM SPLASH EXIT MEDIA FILE", "palette"},
++            {"SET CUSTOM SPLASH LOADING MEDIA FILE", "palette"},
++            {"SET GAME SPECIFIC SPLASH MEDIA", "palette"},
++            {"SET RANDOM SPLASH LOADING MEDIA FOLDER", "palette"},
++            {"SHADER SET", "video"},
++            {"SHADERS SET", "video"},
++            {"SHOW '..' PARENT FOLDER", "folder"},
++            {"SHOW BATTERY STATUS", "eye"},
++            {"SHOW CLOCK", "clock"},
++            {"SHOW CLOCK IN 12-HOUR FORMAT", "clock"},
++            {"SHOW CONTROLLER OVERLAYS", "controller"},
++            {"SHOW FAVORITES ON TOP", "star"},
++            {"SHOW FILENAMES INSTEAD", "eye"},
++            {"SHOW FOLDERS", "folder"},
++            {"SHOW FOLDERS FIRST", "folder"},
++            {"SHOW FRAMERATE", "video"},
++            {"SHOW GUN ICON", "eye"},
++            {"SHOW HIDDEN FILES", "eye"},
++            {"SHOW MANUAL ICON", "file"},
++            {"SHOW NETWORK INDICATOR", "network"},
++            {"SHOW OVERLAY WHEN VOLUME CHANGES", "sound"},
++            {"SHOW REGION FLAG", "language"},
++            {"SHOW RETROACHIEVEMENTS ICON", "star"},
++            {"SHOW RETROARCH FPS", "video"},
++            {"SHOW SAVESTATE ICON", "save"},
++            {"SHOW SAVESTATE MANAGER", "save"},
++            {"SHOW SPINNER ICON", "eye"},
++            {"SHOW TATTOO OVER BEZEL", "video"},
++            {"SHOW TRACKBALL ICON", "eye"},
++            {"SHOW WHEEL ICON", "eye"},
++            {"SHUTDOWN AFTER INACTIVITY", "exit"},
++            {"SHUTDOWN SYSTEM", "exit"},
++            {"SMOOTH GAMES (BILINEAR FILTERING)", "video"},
++            {"SONG TITLE DISPLAY DURATION", "music"},
++            {"SORT GAMES BY", "sort"},
++            {"SOUND SETTINGS", "sound"},
++            {"SPLASH EXIT DURATION", "clock"},
++            {"SPLASH EXIT OPTION", "palette"},
++            {"SPLASH LOAD PLATFORMS AND ROMS", "palette"},
++            {"SPLASH LOADING DURATION", "clock"},
++            {"SPLASH LOADING OPTION", "palette"},
++            {"SPLASH SETTING", "palette"},
++            {"START A NETPLAY GAME", "network"},
++            {"START AT BOOT", "power"},
++            {"START RETROARCH", "chip"},
++            {"STATUS LED", "info"},
++            {"STOP LAUNCHING THIS GAME AT STARTUP", "game"},
++            {"STORAGE AND DOWNLOADS", "storage"},
++            {"STORAGE DEVICE", "storage"},
++            {"STORAGE INFORMATION UNAVAILABLE", "alert"},
++            {"STRETCH BEZELS (4K & ULTRAWIDE)", "video"},
++            {"SWITCH CONFIRM & CANCEL BUTTONS IN EMULATIONSTATION", "controller"},
++            {"SYSTEM SETTINGS", "settings"},
++            {"SYSTEM VOLUME", "sound"},
++            {"TARGET LANGUAGE", "language"},
++            {"THE BEZEL PROJECT", "video"},
++            {"THEME", "palette"},
++            {"THEME CONFIGURATION", "palette"},
++            {"THEME FONT SCALE", "palette"},
++            {"THEME SET", "palette"},
++            {"THEMES", "palette"},
++            {"TIME ZONE", "clock"},
++            {"TIMEZONE", "clock"},
++            {"TOP BORDER", "video"},
++            {"UNHIDE GAME", "eye"},
++            {"UNLOCK USER INTERFACE MODE", "lock"},
++            {"UPDATE GAMELISTS", "refresh"},
++            {"UPDATE TYPE", "download"},
++            {"UPDATES & DOWNLOADS", "download"},
++            {"USB SCRAPER", "scraper"},
++            {"USB STORAGE", "usb"},
++            {"USE OMX PLAYER (HARDWARE ACCELERATED)", "video"},
++            {"USER INTERFACE MODE", "palette"},
++            {"USER INTERFACE SETTINGS", "palette"},
++            {"Use HLE BIOS", "chip"},
++            {"VARIABLE REFRESH RATE", "video"},
++            {"VERTICAL ASPECT RATIO", "video"},
++            {"VIDEO", "video"},
++            {"VIDEO FILTER", "video"},
++            {"VIDEO MODE", "video"},
++            {"VIDEO OUTPUT", "video"},
++            {"VIEW CUSTOMIZATION", "grid"},
++            {"VIEW FULLSCREEN VIDEO", "video"},
++            {"VIEW GAME MAGAZINE", "file"},
++            {"VIEW GAME MANUAL", "file"},
++            {"VIEW GAME MAP", "file"},
++            {"VIEW GAME MEDIA", "image"},
++            {"VIEW PAD TO KEYBOARD INFORMATION", "keyboard"},
++            {"VIEW THIS GAME'S ACHIEVEMENTS", "star"},
++            {"VIEW USER MANUAL", "file"},
++            {"VIEWER PASSWORD", "lock"},
++            {"VIRTUAL KEYBOARD", "keyboard"},
++            {"VRAM LIMIT", "performance"},
++            {"VSYNC", "video"},
++            {"WIFI KEY", "network"},
++            {"WIFI SSID", "network"},
++        };
++        static std::map<std::string,std::string> localized;
++        static std::string language;
++        const char* env = std::getenv("LANGUAGE");
++        const std::string current = env ? env : "";
++        if (localized.empty() || current != language)
++        {
++            localized.clear();
++            language = current;
++            for (const auto& entry : source)
++                localized.emplace(Utils::String::toUpper(_(entry.first)), entry.second);
++        }
++        // Explicit new icon roles are never overridden by a title or a translation.
++        const auto namedIcon = named.find(iconName);
++        if (iconName.compare(0, 2, "mq") == 0 && namedIcon != named.end()) return namedIcon->second;
++        const auto found = localized.find(Utils::String::toUpper(label));
++        if (found != localized.end()) return found->second;
++        return namedIcon != named.end() ? namedIcon->second : "settings";
++    }
++}
+diff --git a/es-core/src/guis/GuiMsgBox.cpp b/es-core/src/guis/GuiMsgBox.cpp
+index 50b2e84..1c17185 100644
+--- a/es-core/src/guis/GuiMsgBox.cpp
++++ b/es-core/src/guis/GuiMsgBox.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "components/ButtonComponent.h"
+ #include "components/MenuComponent.h"
++#include "components/PremiumMenu.h"
+ #include "components/ImageComponent.h"
+ #include "resources/ResourceManager.h"
+ #include "LocaleES.h"
+@@ -72,6 +73,15 @@ GuiMsgBox::GuiMsgBox(Window* window, const std::string& text,
+ 		break;
+ 	}
+ 
++	// Keep existing dialog semantics and layout; unify only their visual family.
++	if (PremiumMenu::enabled() && !imageFile.empty())
++	{
++		if (imageFile == ":/question.svg") imageFile = PremiumMenu::path("question");
++		else if (imageFile == ":/warning.svg") imageFile = PremiumMenu::path("warning");
++		else if (imageFile == ":/alert.svg") imageFile = PremiumMenu::path("alert");
++		else imageFile = PremiumMenu::path("info");
++	}
++
+ 	if (!imageFile.empty() && ResourceManager::getInstance()->fileExists(imageFile) && !Renderer::isSmallScreen())
+ 	{
+ 		mImage = std::make_shared<ImageComponent>(window);

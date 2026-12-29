@@ -57,7 +57,10 @@ def document(snapshot, *, observed, downloads=None, permitted=None, unavailable=
             previous = current.get(identity)
             if previous is None or previous["phase"] in TERMINAL or job["phase"] not in TERMINAL:
                 current[identity] = job
-        rows = tuple(current.values())
+        # Terminal history stays in the durable owner journal. Completion still
+        # changes the separately published generation used for catalog refresh.
+        rows = tuple(job for job in current.values()
+                     if job["phase"] not in {"COMPLETE", "CANCELLED"})
         root.set("completion", completion_generation(downloads))
         if len(rows) > MAX_JOBS:
             raise ValueError("Too many download jobs")

@@ -943,3 +943,46 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   offline download directories are excluded in both UI and provider allowlist.
   The existing session-scoped scraper allowlist is not broadened on hotplug.
 - NG/NE builds and physical validation still required; no production enablement.
+
+### R29-FIX6 / R29-UI (1.0.43 source candidate)
+
+- MASTER NG user reports that cancelled transfers remain in the download list,
+  the UUID fragment is unnecessary, and the menu has inconsistent spacing and
+  no uniform icon family.
+- Read-only publication now excludes confirmed COMPLETE and CANCELLED rows only
+  after exact content/destination deduplication. CANCELLING, PAUSING, PAUSED,
+  RUNNING, QUEUED and FAILED are retained. The persistent owner journal and
+  completion generation remain unchanged; the native manager also rejects
+  terminal rows if reading an older snapshot.
+- The download header expands/collapses, with a specific empty state for a
+  valid snapshot. USB labels are USB 1, USB 2, etc.; UUIDs remain internal
+  selection keys. Preserve cursor identity when the queue or USB inventory
+  changes; fall back to the queue header when a selected row disappears.
+- Remove manual refresh from the download manager, retaining it only under
+  System settings > Advanced as a diagnostic fallback in an admitted refresh
+  session. The existing automatic completion refresh remains in force.
+- Fifty original 24x24 monochrome SVGs are tracked under
+  addon/bin/resources/masqelec-menu. The common MenuComponent paths, custom
+  text-first menu rows, download manager, modal dialog icons and help footer
+  share a fixed icon column, theme foreground/selection colors, and scalable
+  padding. Default roles are semantic for 313 translated static menu labels;
+  dynamic/unclassified text rows use a neutral settings icon. Standalone
+  mode and independently implemented custom screens are not redesigned.
+  Back is an outline circle; accept is a cross. Download pause/resume and cancel
+  retain existing actions and use stable left/right icon columns.
+- No Cloud protocol, mount, journal, scraper admission, launch barrier,
+  engine registry policy or production marker changes.
+- Remaining functional work: true in-memory single-game replacement and
+  automatic library hotplug reconciliation. Existing Lifecycle.peer(library=True)
+  rejects maintenance while the renderer is active; a live delta must use a
+  separately authenticated, renderer-safe publication and preserve FileData/
+  collection references. Do not weaken this gate or simply call reloadAllGames
+  and claim incremental support. The existing safe renderer-exit refresh is
+  retained. Failed tasks are shown; retry remains through the existing game
+  download action, not a new queue-row dismissal/ retry protocol.
+- Review environment: all previous 17 frontend patches applied to the
+  individually Git-blob-verified pinned source files; new patch applies.
+  153 download tests (2 skipped) and 27 R29 tests passed, including package
+  fixture and SVG/terminal-state checks. AF_UNIX is restricted in this
+  environment; Ubuntu full regression, NG/NE builds, physical UI and controlled
+  download/USB validation remain mandatory. No production or CLIENT rollout.
