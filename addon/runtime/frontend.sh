@@ -158,6 +158,10 @@ EOF
 marker=$runtime/r09-a6-pilot-handoff
 [ ! -e "$marker" ] && [ ! -L "$marker" ] || exit 2
 export MASQELEC_PILOT_HANDOFF=$marker
+refresh_marker=$runtime/r29-catalog-refresh
+[ ! -e "$refresh_marker" ] && [ ! -L "$refresh_marker" ] || exit 2
+export MASQELEC_R29_REFRESH=$refresh_marker
+export MASQELEC_R29_GENERATION=$runtime/r29-catalog-generation
 unset MASQELEC_FRONTEND_PID MASQELEC_PILOT_RESUME
 unset MASQELEC_CATALOG MASQELEC_CATALOG_RESUME
 if [ "$mode" != --diagnostic ]; then
@@ -189,10 +193,25 @@ while :; do
         exit "$status"
     fi
     printf 'A6 ES_EXIT %s pid=%s\n' "$(cut -d' ' -f1 /proc/uptime)" "$frontend"
+    refresh_requested=0
+    if [ -n "${refresh_marker:-}" ] && { [ -e "$refresh_marker" ] || [ -L "$refresh_marker" ]; }; then
+        [ "$mode" = USB ] && [ -f "$refresh_marker" ] && [ ! -L "$refresh_marker" ] &&
+            [ ! -e "$marker" ] && [ ! -L "$marker" ] || exit 2
+        refresh_token=$(head -c 65 "$refresh_marker")
+        case "$refresh_token" in
+            '') refresh_token=refresh ;;
+            *[!0-9a-f]*) exit 2 ;;
+            *) [ "${#refresh_token}" = 64 ] || exit 2 ;;
+        esac
+        rm -- "$refresh_marker"
+        refresh_requested=1
+    fi
     if [ "${mode:-}" = USB ] || [ "${mode:-}" = LOCAL ]; then
         # The ES renderer has exited and no game/Kodi renderer is active.
         # Show the next phase BEFORE the potentially slow USB commit.
-        if [ -f "$marker" ] && [ ! -L "$marker" ]; then
+        if [ "$refresh_requested" = 1 ]; then
+            :
+        elif [ -f "$marker" ] && [ ! -L "$marker" ]; then
             /usr/bin/python3 -IB "$root/runtime/arcade_progress.py" PREPARING_GAME || :
         elif [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
             /usr/bin/python3 -IB "$root/runtime/arcade_progress.py" RETURNING || :
@@ -206,6 +225,14 @@ while :; do
             printf 'R15 USB_COMMIT_FAILED status=%s\n' "$status"
             exit "$status"
         fi
+    fi
+    if [ "$refresh_requested" = 1 ]; then
+        /usr/bin/python3 -IB "$dispatch" prepare
+        export MASQELEC_VISUAL_HANDOFF=resume
+        # A nonempty sentinel selects the existing no-splash path; it is not a game.
+        export MASQELEC_CATALOG_RESUME="$refresh_token"
+        splash=''
+        continue
     fi
     if [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
         exit 0

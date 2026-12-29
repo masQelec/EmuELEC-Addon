@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.37 · R29 (candidato, descargas desactivadas por defecto)
+
+- Controles de cola y selección USB con reserva e integridad en el supervisor.
+- Refresco del catálogo al terminar una instalación, en un límite seguro de renderizado.
+- Tema Iconic ES traducido manualmente; importación exacta del ZIP.
+- Pendiente de homologación bilateral, sin activación en CLIENTES.
+
 ## 1.0.36 · R28-FIX (candidato)
 
 - Configuración nativa persistente compartida con el dispatcher en addon_data.

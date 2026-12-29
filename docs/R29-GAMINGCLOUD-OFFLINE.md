@@ -696,3 +696,51 @@ claim, rejection of foreign peers, pending-claim ownership, renderer
 PID reuse, legacy broker and private-free progress projection. An
 actual Unix socket roundtrip test is present and must run on Ubuntu.
 No physical deployment, new version or NG/NE package.
+
+### R29-B12 — native controls and renderer-safe library refresh (1.0.37 candidate)
+
+The explicit MASTER pilot now has native actions via the existing authenticated
+USB broker, with no new service, socket or Cloud contract: select a USB,
+enqueue a trusted catalog token, inspect progress, pause/resume and cancel.
+The snapshot is read-only and selection is advisory until the owner validates
+the authenticated manifest, UUID, mount identity and reservation. A short
+bounded UI request can report an uncertain response; the queue remains the
+authority. No background transport is activated by packaging.
+
+The host rebuilds the broker's admitted USB/GBA mapping at dispatcher prepare
+after checking the real process/renderer boundary. An already connected USB
+that received its first ordinary ROM directory becomes visible at the next
+projection. The native idle catalog checks a completion generation, defers
+while a menu or launch is active, and requests a controlled renderer restart.
+The wrapper commits user data first, projects the ordinary library and resumes
+without replaying the cold splash, restoring the selected catalog token when
+possible. An explicit refresh is also offered. The root owner remains the
+only authorized downloader; the marker merely requests a catalog reload.
+The legacy NE path does not import NG-only Cloud runtime modules just to check
+whether the optional marker exists.
+
+The ordinary USB save namespace is preserved and no existing save is
+overwritten. **Cross-origin SRAM fallback/alias routing is not yet attached to
+both production launch paths**; the tested identity and fallback helpers must
+not be advertised as integrated. The catalog currently preserves USB and Cloud
+rows as separate origins, rather than deleting an unproven remote alias.
+Ports and formats outside the authenticated offline plan are not admitted.
+Live progress is a bounded snapshot refreshed when the menu is reopened;
+the native request itself may wait up to the socket timeout. Native C++ was
+patch-context checked, not cross-compiled here. No physical device was changed.
+
+Review environment: 148 download tests (146 passed, 2 skipped); full 579
+cases, 1 failure, 16 errors and 16 skipped, identical failure/error names to
+the prior B11 baseline (missing pinned sources and restricted AF_UNIX among
+the causes). Two synthetic package tests passed. Real Ubuntu regression and
+ARM build remain the release gate.
+
+`tools/prepare-r29.sh` builds both pinned frontends, validates the exact
+manually translated Iconic ZIP, and repackages the preserved NG 1.0.36 base
+without rebuilding unrelated native engines. It accepts the independently
+hashed original NE 1.0.31 ZIP only if recovered. The repackager refuses
+unknown bases and changes to authenticated engines, and verifies the final
+theme bytes. No ZIP has been generated from real inputs in the review
+environment. The pilot marker must remain absent until the remaining
+integration and physical validation are complete; no MASTER or CLIENT
+production enablement.

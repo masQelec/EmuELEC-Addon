@@ -2,6 +2,7 @@
 """Read-only, session-bound storage publication by the existing supervisor."""
 from contextlib import contextmanager
 import os
+import hashlib
 from pathlib import Path
 import tempfile
 from threading import Event, Thread
@@ -16,7 +17,12 @@ MAX_DOCUMENT = 64 * 1024
 INTERVAL = 10
 
 
-def document(snapshot, *, observed, downloads=None):
+def completion_generation(downloads):
+    complete = sorted(row["id"] for row in downloads["jobs"] if row["phase"] == "COMPLETE")
+    return hashlib.sha256("\n".join(complete).encode("ascii")).hexdigest()
+
+
+def document(snapshot, *, observed, downloads=None, permitted=None):
     """No mount paths, device nodes, credentials or installation authority."""
     root = XML.Element("storage", version="1", observed=str(observed),
                        status="unavailable" if snapshot is None else "ok",
@@ -29,19 +35,22 @@ def document(snapshot, *, observed, downloads=None):
             XML.SubElement(root, "volume", id=volume["id"], filesystem=volume["filesystem"],
                            total=str(volume["total_bytes"]), used=str(volume["used_bytes"]),
                            free=str(volume["free_bytes"]), status=volume["status"],
-                           readonly="1" if volume["readonly"] else "0")
+                           readonly="1" if volume["readonly"] else "0",
+                           candidate="1" if volume["id"] != "internal" and not volume["readonly"]
+                           and (permitted is None or permitted(volume["id"])) else "0")
     if downloads is not None:
         # Only the trusted owner provides this projection. No credentials,
         # request identifiers from Cloud, paths or mutation permissions.
         from download_queue import MAX_JOBS
         rows = downloads["jobs"]
+        root.set("completion", completion_generation(downloads))
         if len(rows) > MAX_JOBS:
             raise ValueError("Too many download jobs")
         root.set("downloads", "pilot" if downloads["available"] and
                  not downloads["handoff_pending"] and downloads["mode"] == "CATALOG" else "paused")
         for job in rows:
             XML.SubElement(root,"job",id=job["id"],game=job["game"],usb=job["usb_uuid"],
-                           phase=job["phase"],total=str(job["total_bytes"]),done=str(job["done_bytes"]),
+                           phase=job["phase"],title=job.get("title", ""),total=str(job["total_bytes"]),done=str(job["done_bytes"]),
                            held="1" if job["held"] else "0",
                            cancel_requested="1" if job["cancel_requested"] else "0")
     raw = XML.tostring(root, encoding="utf-8")
@@ -63,13 +72,13 @@ def publish(path, raw):
             temp.unlink(missing_ok=True)
 
 
-def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, downloads=None):
+def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, downloads=None, permitted=None):
     while not done.is_set():
         # Stamp at the START of observation, not after a slow device probe.
         observed = int(clock())
         try:
             raw = document(observe(), observed=observed,
-                           downloads=downloads() if downloads is not None else None)
+                           downloads=downloads() if downloads is not None else None, permitted=permitted)
         except (OSError, ValueError, RuntimeError):
             raw = document(None, observed=observed)
         if done.is_set():
@@ -83,7 +92,7 @@ def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, download
 
 
 @contextmanager
-def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=None):
+def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=None, permitted=None):
     """Use a single existing supervisor thread; never mount or write USB.
 
     A slow/broken USB probe cannot delay frontend startup or session teardown.
@@ -97,7 +106,7 @@ def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=N
         publish(path, document(None, observed=int(time.time())))
         directory.chmod(0o755)
         done = Event()
-        worker = Thread(target=refresh, args=(path, observe, done), kwargs={"downloads":downloads}, daemon=True)
+        worker = Thread(target=refresh, args=(path, observe, done), kwargs={"downloads":downloads,"permitted":permitted}, daemon=True)
         worker.start()
         try:
             yield path

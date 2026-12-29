@@ -1,0 +1,257 @@
+--- a/es-app/src/guis/R29StorageView.h
++++ b/es-app/src/guis/R29StorageView.h
+@@ -13,6 +13,13 @@
+ #include <iomanip>
+ #include <locale>
+ #include <sstream>
++#include <regex>
++#include <cstring>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <fcntl.h>
++#include <unistd.h>
++#include "utils/Platform.h"
+ 
+ namespace R29StorageView
+ {
+@@ -45,7 +52,121 @@
+         return result.str();
+     }
+ 
+-    inline void open(Window* window)
++    inline bool identity(const std::string& value)
++    {
++        return std::regex_match(value, std::regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,95}"));
++    }
++
++    inline std::string token(FileData* game)
++    {
++        const char* catalog = std::getenv("MASQELEC_CATALOG");
++        if (!catalog || !game || !game->getSourceFileData()) return "";
++        if (game->getSourceFileData()->getPath().compare(0, std::strlen(catalog) + 1,
++                std::string(catalog) + "/") != 0) return "";
++        const auto value = game->getSourceFileData()->getPath();
++        const auto pos = value.find_last_of('/');
++        const auto name = value.substr(pos + 1);
++        return std::regex_match(name, std::regex("[0-9a-f]{64}\\.game")) ? name.substr(0, 64) : "";
++    }
++
++    // Existing authenticated local broker only. Never invoke a shell or open
++    // external URLs. A timeout is uncertain: the user can check the queue.
++    inline bool request(const std::string& fields, bool enqueue)
++    {
++        std::ifstream input("/run/credentials/masqelec-retro-frontend.service/usb-persistence", std::ios::binary);
++        std::string raw(65537, '\0');
++        input.read(&raw[0], raw.size());
++        raw.resize(static_cast<size_t>(input.gcount()));
++        std::smatch secret, endpoint;
++        if (raw.size() > 65536 ||
++            !std::regex_search(raw, secret, std::regex(R"rx("secret"\s*:\s*"([0-9a-f]{64})")rx")) ||
++            !std::regex_search(raw, endpoint, std::regex(R"rx("socket"\s*:\s*"(/run/masqelec-retro-usb-[0-9a-f]{16})")rx")) ||
++            !std::regex_search(raw, std::regex(R"rx("download_pilot"\s*:\s*true)rx")))
++            return false;
++        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
++        if (fd < 0) return false;
++        sockaddr_un address{};
++        address.sun_family = AF_UNIX;
++        const auto socketPath = endpoint[1].str();
++        if (socketPath.size() >= sizeof(address.sun_path)) { close(fd); return false; }
++        std::memcpy(address.sun_path, socketPath.c_str(), socketPath.size() + 1);
++        if (connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
++            fcntl(fd, F_SETFL, 0) != 0) { close(fd); return false; }
++        timeval timeout{3, 0};
++        if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) ||
++            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout))) { close(fd); return false; }
++        const auto message = "{\"secret\":\"" + secret[1].str() + "\"," + fields + "}\n";
++        if (send(fd, message.data(), message.size(), MSG_NOSIGNAL) != static_cast<ssize_t>(message.size()))
++        { close(fd); return false; }
++        std::string reply;
++        char buffer[4097];
++        // One bounded response. Broker replies with a single JSON frame.
++        const auto n = recv(fd, buffer, sizeof(buffer), 0);
++        close(fd);
++        if (n <= 0 || n > 4096) return false;
++        reply.assign(buffer, static_cast<size_t>(n));
++        return std::regex_match(reply, enqueue ?
++            std::regex(R"rx(\{\s*"id"\s*:\s*"[0-9a-f]{32}"\s*\}\n)rx") :
++            std::regex(R"rx(\{\s*"ok"\s*:\s*true\s*\}\n)rx"));
++    }
++
++    inline void action(Window* window, const std::string& fields, bool enqueue = false)
++    {
++        const bool ok = request(fields, enqueue);
++        window->pushGui(new GuiMsgBox(window, ok ? _("DOWNLOAD REQUEST ACCEPTED") :
++            _("DOWNLOAD REQUEST NOT CONFIRMED - CHECK THE QUEUE"), _("OK")));
++    }
++
++    inline bool completionChanged()
++    {
++        const char* filename = path();
++        const char* seen = std::getenv("MASQELEC_R29_GENERATION");
++        if (!filename || !seen) return false;
++        std::ifstream input(filename, std::ios::binary);
++        std::string raw(65537, '\0');
++        input.read(&raw[0], raw.size());
++        raw.resize(static_cast<size_t>(input.gcount()));
++        pugi::xml_document doc;
++        if (raw.empty() || raw.size() > 65536 || !doc.load_buffer(raw.data(), raw.size())) return false;
++        const auto snapshot = doc.child("storage");
++        const auto now = static_cast<long long>(std::time(nullptr));
++        const auto observed = snapshot.attribute("observed").as_llong();
++        std::string generation = snapshot.attribute("completion").as_string();
++        if (snapshot.attribute("version").as_int() != 1 ||
++            std::string(snapshot.attribute("status").as_string()) != "ok" ||
++            observed <= 0 || observed > now || now - observed > 30 ||
++            !std::regex_match(generation, std::regex("[0-9a-f]{64}"))) return false;
++        std::ifstream previous(seen);
++        std::string baseline;
++        std::getline(previous, baseline);
++        return std::regex_match(baseline, std::regex("[0-9a-f]{64}")) && baseline != generation;
++    }
++
++    inline void reload(Window* window, const std::string& selected = "")
++    {
++        const char* marker = std::getenv("MASQELEC_R29_REFRESH");
++        if (!marker) return;
++        int fd = ::open(marker, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
++        if (fd < 0)
++        {
++            window->pushGui(new GuiMsgBox(window, _("CATALOG REFRESH UNAVAILABLE"), _("OK")));
++            return;
++        }
++        if (!selected.empty())
++        {
++            const auto payload = selected + "\n";
++            if (write(fd, payload.data(), payload.size()) != static_cast<ssize_t>(payload.size()))
++            {
++                close(fd);
++                unlink(marker);
++                return;
++            }
++        }
++        close(fd);
++        Utils::Platform::quitES(Utils::Platform::QuitMode::QUIT);
++    }
++
++    inline void open(Window* window, std::string selected = "")
+     {
+         const char* filename = path();
+         if (!filename)
+@@ -73,8 +194,46 @@
+         }
+ 
+         auto* menu = new GuiSettings(window, _("STORAGE AND DOWNLOADS"));
+-        menu->addEntry(_("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"), false,
+-            [window] { window->pushGui(new GuiMsgBox(window, _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"), _("OK"))); });
++        const std::string state = snapshot.attribute("downloads").as_string();
++        const bool pilot = state == "pilot";
++        if (!pilot)
++            menu->addEntry(_("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"));
++        if (state == "pilot" || state == "paused")
++        {
++            menu->addEntry(_("REFRESH USB LIBRARY"), true, [window] { reload(window); });
++            for (auto job : snapshot.children("job"))
++            {
++                const std::string id = job.attribute("id").as_string();
++                if (!std::regex_match(id, std::regex("[0-9a-f]{32}"))) continue;
++                const std::string phase = job.attribute("phase").as_string();
++                const bool held = job.attribute("held").as_bool();
++                const std::string title = job.attribute("title").as_string();
++                const std::string status = phase == "QUEUED" ? _("QUEUED") :
++                    phase == "RUNNING" ? _("DOWNLOADING") : phase == "PAUSING" ? _("PAUSING DOWNLOAD") :
++                    phase == "PAUSED" ? _("PAUSED") : phase == "RECOVERING" ? _("RECOVERING DOWNLOAD") :
++                    phase == "COMPLETE" ? _("DOWNLOAD COMPLETE") : phase == "CANCELLED" ? _("CANCELLED") :
++                    phase == "CANCELLING" ? _("CANCELLING DOWNLOAD") : _("DOWNLOAD FAILED");
++                const std::string detail = (title.empty() ? std::string(job.attribute("game").as_string()) : title) + " · " +
++                    status + " · " + size(job.attribute("done").as_ullong()) + " / " +
++                    size(job.attribute("total").as_ullong());
++                menu->addEntry(detail, true, [window, id, phase, held, pilot] {
++                    auto* controls = new GuiSettings(window, _("DOWNLOAD"));
++                    if (phase == "COMPLETE")
++                        controls->addEntry(_("REFRESH USB LIBRARY"), true, [window] { reload(window); });
++                    else if (pilot && phase != "FAILED" && phase != "CANCELLED")
++                    {
++                        controls->addEntry(held ? _("RESUME DOWNLOAD") : _("PAUSE DOWNLOAD"), true,
++                            [window, id, held] { action(window, "\"op\":\"r29-hold\",\"id\":\"" + id +
++                                "\",\"held\":" + (held ? "false" : "true")); });
++                        controls->addEntry(_("CANCEL DOWNLOAD"), true, [window, id] {
++                            window->pushGui(new GuiMsgBox(window, _("CANCEL DOWNLOAD?"), _("YES"),
++                                [window, id] { action(window, "\"op\":\"r29-cancel\",\"id\":\"" + id + "\""); }, _("NO")));
++                        });
++                    }
++                    window->pushGui(controls);
++                });
++            }
++        }
+         bool internal = false;
+         unsigned usb = 0;
+         for (auto volume : snapshot.children("volume"))
+@@ -96,9 +255,16 @@
+                 std::string(_("USED SPACE")) + ": " + size(volume.attribute("used").as_ullong()) + "\n" +
+                 std::string(_("FREE SPACE")) + ": " + free + "\n" +
+                 (volume.attribute("readonly").as_bool() ? _("READ-ONLY STORAGE") :
+-                    local ? _("INTERNAL DOWNLOADS DISABLED") : _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"));
+-            menu->addEntry(label + " · " + free, true, [window, detail] {
+-                window->pushGui(new GuiMsgBox(window, detail, _("OK")));
++                    local ? _("INTERNAL DOWNLOADS DISABLED") : pilot ? _("SPACE WILL BE VERIFIED BEFORE DOWNLOADING") : _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE"));
++            const bool candidate = pilot && !selected.empty() && identity(id) &&
++                volume.attribute("candidate").as_bool() && !local;
++            menu->addEntry(label + " · " + free, true, [window, detail, candidate, selected, id] {
++                if (candidate)
++                    window->pushGui(new GuiMsgBox(window, detail + "\n" + _("DOWNLOAD TO THIS USB?"), _("YES"),
++                        [window, selected, id] { action(window, "\"op\":\"r29-enqueue\",\"token\":\"" +
++                            selected + "\",\"uuid\":\"" + id + "\"", true); }, _("NO")));
++                else
++                    window->pushGui(new GuiMsgBox(window, detail, _("OK")));
+             });
+         }
+         if (!internal)
+--- a/es-app/src/guis/GuiGameOptions.cpp
++++ b/es-app/src/guis/GuiGameOptions.cpp
+@@ -89,7 +89,7 @@
+ 	addChild(&mMenu);
+ 
+ 	if (R29StorageView::cloud(game))
+-		mMenu.addEntry(_("STORAGE AND DOWNLOADS"), true, [window] { R29StorageView::open(window); });
++		mMenu.addEntry(_("DOWNLOAD TO USB"), true, [window, game] { R29StorageView::open(window, R29StorageView::token(game)); });
+ 
+ 	bool isImageViewer = game->getSourceFileData()->getSystem()->hasPlatformId(PlatformIds::IMAGEVIEWER);
+ 	bool hasManual = ApiSystem::getInstance()->isScriptingSupported(ApiSystem::ScriptId::PDFEXTRACTION) && Utils::FileSystem::exists(game->getMetadata(MetaDataId::Manual));
+--- a/es-app/src/views/ViewController.cpp
++++ b/es-app/src/views/ViewController.cpp
+@@ -6,6 +6,7 @@
+ #include "animations/LaunchAnimation.h"
+ #include "animations/MoveCameraAnimation.h"
+ #include "guis/GuiMenu.h"
++#include "guis/R29StorageView.h"
+ #include "views/gamelist/DetailedGameListView.h"
+ #include "views/gamelist/IGameListView.h"
+ #include "views/gamelist/GridGameListView.h"
+@@ -1011,6 +1012,27 @@
+ 		playViewTransition(false); 
+ 	}
+ 
++    // Only at an idle, top-level catalog view; no live gamelist mutation.
++    if (std::getenv("MASQELEC_R29_GENERATION"))
++    {
++        static Uint32 checkedR29 = 0;
++        const auto nowR29 = SDL_GetTicks();
++        if (nowR29 - checkedR29 >= 2000 && !mLockInput && !GuiComponent::isLaunchTransitionRunning
++            && mWindow->peekGui() == this && !ThreadedScraper::isRunning() && !ThreadedHasher::isRunning())
++        {
++            checkedR29 = nowR29;
++            if (R29StorageView::completionChanged())
++            {
++                std::string selected;
++                if (getViewMode() == GAME_LIST)
++                    if (auto* system = getSelectedSystem())
++                        selected = R29StorageView::token(getGameListView(system)->getCursor());
++                R29StorageView::reload(mWindow, selected);
++                return;
++            }
++        }
++    }
++
+ 	if (C13Native::configuredPath("MASQELEC_C13_CLIENT_VIEW"))
+ 	{
+ 		static std::string loaded;

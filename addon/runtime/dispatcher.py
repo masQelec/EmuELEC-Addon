@@ -774,6 +774,16 @@ def main():
 
         if CREDS.is_file():
             usb_credential = read_profile(CREDS, CREDS.parent)
+            if action in {"prepare", "commit", "run"} and usb_credential.get("download_pilot") is True:
+                from download_runtime import library_capabilities
+                usb_credential = library_capabilities(usb_credential, refresh=action == "prepare")
+                if action == "prepare":
+                    from download_runtime import TOKEN as DOWNLOAD_TOKEN
+                    completion = usb_credential["completion"]
+                    if not DOWNLOAD_TOKEN.fullmatch(completion):
+                        raise ValueError("Invalid catalog completion generation")
+                    durable_replace(run_dir / "r29-catalog-generation", (completion + "\n").encode("ascii"))
+                    available = sources(settings, admitted, protection=protection)
         available = usb_capabilities(available, usb_credential)
     mixed = None
     if admitted == "USB" and (root / "runtime/gaming_catalog.py").is_file():

@@ -46,6 +46,22 @@ class DownloadStatus(unittest.TestCase):
         snapshot["handoff_pending"] = True
         self.assertEqual(XML.fromstring(document(None,observed=123,downloads=snapshot)).get("downloads"),"paused")
 
+    def test_completion_generation_only_changes_after_publication(self):
+        job = dict(id="a"*32,game="g",usb_uuid="A",phase="RUNNING",total_bytes=100,
+                   done_bytes=50,held=False,cancel_requested=False)
+        snapshot = dict(available=True,handoff_pending=False,mode="CATALOG",jobs=(job,))
+        inventory = {"internal":None,"usb":(volume("A"),volume("B"),volume("C",True))}
+        def view():
+            return XML.fromstring(document(inventory,observed=123,downloads=snapshot,
+                                           permitted=lambda uuid: uuid != "B"))
+        root = view()
+        self.assertEqual([x.get("candidate") for x in root.findall("volume")],["1","0","0"])
+        before = root.get("completion")
+        job["done_bytes"] = 100
+        self.assertEqual(view().get("completion"),before)
+        job["phase"] = "COMPLETE"
+        self.assertNotEqual(view().get("completion"),before)
+
     def test_unknown_and_excessive_inventory(self):
         self.assertEqual(XML.fromstring(document(None, observed=0)).get("status"), "unavailable")
         with self.assertRaises(ValueError):

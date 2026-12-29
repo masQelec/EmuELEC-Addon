@@ -26,8 +26,8 @@ class Life:
     def game_exited(self):
         return self.exited
 
-    def peer(self,pid,*,launch=False):
-        if pid not in self.members or (launch and self.current is not None):
+    def peer(self,pid,*,launch=False,library=False):
+        if pid not in self.members or ((launch or library) and self.current is not None):
             raise PermissionError("Wrong peer")
         return pid, 500
 
@@ -127,6 +127,39 @@ class Runtime(unittest.TestCase):
         launch_gate({"secret":"old","socket":"old"},self.token)
         with self.assertRaises(PermissionError):
             launch_gate({"download_pilot":False},self.token)
+
+    def test_library_refresh_requires_stopped_renderer_and_uses_host_inventory(self):
+        with self.host.owner() as owner:
+            pilot = self.pilot(owner)
+            pilot.tick()
+            observe = Mock(return_value=((), ()))
+            broker = Broker(Path(self.host.tmp.name)/"broker",(),download_pilot=pilot,refresh_library=observe)
+            def request(op, pid=os.getpid()):
+                stream = BytesIO(json.dumps({"op":op,"secret":broker.secret}).encode()+b"\n")
+                broker.request(stream,peer_pid=pid)
+                return json.loads(stream.getvalue().splitlines()[-1])
+            with self.assertRaises(PermissionError):
+                request("r29-library")
+            observe.assert_not_called()
+            self.life.current = None
+            with self.assertRaises(PermissionError):
+                request("r29-library",pid=99)
+            reply = request("r29-library")
+            self.assertEqual(reply["writable"],{})
+            self.assertEqual(len(reply["completion"]),64)
+            observe.assert_called_once()
+            self.assertEqual(request("r29-library-status"),reply)
+            observe.assert_called_once()
+            pilot.finish()
+
+    def test_new_system_does_not_break_existing_catalog_commit(self):
+        from usb_gamelist import reconcile
+        from library import Entry
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            entry = Entry("usb-A:gba/game.gba","gba","game","usb-A",root/"game.gba","LOCAL",True)
+            source = SimpleNamespace(identity="usb-A",readonly=False)
+            reconcile((entry,), (source,), root, None, lambda entry:"0"*64)
 
     def test_legacy_broker_rejects_download_operation(self):
         broker = Broker(Path(self.host.tmp.name)/"broker",())

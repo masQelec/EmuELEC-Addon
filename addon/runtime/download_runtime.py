@@ -14,11 +14,8 @@ import stat
 from threading import RLock
 import time
 
-from download_host import open_owner
-from download_protocol import Client
 from download_queue import Context
 from download_storage import live_inventory
-from gaming_session import FRONTEND_GROUP, exited, token_for
 from path_trust import TrustedTree
 from profile_storage import PROFILE_PARENT, private_parent
 from usb_persistence import frame
@@ -26,6 +23,7 @@ from usb_persistence import frame
 PILOT = PROFILE_PARENT / "r29-master-pilot"
 PILOT_VALUE = b"R29-MASTER-PILOT/1\n"
 UNIT = "masqelec-retro-frontend.service"
+FRONTEND_GROUP = "/system.slice/" + UNIT
 TOKEN = re.compile(r"[0-9a-f]{64}")
 IDENTITY = re.compile(r"[0-9a-f]{32}")
 CATALOG = Context("CATALOG", True, True)
@@ -58,6 +56,7 @@ class Lifecycle:
         self._ready_stamp = None
 
     def game_exited(self):
+        from gaming_session import exited
         try:
             exited(self.platform)
             return self.journal.state.get("mixed_reservation") is None
@@ -100,18 +99,20 @@ class Lifecycle:
     def frontend_ready(self):
         return self.ready() is not None
 
-    def peer(self, pid, *, launch=False):
+    def peer(self, pid, *, launch=False, library=False):
         if pid not in self.platform.cgroup_pids(FRONTEND_GROUP):
             raise PermissionError("Download peer outside frontend")
         stamp = process_stamp(self.platform, pid)
-        if launch:
+        if launch or library:
             process = self.platform.proc / str(pid)
             args = (process / "cmdline").read_bytes().split(b"\0")
             expected = os.fsencode(self.platform.root / "runtime/dispatcher.py")
-            if (len(args) != 6 or args[0] != b"/usr/bin/python3" or args[1] != b"-IB"
-                    or args[2] != expected or args[3] != b"run"
-                    or not args[4].endswith(b"/r09-a6-pilot-handoff") or args[5] != b""):
-                raise PermissionError("Launch peer is not admitted dispatcher")
+            common = len(args) >= 5 and args[:3] == [b"/usr/bin/python3", b"-IB", expected]
+            running = (len(args) == 6 and args[3] == b"run"
+                       and args[4].endswith(b"/r09-a6-pilot-handoff") and args[5] == b"")
+            maintenance = len(args) == 5 and args[3] in {b"prepare", b"commit"} and args[4] == b""
+            if not common or not (running if launch else running or maintenance):
+                raise PermissionError("Peer is not admitted dispatcher")
             if self.renderer() is not None:
                 raise PermissionError("Frontend renderer has not exited")
         return stamp
@@ -127,8 +128,18 @@ class Pilot:
         self.pending = None
         self.bridge_used = False
         self.finished = False
+        from gaming_session import token_for
         self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
                        for game, row in navigation.games.items()}
+
+    def snapshot(self):
+        snapshot = self.owner.snapshot()
+        rows = []
+        for job in snapshot["jobs"]:
+            row = self.navigation.games.get(job["game"], {}) if job["library"] == self.navigation.library else {}
+            title = row.get("title", "")
+            rows.append(dict(job, title=title[:160] if isinstance(title, str) else ""))
+        return dict(snapshot, jobs=tuple(rows))
 
     def tick(self):
         with self.lock:
@@ -158,6 +169,13 @@ class Pilot:
                 # a game or before the first renderer has been accredited.
                 return
             self.owner.tick()
+
+    def library_peer(self, pid, *, refresh):
+        self.life.peer(pid, library=True)
+        if self.finished or not self.life.game_exited():
+            raise PermissionError("USB library lifecycle uncertain")
+        if refresh and self.pending is not None:
+            raise PermissionError("Launch still pending")
 
     def authorize(self, pid, token):
         if not isinstance(token, str) or not TOKEN.fullmatch(token):
@@ -229,6 +247,8 @@ class Pilot:
 @contextmanager
 def session(platform, journal, protection):
     """Called only after gaming/1 confirm and before frontend credentials."""
+    from download_host import open_owner
+    from download_protocol import Client
     private_parent()
     path = PROFILE_PARENT / "downloads"
     with TrustedTree(PROFILE_PARENT, ()).open():
@@ -277,3 +297,19 @@ def launch_gate(credential, token):
             raise PermissionError("Download launch pause rejected")
         time.sleep(.2)
     raise TimeoutError("Download launch pause timeout")
+
+def library_capabilities(credential, *, refresh=False):
+    """Update the session's stale USB capability snapshot at a renderer boundary."""
+    if credential is None or credential.get("download_pilot") is not True:
+        return credential
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(30)
+        connection.connect(credential["socket"])
+        with connection.makefile("rwb") as stream:
+            frame(stream, {"op": "r29-library" if refresh else "r29-library-status",
+                           "secret": credential["secret"]})
+            reply = frame(stream)
+    if (set(reply) != {"writable", "completion"} or not isinstance(reply["writable"], dict)
+            or not isinstance(reply["completion"], str) or not TOKEN.fullmatch(reply["completion"])):
+        raise PermissionError("USB library refresh rejected")
+    return dict(credential, writable=reply["writable"], completion=reply["completion"])

@@ -134,13 +134,16 @@ def snapshot(directory, mount, name):
 class Broker:
     """Serve portable data and selected GBA files from the admitted USB mounts."""
 
-    def __init__(self, path, sources, *, games=(), download_pilot=None):
+    def __init__(self, path, sources, *, games=(), download_pilot=None, refresh_library=None):
         self.path = path
         self.download_pilot = download_pilot
         self.secret = secrets.token_hex(32)
-        self.volumes = {}
-        self.roms = {}
-        mounts = {}
+        self.refresh_library = refresh_library
+        self.replace_library(sources, games)
+        self.done = Event()
+
+    def replace_library(self, sources, games):
+        volumes, roms, mounts = {}, {}, {}
         for source in sources:
             if source.volume is None:
                 continue
@@ -152,7 +155,7 @@ class Broker:
                 with volume_path(source.volume, mount, (), reading=source.readonly):
                     mounts[source.identity] = (source, mount)
                     if not source.readonly:
-                        self.volumes[source.identity] = (source, mount)
+                        volumes[source.identity] = (source, mount)
             finally:
                 os.close(fd)
         for game in games:
@@ -168,8 +171,11 @@ class Broker:
                 relative = game.path.relative_to(source.system_directory("gba"))
                 if relative.parts and ".." not in relative.parts:
                     parents = game.path.parent.relative_to(source.volume).parts
-                    self.roms[game.source, token] = (source.volume, mount, parents, relative.name, info)
-        self.done = Event()
+                    roms[game.source, token] = (source.volume, mount, parents, relative.name, info)
+        self.volumes, self.roms = volumes, roms
+
+    def writable(self):
+        return {identity: str(source.volume) for identity, (source, _) in self.volumes.items()}
 
     def __enter__(self):
         self.listener = socket.socket(socket.AF_UNIX)
@@ -184,7 +190,7 @@ class Broker:
             self.listener.close()
             raise
         return {"socket": str(self.path), "secret": self.secret,
-                "writable": {identity: str(source.volume) for identity, (source, _) in self.volumes.items()},
+                "writable": self.writable(),
                 **({"download_pilot": True} if self.download_pilot is not None else {})}
 
     def __exit__(self, *exc):
@@ -222,6 +228,22 @@ class Broker:
         if isinstance(request.get("op"), str) and request["op"].startswith("r29-"):
             if self.download_pilot is None or peer_pid is None:
                 raise PermissionError("Download pilot unavailable")
+            if request["op"] in {"r29-library", "r29-library-status"}:
+                if set(request) != {"op", "secret"}:
+                    raise ValueError("Invalid USB library request")
+                refresh = request["op"] == "r29-library"
+                with self.download_pilot.lock:
+                    self.download_pilot.library_peer(peer_pid, refresh=refresh)
+                    if refresh:
+                        if self.refresh_library is None:
+                            raise PermissionError("USB library refresh unavailable")
+                        self.replace_library(*self.refresh_library())
+                    from download_status import completion_generation
+                    reply = {"writable": self.writable(),
+                             "completion": completion_generation(self.download_pilot.owner.snapshot())}
+                    if len(json.dumps(reply).encode()) >= 4096:
+                        raise ValueError("USB library exceeds credential limit")
+                    return frame(stream, reply)
             return frame(stream,self.download_pilot.request(peer_pid,request))
         operation, identity, system, token = (request[key] for key in ("op", "source", "system", "token"))
         if (operation not in {"load", "save", "gamelist", "art", "collections", "gba"} or not IDENTITY.fullmatch(identity)

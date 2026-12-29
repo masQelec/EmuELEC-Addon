@@ -122,8 +122,14 @@ def reconcile(entries, sources, runtime, credential, key_for):
     writable = {source.identity: source for source in sources if not source.readonly}
     for system in sorted({entry.system for entry in entries if entry.source in writable}):
         section = runtime / "catalog" / system
-        document, _ = read_gamelist(section / "gamelist.xml")
-        previous, _ = read_gamelist(runtime / ("catalog-baseline-" + system + ".xml"))
+        baseline_path = runtime / ("catalog-baseline-" + system + ".xml")
+        gamelist_path = section / "gamelist.xml"
+        # A published download can introduce an entirely new system after
+        # this renderer started. There are no edits to reconcile for it.
+        if not os.path.lexists(baseline_path) and not os.path.lexists(gamelist_path):
+            continue
+        document, _ = read_gamelist(gamelist_path)
+        previous, _ = read_gamelist(baseline_path)
         baseline = {projected_marker(row, section): row for row in previous.findall("game")}
         projected = {projected_marker(row, section): row for row in document.findall("game")}
         per_source = defaultdict(list)

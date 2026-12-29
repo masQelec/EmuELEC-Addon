@@ -32,7 +32,7 @@ LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
 REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
 FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
-FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch", "frontend-kodielec-scripting.patch", "frontend-r27-controls.patch", "frontend-r28-addon-menu.patch", "frontend-r28-persistence.patch", "frontend-r29-cloud-indicator.patch", "frontend-r29-storage-view.patch")
+FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch", "frontend-kodielec-scripting.patch", "frontend-r27-controls.patch", "frontend-r28-addon-menu.patch", "frontend-r28-persistence.patch", "frontend-r29-cloud-indicator.patch", "frontend-r29-storage-view.patch", "frontend-r29-download-controls.patch")
 
 ES_PO = "locale/lang/es_ES/LC_MESSAGES/emulationstation2.po"
 ES_PO_BLOB = "de476207ff585ddd89e7fb54b8000e1cc65a6023"
@@ -42,6 +42,27 @@ ES_MESSAGES = "bin/locale/runtime/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES"
 
 # R28: supplemental messages absent from the pinned upstream Spanish PO.
 ES_SPANISH_EXTRA = (
+    ("DOWNLOAD TO USB", "DESCARGAR AL USB"),
+    ("DOWNLOAD", "DESCARGA"),
+    ("QUEUED", "EN COLA"),
+    ("DOWNLOADING", "DESCARGANDO"),
+    ("PAUSING DOWNLOAD", "PAUSANDO DESCARGA"),
+    ("PAUSED", "EN PAUSA"),
+    ("RECOVERING DOWNLOAD", "RECUPERANDO DESCARGA"),
+    ("DOWNLOAD COMPLETE", "DESCARGA COMPLETADA"),
+    ("CANCELLED", "CANCELADA"),
+    ("CANCELLING DOWNLOAD", "CANCELANDO DESCARGA"),
+    ("DOWNLOAD FAILED", "DESCARGA FALLIDA"),
+    ("DOWNLOAD REQUEST ACCEPTED", "SOLICITUD DE DESCARGA ACEPTADA"),
+    ("DOWNLOAD REQUEST NOT CONFIRMED - CHECK THE QUEUE", "SOLICITUD NO CONFIRMADA. CONSULTA LA COLA"),
+    ("REFRESH USB LIBRARY", "ACTUALIZAR BIBLIOTECA USB"),
+    ("CATALOG REFRESH UNAVAILABLE", "ACTUALIZACIÓN DEL CATÁLOGO NO DISPONIBLE"),
+    ("RESUME DOWNLOAD", "REANUDAR DESCARGA"),
+    ("PAUSE DOWNLOAD", "PAUSAR DESCARGA"),
+    ("CANCEL DOWNLOAD", "CANCELAR DESCARGA"),
+    ("CANCEL DOWNLOAD?", "¿CANCELAR DESCARGA?"),
+    ("DOWNLOAD TO THIS USB?", "¿DESCARGAR EN ESTE USB?"),
+    ("SPACE WILL BE VERIFIED BEFORE DOWNLOADING", "SE COMPROBARÁ EL ESPACIO ANTES DE DESCARGAR"),
     ("STORAGE AND DOWNLOADS", "ALMACENAMIENTO Y DESCARGAS"),
     ("STORAGE INFORMATION UNAVAILABLE", "INFORMACIÓN DE ALMACENAMIENTO NO DISPONIBLE"),
     ("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE", "DESCARGAS DE LA NUBE NO DISPONIBLES"),

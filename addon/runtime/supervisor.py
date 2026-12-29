@@ -829,8 +829,13 @@ class Systemd:
                         raise PermissionError("MASTER download pilot requires Cloud FIX1 navigation")
                     self.download_pilot = self.usb_service.enter_context(download_session(
                         self,self.download_journal,credentials[USB_PROTECTION.name]))
+                def refresh_library():
+                    observed = sources(self.source_preferences or {}, "USB",
+                                       protection=credentials[USB_PROTECTION.name])
+                    return observed, catalog_entries(observed, self.source_preferences or {})
                 credentials[CREDENTIAL] = self.usb_service.enter_context(Broker(
-                    endpoint, available, games=games, download_pilot=self.download_pilot))
+                    endpoint, available, games=games, download_pilot=self.download_pilot,
+                    refresh_library=refresh_library if self.download_pilot is not None else None))
                 if self.native_session is not None:
                     try:
                         self.native_session.attach_usb(available, credentials[CREDENTIAL])
@@ -862,7 +867,9 @@ class Systemd:
                     try:
                         storage_view = self.usb_service.enter_context(storage_status(
                             protection=credentials[USB_PROTECTION.name],
-                            downloads=self.download_pilot.owner.snapshot if self.download_pilot is not None else None))
+                            downloads=self.download_pilot.snapshot if self.download_pilot is not None else None,
+                            permitted=lambda uuid: not (self.source_preferences or {}).get("usb_uuids")
+                                or uuid in self.source_preferences["usb_uuids"]))
                     except (OSError, ValueError, RuntimeError):
                         print("R29 STORAGE_VIEW=UNAVAILABLE", flush=True)
                     else:

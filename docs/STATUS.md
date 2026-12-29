@@ -819,3 +819,11 @@ catalog refresh and save coordination remain pending.
   broad errors/failure names unchanged. Native download controls,
   USB broker refresh for newly installed games and live catalogue/save
   routing remain pending. No marker installed, no activation or package.
+
+- R29-B12 (1.0.37 candidate, disabled by default): native USB download actions
+  and status, dispatcher-only broker mapping refresh, idle catalog completion
+  refresh with existing commit/no-splash lifecycle, exact Iconic ES package
+  recipe. 148 directed cases, 146 passed and 2 skipped; broad 579 cases with
+  the same 1 failure and 16 error names as B11, 16 skipped. No real ARM ZIP or
+  physical test here. Cross-origin save routing and deduplication by verified
+  identity remain unfinished; keep the MASTER pilot unarmed until closed.
