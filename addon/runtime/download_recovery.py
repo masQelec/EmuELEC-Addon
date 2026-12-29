@@ -32,6 +32,18 @@ class RecoveryStore:
         self._check_owner = check_owner
         self._opened = set()
 
+    def wire_access(self, job):
+        """Private wire journal under this same exclusive owner."""
+        if not isinstance(job, Job):
+            raise ValueError("Expected admitted job")
+        tag = hashlib.sha256(job.transfer_id.encode()).hexdigest()
+        def access(kind, raw=None):
+            self._check_owner()
+            if kind not in {"manifest", "wire"}:
+                raise ValueError("Invalid wire journal kind")
+            return self._access(kind + "-" + tag + ".json", raw)
+        return access
+
     def open(self, job, plan, *, peak_bytes, reserve_bytes, internal_required_bytes):
         if not isinstance(job, Job) or not isinstance(plan, Plan):
             raise ValueError("Expected admitted job and plan")
@@ -150,6 +162,10 @@ class Recovery:
                 os.fsync(parent)
             os.fsync(volume_fd)
         return entrypoint
+
+    @property
+    def cleanup_pending(self):
+        return self._record.get("cleanup") in {"PENDING", "DONE"}
 
     @property
     def reservation_intent(self):

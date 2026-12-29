@@ -448,3 +448,57 @@ Production remains disabled pending the actual R30 Cloud source and bilateral
 wire contract, signed manifest/revision binding, transport adapter and live
 supervisor/frontend wiring. A joined local worker alone cannot prove effective
 Cloud I/O pause. No additional services or mounts were created.
+
+### R29-B7: consumer for the published R30-C protocol
+
+Audited Cloud `rc10-editorial-transaction` commit
+`e230e5ee68243e8260095d2b58f925977f2a42f4`, tree
+`dedb7795834144067ec6c164a162565807b6632b`. The client negotiates the
+optional `gaming-download/1` extension on the existing root-authorized
+socket. Manifest pages use the bulk connection but the 64 KiB response
+bound; reads have a dedicated 2 MiB encoded response bound. Control is
+independent. No automatic replay of read or mutation on IPC loss.
+The pilot requires explicit authorization and MASTER role; no production
+activation, new socket, mount, service, or client rollout.
+
+The client verifies canonical envelope bytes, exact page sequence and hash,
+the Ed25519 domain signature using the existing navigation key SHA-256 pin,
+the selected catalog identity/revision and format, and each aligned range
+against the signed SHA-256. The admitted destination subset is deliberately
+narrow: supported ordinary cartridge formats and PSX CUE/track closures
+within the same system directory. GDI, arcade parent/BIOS/CHD closures,
+cross-directory BIOS, native ports and playlists are not silently flattened
+or accepted. No claim of complete platform coverage.
+
+The private queue owner persists the original authenticated envelope (up
+to 8 MiB), exact request ID, intent and opaque provider ID. Reopen
+authenticates again and never replaces an existing envelope. The existing
+queue job ID is the idempotent request ID; a lost start response is
+reconciled by replaying only that same ID. A PAUSED remote transfer retains
+the single provider slot; later jobs cannot bypass it. The Task connects
+this binding to the existing block worker and recovery store, with independent
+Cloud source stop proof and joined local worker, followed by verified prefix
+or atomic publication evidence. Complete is sent only after local verification.
+No evidence is returned on uncertain I/O or missing proof.
+
+**Bilateral admission blocker (not a protocol-format defect):**
+Cloud `gaming_download_runtime.normal` requires `not q.closed(root)`;
+its source obtains `q.operation(..., worker="gaming_download", fresh=True)`,
+which also rejects closed admission. Cloud `quiesce.closed` treats
+session-v1 mode != NORMAL as closed. EmuELEC `Supervisor.admit` confirms
+gaming before starting the frontend, and Cloud `gaming.handle_request`
+writes GAMING until release. Consequently even an idle EmulationStation
+catalog cannot download under the published pilot. The correct fix is an
+explicit session-bound catalog download admission, mutually fenced with
+actual USB/native/Cloud game launch and historical recovery, not bypassing
+quiesce or releasing the confirmed session early. Request coordinated
+Cloud change and exact contract, preserving all other worker restrictions.
+The frontend host/USB broker live wiring and shared save conflict policy
+remain gated on this correction; no production feature is enabled.
+
+Tests: 112 directed download tests passed, including signed range, lost start
+and local worker+wire fixture pause/resume and publication. One additional
+bilateral test is opt-in against the exact clean Cloud repository
+(`CLOUD_R30_SOURCE`), and has not run on this host. It exercises the real
+provider core using synthetic source data, not physical rclone/systemd.
+No NG/NE binary rebuild or physical qualification.

@@ -54,7 +54,8 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(self.step(ready=("A",)), Action("PAUSE", "B", 1))
         self.assertIsNone(self.step())
         self.queue.acknowledge("B", 1, "PAUSED", done=10)
-        self.assertEqual(self.step(ready=("A",)), Action("START", "A", 1))
+        self.assertIsNone(self.step(ready=("A",)))
+        self.assertEqual(self.step(), Action("START", "B", 2))
 
     def test_network_and_pressure(self):
         self.assertIsNone(self.step(Context("CATALOG", False, True)))
@@ -76,7 +77,9 @@ class QueueTests(unittest.TestCase):
         self.queue.hold("A")
         self.assertEqual(self.step(), Action("PAUSE", "A", 1))
         self.queue.acknowledge("A", 1, "PAUSED", done=35)
-        self.assertEqual(self.step(), Action("START", "B", 1))
+        self.assertIsNone(self.step())
+        self.queue.hold("A", False)
+        self.assertEqual(self.step(), Action("START", "A", 2))
 
     def test_cancel_during_game_defers_cleanup(self):
         self.step()

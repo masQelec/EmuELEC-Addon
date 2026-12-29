@@ -776,3 +776,13 @@ catalog refresh and save coordination remain pending.
   broad suite has the same named review-host failures as B6A. The real Cloud
   adapter, live catalog update and contextual download activation are still
   gated on bilateral integration; no physical deployment or cross build.
+
+- R29-B7 (development): actual R30-C wire consumer, pinned Ed25519 manifest
+  and signed range validation, persisted Cloud request/transfer identity,
+  local worker integration and dual quiescence/publication evidence. A
+  paused provider retains the single transfer slot. Tests cover synthetic
+  install and pause/resume; opt-in real provider test targets e230e5e.
+  Cloud R30-C permits only NORMAL, whereas the existing frontend session
+  remains GAMING even while browsing. Do not bypass the quiesce gate;
+  request explicit catalog-idle admission before live activation. No
+  production rollout, physical deployment or cross build.

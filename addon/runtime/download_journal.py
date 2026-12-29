@@ -26,15 +26,15 @@ def _check_file(fd, directory):
         raise PermissionError("Untrusted download journal file")
 
 
-def _read(directory, filename=JOURNAL):
+def _read(directory, filename=JOURNAL, *, limit=MAX_JOURNAL):
     try:
         fd = os.open(filename, os.O_RDONLY | FLAGS, dir_fd=directory)
     except FileNotFoundError:
         return None
     with os.fdopen(fd, "rb") as stream:
         _check_file(stream.fileno(), directory)
-        raw = stream.read(MAX_JOURNAL + 1)
-    if not raw or len(raw) > MAX_JOURNAL:
+        raw = stream.read(limit + 1)
+    if not raw or len(raw) > limit:
         raise ValueError("Invalid download journal size")
     return raw
 
@@ -89,9 +89,13 @@ def open_queue(directory_fd, *, with_recovery=False):
 
                 def access(filename, raw=None):
                     check_owner()
+                    # Only signed envelopes need the larger wire bound.
+                    import re
+                    limit = (8 * 1024**2 if re.fullmatch(r"manifest-[0-9a-f]{64}\.json", filename)
+                             else MAX_JOURNAL)
                     if raw is None:
-                        return _read(directory, filename)
-                    if len(raw) > MAX_JOURNAL:
+                        return _read(directory, filename, limit=limit)
+                    if len(raw) > limit:
                         raise ValueError("Recovery record exceeds journal bound")
                     _write(directory, raw, filename)
                 yield queue, RecoveryStore(access, check_owner)

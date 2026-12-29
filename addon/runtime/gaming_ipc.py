@@ -26,8 +26,11 @@ REQUIRED = {
     'gaming-mixed/1': {'capabilities', 'open', 'view', 'image', 'prepare', 'status', 'handoff', 'attach', 'cancel', 'release', 'reconcile'},
     'gaming-navigation/1': {'editorial-capabilities', 'view', 'image', 'resolve'},
 }
-OPTIONAL = {'gaming-media-ro/1': {'pin', 'release'}}
+DOWNLOAD = 'gaming-download/1'
+DOWNLOAD_OPS = {'capabilities', 'manifest', 'start', 'read', 'status', 'pause', 'resume', 'cancel', 'reconcile', 'complete'}
+OPTIONAL = {'gaming-media-ro/1': {'pin', 'release'}, DOWNLOAD: DOWNLOAD_OPS}
 READ_ONLY = {
+    DOWNLOAD: {'capabilities', 'manifest', 'status'},
     'gaming-media-ro/1': set(),
     'transport/1': {'capabilities', 'role'},
     'gaming/1': {'capabilities', 'status'},
@@ -35,7 +38,7 @@ READ_ONLY = {
     'gaming-navigation/1': {'editorial-capabilities', 'view', 'image', 'resolve'},
 }
 BULK = {('gaming-mixed/1', op) for op in ('open', 'view', 'image')} | {
-    ('gaming-navigation/1', op) for op in ('view', 'image')}
+    ('gaming-navigation/1', op) for op in ('view', 'image')} | {(DOWNLOAD, 'read')}
 
 
 def _json(raw):
@@ -100,7 +103,8 @@ class Lane:
         self.socket.settimeout(max(0.001, min(2, timeout)))
         self.socket.sendall(struct.pack('!I', len(payload)) + payload)
         length, = struct.unpack('!I', _read(self.socket, 4, deadline))
-        limit = MAX_BULK if (protocol, request['operation']) in BULK else MAX_CONTROL
+        limit = (2 * 1024**2 if (protocol, request['operation']) == (DOWNLOAD, 'read') else
+                 MAX_BULK if (protocol, request['operation']) in BULK else MAX_CONTROL)
         if not 0 < length <= limit:
             raise ProtocolError('Cloud IPC response limit', code='RESPONSE_LIMIT')
         reply = _json(_read(self.socket, length, deadline))
@@ -245,6 +249,13 @@ class Gateway:
         return self.control.request('gaming-media-ro/1',
                                     {'version': 'gaming-media-ro/1',
                                      'operation': operation, **fields}, 5)
+
+    def download(self, operation, **fields):
+        if operation not in DOWNLOAD_OPS or 'operation' in fields or 'version' in fields:
+            raise ValueError('Invalid download operation')
+        lane = self.bulk if operation in ('read', 'manifest') else self.control
+        return lane.request(DOWNLOAD, {'operation': operation, **fields},
+                            55 if operation == 'read' else 15)
 
     def role(self):
         result = self.control.request('transport/1', {'operation': 'role'}, 2)

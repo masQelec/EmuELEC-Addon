@@ -93,7 +93,7 @@ class Action:
 
 def _validate(jobs):
     if (len(jobs) > MAX_JOBS or len({j.transfer_id for j in jobs}) != len(jobs)
-            or sum(j.phase in BUSY for j in jobs) > 1):
+            or sum(j.phase not in TERMINAL and j.epoch > 0 for j in jobs) > 1):
         raise ValueError("Invalid download queue")
     keys = [j.key for j in jobs if j.phase not in TERMINAL]
     if len(set(keys)) != len(keys):
@@ -224,7 +224,12 @@ class Queue:
             # gaming, transitioning, or under resource pressure.
             if context.mode not in IDLE_MODES or not context.resources_available:
                 return None
-            for job in self._jobs:
+            # Cloud R30-C retains the single provider slot even while PAUSED.
+            # Do not start a later job or dispatch a second cleanup while a
+            # previously dispatched job still has a nonterminal identity.
+            holder = next((j for j in self._jobs if j.phase not in TERMINAL and j.epoch > 0), None)
+            candidates = (holder,) if holder is not None else self._jobs
+            for job in candidates:
                 if job.phase in TERMINAL or job.transfer_id not in ready:
                     continue
                 if job.cancel:
@@ -232,7 +237,7 @@ class Queue:
                     return Action("CANCEL", job.transfer_id, job.epoch + 1)
             if context.reason():
                 return None
-            for job in self._jobs:
+            for job in candidates:
                 if job.phase in {"QUEUED", "PAUSED"} and not job.held and job.transfer_id in ready:
                     self._replace(replace(job, phase="RUNNING", epoch=job.epoch + 1))
                     return Action("START", job.transfer_id, job.epoch + 1)
