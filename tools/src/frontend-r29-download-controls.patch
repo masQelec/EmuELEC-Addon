@@ -176,7 +176,7 @@
 +                                "\",\"held\":" + (held ? "false" : "true")); });
 +                        controls->addEntry(_("CANCEL DOWNLOAD"), true, [window, id] {
 +                            window->pushGui(new GuiMsgBox(window, _("CANCEL DOWNLOAD?"), _("YES"),
-+                                [window, id] { action(window, "\"op\":\"r29-cancel\",\"id\":\"" + id + "\""); }, _("NO")));
++                                [window, id] { action(window, "\"op\":\"r29-cancel\",\"id\":\"" + id + "\""); }, _("NO"), nullptr));
 +                        });
 +                    }
 +                    window->pushGui(controls);
@@ -200,7 +200,7 @@
 +                if (candidate)
 +                    window->pushGui(new GuiMsgBox(window, detail + "\n" + _("DOWNLOAD TO THIS USB?"), _("YES"),
 +                        [window, selected, id] { action(window, "\"op\":\"r29-enqueue\",\"token\":\"" +
-+                            selected + "\",\"uuid\":\"" + id + "\"", true); }, _("NO")));
++                            selected + "\",\"uuid\":\"" + id + "\"", true); }, _("NO"), nullptr));
 +                else
 +                    window->pushGui(new GuiMsgBox(window, detail, _("OK")));
              });
