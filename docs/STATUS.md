@@ -801,3 +801,12 @@ catalog refresh and save coordination remain pending.
   review-host regression retains the baseline named failures.
   Runtime host/USB broker/UI wiring, Ubuntu bilateral regression and
   NG/NE physical qualification remain pending. Production disabled.
+
+- R29-B10 (trusted host): integrated exclusive queue owner, signed manifest
+  binding, USB descriptor lease and reservation, durable per-block
+  progress, FIX1 admission and joined writer, restart/cancel and ordinary
+  USB catalogue-entry inspection. 136 directed tests passed and one
+  exact-provider test skipped; 566 broad tests retain the B9 error/failure
+  names. Supervisor trust verification covers the host module, but no
+  production caller/UI activation or actual save/catalogue routing yet.
+  Physical tests and NG/NE packages pending; production disabled.

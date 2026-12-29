@@ -582,3 +582,66 @@ checkout and exercises its navigation provider with synthetic content.
 errors as the previous baseline; one new root-only IPC test skipped).
 The full regression and actual bilateral provider run in Ubuntu remain
 pending. No physical test, deployment, NG/NE package or production activation.
+
+### R29-B10: join the local owner, reservation, wire and writer
+
+The trusted host now has a single `open_owner` context. It opens the
+existing exclusive journal and owns the controller, FIX1 admission, one
+worker slot per queued task (only one dispatch allowed by the persistent
+queue), verified manifests and destination descriptors. The local scheduler
+is serialized with launch/return and publishes progress only after the
+resource checkpoint is durable. A stopped or interrupted transfer is not
+acknowledged merely because a stop was requested.
+
+The destination must remain within the caller's admitted USB library;
+it is rechecked against the current UUID, mount identity, filesystem and
+pinned directory descriptor. Layout preferences are bound durably before
+dispatch. Trial reserve policy is 16 MiB USB headroom, 16 MiB internal
+headroom plus manifest size and 1 MiB peak publication overhead; these
+are conservative implementation defaults, not measured firmware limits.
+The implementation currently probes live inventory through its supplied
+observer; callers must assess the probe cost on actual hardware. The
+private metadata for a refused enqueue may remain on disk; no game bytes
+or staging tree are created for it.
+
+A joined local writer and independently checked Cloud state are both
+required before a launch claim. The owner supports cancel, hold,
+observation, restart reconciliation and a completion inspection that
+derives the ordinary USB catalog entry after revalidating the published
+tree. Shutdown joins local I/O before releasing ownership and requests
+remote pause best-effort; it is not a successful launch authorization or
+a substitute for the explicit exit barrier. Uncertain remote state stays
+journalled for recovery.
+
+Evidence in the review environment: 137 directed cases (136 passed,
+one exact Cloud provider checkout test skipped). Nine new owner tests
+use ephemeral Ed25519 keys, synthetic content and real filesystem I/O.
+They cover local publication, ordinary USB entry inspection, pause with
+a blocked read, progress after a full block, resume at the durable
+offset, queued restart, paused restart, cancellation before start,
+space rejection, unadmitted destination and changed destination layout.
+The opt-in FIX1 provider test now exercises the owner against the real
+provider, rather than only the isolated Task. Broad suite: 566 cases,
+one failure, 16 errors, 15 skips; failure/error names unchanged from
+the B9 baseline in this environment.
+
+**Activation remains blocked.** The supervisor trust list includes the
+new host module, but no production caller constructs it. The dispatcher
+launch path, root broker, authenticated frontend readiness/return,
+contextual Download controls, queue view and live catalogue refresh
+still need to be joined; the SRAM selection primitive is not yet a live
+save-routing policy. Do not light up an apparently working menu until
+these paths are wired. Reconnect after USB removal, real transport
+quiescence, performance, and portable offline launch need physical
+qualification. Neither an NG nor NE candidate was produced here; the
+accredited NE base remains missing. Do not activate production or roll
+out to CLIENT devices.
+
+Ubuntu exact FIX1 source test (from EmuELEC-Addon, with a clean checkout
+of Cloud at 60506b5a65f77398626e064c70a1f155e97d8b9e):
+
+    CLOUD_R30_SOURCE="$HOME/GitHub/cloud-backend" \
+      PYTHONPATH=addon:addon/runtime:tools:tests \
+      python3 -m unittest discover -s tests -p 'test_download*.py' -v
+
+No new service, mount, incompatible IPC or provider changes.

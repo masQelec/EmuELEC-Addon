@@ -6,6 +6,7 @@ lock; only the bounded read runs in the worker thread. The owner must retain
 the journal and volume descriptor until the worker has been joined.
 """
 from dataclasses import dataclass
+from threading import Lock
 
 from download_recovery import Recovery
 from download_transfer import Transfer
@@ -37,6 +38,17 @@ class Task:
         self.observed = None
         self.stop_requested = False
         self.cancel_requested = False
+        self._progress_lock = Lock()
+        self._progress = 0
+
+    def _checkpoint_progress(self, done):
+        # Called strictly after the resource checkpoint is fsynced.
+        with self._progress_lock:
+            self._progress = done
+
+    def progress(self):
+        with self._progress_lock:
+            return None if self.epoch is None else self._evidence("PROGRESS",self._progress)
 
     def _publication(self):
         return self.recovery.reconcile_publication(self.volume_fd, self.mount, **self.options,
@@ -48,6 +60,7 @@ class Task:
         if self.epoch is not None and epoch <= self.epoch:
             raise ValueError("Stale local task epoch")
         self.epoch, self.observed = epoch, None
+        self._checkpoint_progress(0)
         self.stop_requested = self.cancel_requested = False
         # The local queue has already recorded RUNNING before this call.
         # A recovered uncertain start must use reconcile(), not this method.
@@ -59,7 +72,8 @@ class Task:
         read = self.transfer.reader(state)
         if not self.slot.start(self.recovery.transfer_id, epoch,
             lambda stop: run(self.recovery, self.volume_fd, self.mount,
-                             **self.options, revalidate=self.write, read=read, stop=stop)):
+                             **self.options, revalidate=self.write, read=read, stop=stop,
+                             progress=self._checkpoint_progress)):
             raise RuntimeError("Local download worker occupied")
 
     def fence_writer(self, *, cancel=False):

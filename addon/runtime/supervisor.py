@@ -1062,7 +1062,8 @@ def verify_trusted_install(root, *, pilot=False):
             "download_status", "download_view", "download_storage", "download_plan",
             "download_install", "download_queue", "download_journal", "download_reservations",
             "download_recovery", "download_controller", "download_worker", "download_catalog",
-            "download_protocol", "download_transfer", "download_task", "download_personal", "download_admission"))
+            "download_protocol", "download_transfer", "download_task", "download_personal", "download_admission",
+            "download_host"))
     for name in ("runtime/graphics_policy.py", "runtime/vulkan_runtime.py", "runtime/pause_theme.py"):
         if (root / name).exists() or (root / name).is_symlink():
             paths.append(name)

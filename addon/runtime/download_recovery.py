@@ -32,6 +32,15 @@ class RecoveryStore:
         self._check_owner = check_owner
         self._opened = set()
 
+    def layout_access(self, job):
+        if not isinstance(job, Job):
+            raise ValueError("Expected admitted job")
+        filename = "layout-" + hashlib.sha256(job.transfer_id.encode()).hexdigest() + ".json"
+        def access(raw=None):
+            self._check_owner()
+            return self._access(filename, raw)
+        return access
+
     def wire_access(self, job):
         """Private wire journal under this same exclusive owner."""
         if not isinstance(job, Job):

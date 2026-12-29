@@ -107,6 +107,35 @@ class Bilateral(unittest.TestCase):
             ufd = os.open(usb,os.O_RDONLY|os.O_DIRECTORY)
             lfd = os.open(local,os.O_RDONLY|os.O_DIRECTORY)
             try:
+                if revision_head == FIX1:
+                    from download_host import open_owner
+                    from download_storage import Volume
+                    from storage import Source
+                    mount = descriptor_mount(ufd)
+                    context = Context("CATALOG",True,True)
+                    def observe():
+                        return {"usb":(Volume("USB-PILOT",usb,mount,"ext4",10**9,0,10**9,False),),
+                                "internal":Volume("internal",local,mount,"ext4",10**9,0,10**9,False)}
+                    with open_owner(lfd,c,observe,boot=boot,session=session,
+                                    frontend_ready=lambda:True,game_exited=lambda:True,
+                                    permitted_volume=lambda uuid:uuid=="USB-PILOT",
+                                    folder="roms",common_layout=False,key_reader=lambda:public) as owner:
+                        self.assertTrue(owner.recover(context))
+                        identity = owner.enqueue(manifest,"USB-PILOT")
+                        for _ in range(1000):
+                            owner.tick()
+                            if owner.completed:
+                                break
+                            time.sleep(.005)
+                        self.assertEqual(owner.completed,[(identity,manifest.plan)])
+                        source = Source("usb-USB-PILOT",usb/"roms",False,None,usb,mount)
+                        self.assertEqual(owner.inspect_completed(identity,source).entry.path.read_bytes(),data)
+                        self.assertTrue(owner.pause_for_launch())
+                        self.assertFalse(browse.permitted())
+                        self.assertTrue(owner.returned(context))
+                        self.assertTrue(browse.permitted())
+                        self.assertTrue(owner.stop())
+                    return
                 with open_queue(lfd,with_recovery=True) as (queue,recovery):
                     transfer = Transfer(c,job,recovery.wire_access(job),manifest,key_reader=lambda:public)
                     rec = recovery.open(job,manifest.plan,peak_bytes=len(data)+4096,
