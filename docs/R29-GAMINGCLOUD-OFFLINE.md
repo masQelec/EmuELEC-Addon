@@ -409,3 +409,42 @@ Review-host checks: 91 directed download tests passed (six new tests).
 Full suite: 519 tests, 13 skipped, 16 errors and one failure; the named
 failures exactly match the unchanged B5 baseline. Physical NG/NE validation
 and a clean Ubuntu build remain pending.
+
+### R29-B6B: local worker, publication reconciliation and catalog delta
+
+The bounded local worker reads at most 1 MiB at once from an injected
+authenticated-resource reader. It checks the write lease and cooperative
+stop before and after each read; the durable offset only advances after
+the existing checkpoint commit. The single worker slot does not expose
+a result until the worker has exited and joined. Its LOCAL_STOPPED and
+LOCAL_PUBLISHED outcomes are local evidence only, not Cloud pause or
+completion acknowledgements.
+
+Recovery can recognize a completed atomic rename after a lost response:
+the original directory identity, exact receipt, resource sizes and all
+SHA-256 hashes must match; the worker re-establishes the directory fsync
+barrier. It never adopts a different installed directory or downloads an
+already verified publication. Cancellation records a durable cleanup
+intent and removes only known staged files/directories by recorded identity,
+rejecting unexpected content; interrupted cleanup is retryable. Published
+content is never removed by this cleanup path.
+
+The catalog adapter verifies the installed content via ordinary USB
+admission and checks its dependency closure against the installation plan.
+It generates the existing manual USB game identity, preserving the save
+namespace. The local delta can suppress a cloud row only when an independently
+authenticated exact resource revision is supplied; without that evidence it
+retains the remote row. It does not write personal saves, alter favorites or
+mutate a running EmulationStation instance. Live refresh and selection
+handoff remain to be wired. Existing privileged runtime verification includes
+the download module family before any future import.
+
+Review-host checks: 102 directed download tests passed; the full regression
+ran 530 tests (13 skipped, 16 errors, one failure), with exactly the same named
+failures as B6A on this host. No physical deployment, cross build or live
+Cloud transfer was performed.
+
+Production remains disabled pending the actual R30 Cloud source and bilateral
+wire contract, signed manifest/revision binding, transport adapter and live
+supervisor/frontend wiring. A joined local worker alone cannot prove effective
+Cloud I/O pause. No additional services or mounts were created.

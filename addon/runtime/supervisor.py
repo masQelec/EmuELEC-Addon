@@ -1055,6 +1055,13 @@ def verify_trusted_install(root, *, pilot=False):
                           "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
                           "runtime/cloud_pilot.py", "runtime/cloud_navigation.py", "runtime/remote_content.py",
                           "runtime/direct_content.py", "runtime/arcade_cache.py"))
+    # The current storage snapshot imports part of this family already.
+    # Require the full packaged set before a privileged import/activation.
+    if os.path.lexists(root / "runtime/download_status.py"):
+        paths.extend("runtime/" + name + ".py" for name in (
+            "download_status", "download_view", "download_storage", "download_plan",
+            "download_install", "download_queue", "download_journal", "download_reservations",
+            "download_recovery", "download_controller", "download_worker", "download_catalog"))
     for name in ("runtime/graphics_policy.py", "runtime/vulkan_runtime.py", "runtime/pause_theme.py"):
         if (root / name).exists() or (root / name).is_symlink():
             paths.append(name)

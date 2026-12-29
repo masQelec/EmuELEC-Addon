@@ -767,3 +767,12 @@ catalog refresh and save coordination remain pending.
   visible through GitHub yet; IPC integration and download activation remain
   on hold. 91 directed download tests passed; broad review-host failures
   unchanged from B5.
+
+- R29-B6B (development): bounded local installer worker, joined-result barrier,
+  recovery of a verified atomic publication after lost acknowledgement,
+  durable identity-bound cancellation cleanup, and a narrow catalog delta
+  using ordinary USB game identity. Remote deduplication requires authenticated
+  exact revision evidence. The 102 directed download tests pass; the 530-test
+  broad suite has the same named review-host failures as B6A. The real Cloud
+  adapter, live catalog update and contextual download activation are still
+  gated on bilateral integration; no physical deployment or cross build.

@@ -11,8 +11,10 @@ import json
 import os
 import stat
 
-from download_install import Stage, _directory, _mount, _open_regular, CHUNK
-from download_plan import Plan, digest, relative_parts
+from download_install import (Stage, STAGE_PREFIX, _directory, _mount, _open_regular,
+                              library_parts, _system_parts, verify_published, CHUNK)
+import re
+from download_plan import Plan, RECEIPT, digest, relative_parts
 from download_queue import Job, _unique
 
 BLOCK = 1024 * 1024
@@ -53,7 +55,8 @@ class RecoveryStore:
             self._access(filename, _encode(record))
         else:
             record = json.loads(raw, object_pairs_hook=_unique)
-            if (not isinstance(record, dict) or set(record) != {"schema", "binding", "stage", "files"}
+            if (not isinstance(record, dict) or set(record) not in ({"schema", "binding", "stage", "files"},
+                                           {"schema", "binding", "stage", "files", "cleanup"})
                     or type(record["schema"]) is not int or record["schema"] != 1
                     or _encode(record["binding"]) != _encode(binding)):
                 raise ValueError("Recovery binding changed")
@@ -72,6 +75,8 @@ class Recovery:
         self._active = False
         self._stage = None
         self._failed = False
+        if record.get("cleanup") not in (None, "PENDING", "DONE"):
+            raise ValueError("Invalid cleanup journal state")
         files = record["files"]
         resources = {f.path: f for f in plan.files}
         if not isinstance(files, dict) or not set(files) <= resources.keys():
@@ -91,6 +96,60 @@ class Recovery:
     @property
     def done(self):
         return sum(row["offset"] for row in self._record["files"].values())
+
+    def reconcile_publication(self, volume_fd, mount, *, usb_uuid, revalidate,
+                              folder="roms", common_layout=True, checkpoint=lambda: None, durable=False):
+        """Detect a committed rename whose acknowledgement was lost.
+
+        A receipt alone is not proof: require the recorded stage inode in the
+        exact admitted target and verify the full tree. Never adopt another
+        installation or silently create a replacement stage.
+        """
+        self._check_owner()
+        if self._failed or self._active or self._record.get("cleanup") or usb_uuid != self.usb_uuid:
+            raise PermissionError("Publication reconciliation unavailable")
+        if revalidate() is not True:
+            raise PermissionError("USB inspection not admitted")
+        _mount(volume_fd, mount)
+        bound = self._record["stage"]
+        if bound is None:
+            return None
+        name, inode, target = bound
+        if (not isinstance(name, str) or not re.fullmatch(STAGE_PREFIX + r"[0-9a-f]{32}", name)
+                or type(inode) is not int or inode <= 0):
+            raise PermissionError("Invalid recorded staging identity")
+        try:
+            os.stat(name, dir_fd=volume_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            return None
+
+        roms = library_parts(volume_fd, mount, folder=folder, common_layout=common_layout)
+        if tuple(target) != _system_parts(volume_fd, mount, roms, self.plan.system):
+            raise PermissionError("Recorded publication layout changed")
+        if self.done != sum(f.size for f in self.plan.files):
+            raise ValueError("Missing complete checkpoints for publication")
+        def admitted():
+            self._check_owner()
+            return revalidate()
+        entrypoint = verify_published(volume_fd, mount, self.plan, revalidate=admitted,
+                                      folder=folder, common_layout=common_layout,
+                                      checkpoint=checkpoint, expected_identity=inode)
+        if durable:
+            # The previous owner may have died between rename and fsync. A
+            # terminal local observation must also make that rename durable.
+            checkpoint()
+            if admitted() is not True:
+                raise PermissionError("Publication lease revoked")
+            with _directory(volume_fd, mount, tuple(target)) as parent:
+                with _directory(parent, mount, (self.plan.directory,)) as final:
+                    if os.fstat(final).st_ino != inode:
+                        raise PermissionError("Published stage changed")
+                    os.fsync(final)
+                os.fsync(parent)
+            os.fsync(volume_fd)
+        return entrypoint
 
     @property
     def reservation_intent(self):
@@ -113,7 +172,7 @@ class Recovery:
         an uncommitted tail, or count an unverified journal offset here.
         """
         self._check_owner()
-        if self._failed or self._active or usb_uuid != self.usb_uuid:
+        if self._failed or self._active or self._record.get("cleanup") or usb_uuid != self.usb_uuid:
             raise PermissionError("Recovery inspection unavailable")
         self._active = True
 
@@ -189,7 +248,8 @@ class Recovery:
     @contextmanager
     def open_stage(self, volume_fd, mount, *, usb_uuid, revalidate,
                    folder="roms", common_layout=True):
-        if self._failed or self._active or usb_uuid != self._record["binding"]["usb"]:
+        if (self._failed or self._active or self._record.get("cleanup")
+                or usb_uuid != self._record["binding"]["usb"]):
             raise PermissionError("Recovery owner or volume mismatch")
         self._check_owner()
         self._active = True
@@ -252,6 +312,140 @@ class Recovery:
                     os.close(fd)
         finally:
             self._writer = False
+
+    def cleanup(self, volume_fd, mount, *, usb_uuid, revalidate,
+                folder="roms", common_layout=True, checkpoint=lambda: None):
+        """Remove only the recorded hidden stage after the owner proves stop.
+
+        The trusted owner must already have obtained Cloud and local worker
+        quiescence. Persist intent before unlinking, so missing known files
+        after a crash can be reconciled without deleting unrelated content.
+        No published game, saves, unexpected files or orphan stages are removed.
+        Returns local cleanup only, not a Cloud/queue cancellation ACK.
+        """
+        self._check_owner()
+        if self._failed or self._active or usb_uuid != self.usb_uuid:
+            raise PermissionError("Cleanup owner or volume mismatch")
+        if revalidate() is not True:
+            raise PermissionError("Cleanup lease revoked")
+        _mount(volume_fd, mount)
+        self._active = True
+        def admitted():
+            self._check_owner()
+            return revalidate()
+        try:
+            bound = self._record["stage"]
+            state = self._record.get("cleanup")
+            if bound is None:
+                if state != "DONE":
+                    self._commit(dict(self._record, cleanup="DONE"))
+                return "LOCAL_CLEANED"
+            name, inode, target = bound
+            if (not isinstance(name, str) or not re.fullmatch(STAGE_PREFIX + r"[0-9a-f]{32}", name)
+                    or type(inode) is not int or inode <= 0):
+                raise PermissionError("Invalid cleanup staging identity")
+            roms = library_parts(volume_fd, mount, folder=folder, common_layout=common_layout)
+            if tuple(target) != _system_parts(volume_fd, mount, roms, self.plan.system):
+                raise PermissionError("Recorded cleanup layout changed")
+            # Refuse to treat a previously committed rename as cancellation.
+            try:
+                with _directory(volume_fd, mount, (*target, self.plan.directory)) as final:
+                    if os.fstat(final).st_ino == inode:
+                        raise PermissionError("Installation already published")
+            except FileNotFoundError:
+                pass
+            try:
+                os.stat(name, dir_fd=volume_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                if state not in {"PENDING", "DONE"}:
+                    raise ValueError("Unreconciled missing staging directory")
+                if state != "DONE":
+                    os.fsync(volume_fd)
+                    self._commit(dict(self._record, cleanup="DONE"))
+                return "LOCAL_CLEANED"
+            if state == "DONE":
+                raise PermissionError("A staging name reappeared after cleanup")
+
+            with Stage(volume_fd, mount, self.plan, revalidate=admitted, folder=folder,
+                       common_layout=common_layout, recovery=bound) as stage:
+                files = {relative_parts(path): row for path, row in self._record["files"].items()}
+                dirs = {relative_parts(f.path)[:i] for f in self.plan.files
+                        for i in range(1, len(relative_parts(f.path)))}
+                # First scan the whole *hidden stage*, not the USB. Reject any
+                # unexpected node before recording intent or removing a file.
+                def check_directory(fd, prefix):
+                    stage.guard()
+                    with _directory(stage.stage, mount, prefix) as current:
+                        if os.fstat(current).st_ino != os.fstat(fd).st_ino:
+                            raise PermissionError("Cleanup parent moved")
+
+                def walk(fd, prefix, remove=False):
+                    check_directory(fd, prefix)
+                    seen = set()
+                    for child in os.listdir(fd):
+                        checkpoint()
+                        check_directory(fd, prefix)
+                        parts = (*prefix, child)
+                        if parts in dirs:
+                            with _directory(fd, mount, (child,)) as sub:
+                                child_inode = os.fstat(sub).st_ino
+                                seen.update(walk(sub, parts, remove))
+                            if remove:
+                                check_directory(fd, prefix)
+                                now = os.stat(child, dir_fd=fd, follow_symlinks=False)
+                                if not stat.S_ISDIR(now.st_mode) or now.st_ino != child_inode:
+                                    raise PermissionError("Cleanup directory changed")
+                                os.rmdir(child, dir_fd=fd)
+                        elif parts in files:
+                            row = files[parts]
+                            resource = _open_regular(fd, mount, child)
+                            try:
+                                info = os.fstat(resource)
+                                if info.st_ino != row["inode"]:
+                                    raise PermissionError("Cleanup file identity changed")
+                                if remove:
+                                    check_directory(fd, prefix)
+                                    now = os.stat(child, dir_fd=fd, follow_symlinks=False)
+                                    if (not stat.S_ISREG(now.st_mode) or now.st_ino != info.st_ino
+                                            or now.st_nlink != 1):
+                                        raise PermissionError("Cleanup file replaced")
+                                    os.unlink(child, dir_fd=fd)
+                            finally:
+                                os.close(resource)
+                            seen.add(parts)
+                        elif parts == (RECEIPT,):
+                            if self.done != sum(f.size for f in self.plan.files):
+                                raise ValueError("Unexpected premature receipt")
+                            receipt = _open_regular(fd, mount, child)
+                            with os.fdopen(receipt, "rb") as stream:
+                                info = os.fstat(stream.fileno())
+                                if stream.read(len(self.plan.receipt) + 1) != self.plan.receipt:
+                                    raise ValueError("Unexpected receipt in cleanup stage")
+                                if remove:
+                                    check_directory(fd, prefix)
+                                    now = os.stat(child, dir_fd=fd, follow_symlinks=False)
+                                    if (not stat.S_ISREG(now.st_mode) or now.st_ino != info.st_ino
+                                            or now.st_nlink != 1):
+                                        raise PermissionError("Cleanup receipt replaced")
+                                    os.unlink(child, dir_fd=fd)
+                        else:
+                            raise ValueError("Unexpected content in cleanup stage")
+                    if remove:
+                        os.fsync(fd)
+                    return seen
+                seen = walk(stage.stage, ())
+                if state is None and seen != set(files):
+                    raise ValueError("Missing staging resource before cleanup")
+                if state is None:
+                    self._commit(dict(self._record, cleanup="PENDING"))
+                walk(stage.stage, (), True)
+                stage.guard()
+                os.rmdir(stage.name, dir_fd=stage.root)
+                os.fsync(stage.root)
+                self._commit(dict(self._record, cleanup="DONE"))
+            return "LOCAL_CLEANED"
+        finally:
+            self._active = False
 
     def _checkpoint(self, path, row):
         self._commit(dict(self._record, files={**self._record["files"], path: row}))

@@ -188,7 +188,7 @@ def _verify_tree(root, mount, plan, *, checkpoint, published=False):
 
 
 def verify_published(volume_fd, mount, plan, *, revalidate, folder="roms",
-                     common_layout=True, checkpoint=lambda: None):
+                     common_layout=True, checkpoint=lambda: None, expected_identity=None):
     """Reconcile a known authenticated plan after publication or reconnection.
 
     No USB receipt can independently authorize a Cloud identity. The caller
@@ -200,7 +200,13 @@ def verify_published(volume_fd, mount, plan, *, revalidate, folder="roms",
     roms = library_parts(volume_fd, mount, folder=folder, common_layout=common_layout)
     target = _system_parts(volume_fd, mount, roms, plan.system)
     with _directory(volume_fd, mount, (*target, plan.directory)) as directory:
+        inode = os.fstat(directory).st_ino
+        if expected_identity is not None and inode != expected_identity:
+            raise PermissionError("Published directory is not the recorded stage")
         _verify_tree(directory, mount, plan, checkpoint=checkpoint, published=True)
+        with _directory(volume_fd, mount, (*target, plan.directory)) as current:
+            if os.fstat(current).st_ino != inode:
+                raise PermissionError("Published directory changed during verification")
     if revalidate() is not True:
         raise PermissionError("Offline installation changed during verification")
     return PurePosixPath(*target, plan.directory, plan.entrypoint)
