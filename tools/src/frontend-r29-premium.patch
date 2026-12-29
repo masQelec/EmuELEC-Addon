@@ -305,7 +305,7 @@ index 8614728..d75fcdf 100644
  		else
  			icon->setImage(getIconTexture(label.c_str()));
 diff --git a/es-core/src/components/MenuComponent.cpp b/es-core/src/components/MenuComponent.cpp
-index 9de5982..6c11945 100644
+index 9de5982..12f64aa 100644
 --- a/es-core/src/components/MenuComponent.cpp
 +++ b/es-core/src/components/MenuComponent.cpp
 @@ -1,4 +1,5 @@
@@ -319,13 +319,13 @@ index 9de5982..6c11945 100644
  }
  
 -void MenuComponent::addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName)
-+void MenuComponent::addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName, const std::string& label)
++void MenuComponent::addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName, const std::string& menuLabel)
  {
 +    if (PremiumMenu::enabled())
 +    {
 +        auto theme = ThemeData::getMenuTheme();
 +        auto icon = std::make_shared<ImageComponent>(window, true);
-+        PremiumMenu::setIcon(*icon, PremiumMenu::iconFor(iconName, label));
++        PremiumMenu::setIcon(*icon, PremiumMenu::iconFor(iconName, menuLabel));
 +        icon->setAllowFading(false);
 +        icon->setColorShift(theme->Text.color);
 +        row.addElement(icon, false);
@@ -392,7 +392,7 @@ index 9de5982..6c11945 100644
  	auto text = std::make_shared<TextComponent>(mWindow, name, font, color);
  	row.addElement(text, true);
 diff --git a/es-core/src/components/MenuComponent.h b/es-core/src/components/MenuComponent.h
-index a698e6f..dc260bb 100644
+index a698e6f..fead65e 100644
 --- a/es-core/src/components/MenuComponent.h
 +++ b/es-core/src/components/MenuComponent.h
 @@ -30,7 +30,7 @@ public:
@@ -409,7 +409,7 @@ index a698e6f..dc260bb 100644
  	std::shared_ptr<ComponentList> getList() { return mList; };
  	
 -	static void addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName);
-+	static void addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName, const std::string& label = "");
++	static void addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName, const std::string& menuLabel = "");
  
  	void addTab(const std::string label, const std::string value = "", bool setCursorHere = false);
  	inline void setOnTabIndexChanged(const std::function<void()>& callback) { mOnTabIndexChanged = callback; };

@@ -986,3 +986,24 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   fixture and SVG/terminal-state checks. AF_UNIX is restricted in this
   environment; Ubuntu full regression, NG/NE builds, physical UI and controlled
   download/USB validation remain mandatory. No production or CLIENT rollout.
+
+### R29-FIX6-HOTFIX1 (1.0.43)
+
+- MASTER-side Ubuntu regression for the original candidate: 605 tests,
+  OK (16 skipped); NG CMake configure passed. Native compilation stopped
+  at MenuComponent.cpp:167 because the new argument `label` collided
+  with the existing standalone glyph variable `std::string label`.
+- Rename the argument to `menuLabel` in the declaration, definition and
+  PremiumMenu lookup only; preserve legacy glyph handling, call sites,
+  icon assets, downloads, Cloud and Tvheadend unchanged.
+- Replay the corrected patch on the pinned, previously patched frontend
+  baseline; all other touched frontend files are byte-identical to FIX6.
+  The extracted real C++14 function and PremiumMenu header reproduce the
+  original compiler error with minimal UI stubs; the corrected version
+  compiles (-Wall -Wextra -Werror) and exercises premium semantic/explicit
+  icons, standalone theme icons, glyph fallback and empty legacy roles.
+  This is a focused host probe, not a full native frontend build.
+- Focused regression in the review workspace: 28 R29 tests PASS, 153
+  download tests OK (2 skipped). Full Ubuntu regression, NG and NE cross
+  compilation, package generation and physical validation remain pending.
+  The candidate version remains 1.0.43; no production deployment.

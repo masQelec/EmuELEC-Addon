@@ -46,6 +46,20 @@ class Premium(unittest.TestCase):
         view=XML.fromstring(document({"internal":None,"usb":()},observed=1,downloads=state))
         self.assertEqual([x.get("id") for x in view.findall("job")],["c"*32])
 
+    def test_menu_icon_parameter_does_not_collide_with_legacy_glyph_label(self):
+        # The pinned upstream implementation declares a local std::string label
+        # for legacy glyphs. The new parameter must be distinct in both the
+        # implementation and header, and the premium lookup must consume it.
+        patch = (ROOT / "tools/src" / PATCH).read_text()
+        additions = "\n".join(line[1:] for line in patch.splitlines()
+                              if line.startswith("+"))
+        signatures = re.findall(r"addMenuIcon\(Window\* window, ComponentListRow& row, "
+                                r"const std::string& iconName, const std::string& (\w+)",
+                                additions)
+        self.assertEqual(signatures, ["menuLabel", "menuLabel"])
+        self.assertIn("PremiumMenu::iconFor(iconName, menuLabel)", additions)
+        self.assertNotIn("PremiumMenu::iconFor(iconName, label)", additions)
+
     def test_premium_assets_and_labels(self):
         self.assertEqual(FRONTEND_PATCHES[-1],PATCH)
         patch=(ROOT/"tools/src"/PATCH).read_text()
