@@ -758,3 +758,12 @@ catalog refresh and save coordination remain pending.
   remains mandatory. Recovery after a durable receipt but before rename is
   supported. Production transport, signed-envelope admission, recovered
   reservation accounting and supervisor reconciliation remain gated.
+
+- R29-B6A (development): rebuild advisory USB reservations from independently
+  rehashed durable prefixes; preserve peak margin and full-file limits, check
+  fresh mount/capacity snapshots, and expose the existing recovery store to a
+  future adapter under the controller owner's lock. Prefix inspection no
+  longer blocks the controller lock. Cloud's cited R30 branch/commit is not
+  visible through GitHub yet; IPC integration and download activation remain
+  on hold. 91 directed download tests passed; broad review-host failures
+  unchanged from B5.

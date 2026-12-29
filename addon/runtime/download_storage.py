@@ -93,14 +93,15 @@ def live_inventory(*, protection=None):
 
 
 def destination_check(volume, *, file_sizes, peak_bytes, reserve_bytes,
-                      reserved_bytes, internal, internal_required_bytes):
+                      reserved_bytes, internal, internal_required_bytes, verified_bytes=0):
     """Advisory preflight; caller must use verified manifest sizes.
 
     Reservation accounting and mount revalidation belong to the installer.
-    Unknown sizes fail closed. No implicit reserve thresholds.
+    Unknown sizes fail closed. No implicit reserve thresholds. Only the trusted
+    recovery inspector may supply verified_bytes; never use queue progress.
     """
     quantities = (peak_bytes, reserve_bytes, reserved_bytes,
-                  internal_required_bytes)
+                  internal_required_bytes, verified_bytes)
     if any(type(n) is not int or n < 0 for n in quantities):
         return "UNKNOWN_SIZE"
     if file_sizes is None:
@@ -111,7 +112,7 @@ def destination_check(volume, *, file_sizes, peak_bytes, reserve_bytes,
         return "UNKNOWN_SIZE"
     if not sizes or any(type(n) is not int or n < 0 for n in sizes):
         return "UNKNOWN_SIZE"
-    if peak_bytes < sum(sizes):
+    if peak_bytes < sum(sizes) or verified_bytes > sum(sizes):
         return "INVALID_PEAK_SIZE"
     if volume.uuid == "internal":
         return "INTERNAL_DISABLED"
@@ -121,7 +122,7 @@ def destination_check(volume, *, file_sizes, peak_bytes, reserve_bytes,
         return "UNSUPPORTED_FILESYSTEM"
     if volume.filesystem == "vfat" and any(n > 4294967295 for n in sizes):
         return "FILE_TOO_LARGE"
-    if peak_bytes + reserve_bytes + reserved_bytes > volume.free:
+    if peak_bytes - verified_bytes + reserve_bytes + reserved_bytes > volume.free:
         return "INSUFFICIENT_SPACE"
     if internal is None or internal.readonly or internal.free < internal_required_bytes:
         return "INSUFFICIENT_INTERNAL_SPACE"

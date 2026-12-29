@@ -370,3 +370,42 @@ Review-host checks: 85 directed download tests passed (10 new recovery
 tests). Full suite: 513 tests, 13 skipped, 16 errors and one failure;
 the named failures exactly match the unchanged 503-test B2 baseline
 on this host. Ubuntu regression and physical NG/NE checks still pending.
+
+### R29-B6A: recovered reservations and nonblocking recovery inspection
+
+`Reservations.restore` rebuilds the remaining-space ledger directly from
+a private recovery handle. Before admitting the new lease it reopens the
+recorded hidden stage using the verified USB descriptor and checks every
+recorded resource inode, size and SHA-256 prefix in bounded reads. It neither
+creates a stage nor truncates an unacknowledged tail during inspection.
+Queued records without staging receive zero byte credit. Only independently
+verified committed bytes reduce the original peak requirement; full file-size
+limits (including FAT32), original headroom and internal capacity remain in
+effect. A subsequent fresh inventory must match the admitted UUID/mount/root/
+filesystem and have enough space considering other reservations. Device
+generation and protected-media exclusions remain the owner's responsibility;
+this is an advisory ledger, not a filesystem allocation guarantee.
+
+The controller can now construct the future transport adapter using the same
+locked private recovery store (no second owner). Recovery verification can
+run outside the scheduling lock with dispatch fenced until it completes.
+A changed queue snapshot invalidates that verification. The host must join
+its worker/inspections before closing the owner. No production supervisor
+factory is installed yet.
+
+Cloud reference check: the ACK cites branch `rc10-editorial-transaction`
+and commit `55db8f3fcb6ee5cc69e34d478a5583a401c2d0ca`; both were unavailable
+through the repository connector on this review. The visible
+`feature/gamingcloud-integration` head remains
+`b1007044169920a1864684bbbffdf21b84436a79`. Do not infer the final protocol
+from the ACK or enable it against the earlier backend. The existing IPC has
+a 64 KiB CONTROL response limit: the proposed block read must use a negotiated
+bounded BULK response, not the existing control lane. Wire fields, encoding,
+timeouts, authenticated manifest envelope, effective pause/reconcile and
+completion semantics remain bilateral integration work. Queue lifecycle,
+catalog refresh and download controls are not activated by B6A.
+
+Review-host checks: 91 directed download tests passed (six new tests).
+Full suite: 519 tests, 13 skipped, 16 errors and one failure; the named
+failures exactly match the unchanged B5 baseline. Physical NG/NE validation
+and a clean Ubuntu build remain pending.

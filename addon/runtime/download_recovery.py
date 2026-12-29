@@ -11,7 +11,7 @@ import json
 import os
 import stat
 
-from download_install import Stage, _directory, _mount, CHUNK
+from download_install import Stage, _directory, _mount, _open_regular, CHUNK
 from download_plan import Plan, digest, relative_parts
 from download_queue import Job, _unique
 
@@ -95,6 +95,88 @@ class Recovery:
     @property
     def reservation_intent(self):
         return tuple(self._record["binding"]["reservation"])
+
+    @property
+    def transfer_id(self):
+        return self._record["binding"]["transfer"]
+
+    @property
+    def usb_uuid(self):
+        return self._record["binding"]["usb"]
+
+    def verify_progress(self, volume_fd, mount, *, usb_uuid, revalidate,
+                        folder="roms", common_layout=True, checkpoint=lambda: None):
+        """Read-only proof of committed prefixes before rebuilding a write lease.
+
+        The trusted owner must already have authenticated the plan and admitted
+        the device for inspection (not capacity). Never create a stage, truncate
+        an uncommitted tail, or count an unverified journal offset here.
+        """
+        self._check_owner()
+        if self._failed or self._active or usb_uuid != self.usb_uuid:
+            raise PermissionError("Recovery inspection unavailable")
+        self._active = True
+
+        def admitted():
+            self._check_owner()
+            return revalidate()
+
+        try:
+            if admitted() is not True:
+                raise PermissionError("USB inspection not admitted")
+            _mount(volume_fd, mount)
+            bound = self._record["stage"]
+            if bound is None:
+                return 0
+            verified = 0
+            with Stage(volume_fd, mount, self.plan, revalidate=admitted, folder=folder,
+                       common_layout=common_layout, recovery=bound) as stage:
+                for resource in self.plan.files:
+                    row = self._record["files"].get(resource.path)
+                    if row is None:
+                        continue
+                    checkpoint()
+                    stage.guard()
+                    parts = relative_parts(resource.path)
+                    with _directory(stage.stage, mount, parts[:-1]) as parent:
+                        fd = _open_regular(parent, mount, parts[-1])
+                        try:
+                            before = os.fstat(fd)
+                            if (before.st_ino != row["inode"]
+                                    or not row["offset"] <= before.st_size <= resource.size):
+                                raise ValueError("Recorded partial resource changed")
+                            remaining = row["offset"]
+                            prefix = hashlib.sha256()
+                            while remaining:
+                                checkpoint()
+                                stage.guard()
+                                data = os.read(fd, min(CHUNK, remaining))
+                                if not data:
+                                    raise ValueError("Recorded partial resource truncated")
+                                prefix.update(data)
+                                remaining -= len(data)
+                            after = os.fstat(fd)
+                            # Reopen the current path to reject replaced ancestors,
+                            # not only replacement of the final directory entry.
+                            with _directory(stage.stage, mount, parts[:-1]) as current_parent:
+                                current = os.stat(parts[-1], dir_fd=current_parent,
+                                                  follow_symlinks=False)
+                                if (os.fstat(current_parent).st_ino != os.fstat(parent).st_ino
+                                        or current.st_ino != before.st_ino
+                                        or current.st_nlink != 1
+                                        or not stat.S_ISREG(current.st_mode)):
+                                    raise PermissionError("Recorded partial resource replaced")
+                            if (prefix.hexdigest() != row["sha256"]
+                                    or (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                                    != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+                                raise ValueError("Recorded partial resource failed verification")
+                            verified += row["offset"]
+                        finally:
+                            os.close(fd)
+                stage.guard()
+            return verified
+        finally:
+            self._active = False
 
     def _commit(self, record):
         try:

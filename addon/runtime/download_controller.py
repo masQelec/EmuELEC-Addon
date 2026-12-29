@@ -23,6 +23,7 @@ class Controller:
         self._context = Context("UNKNOWN", False, False)
         self._fence = None
         self._reconciled = False
+        self._checking_recovery = False
         self._closed = False
 
     def _check(self):
@@ -55,10 +56,27 @@ class Controller:
         """
         with self._lock:
             self._check()
+            if self._checking_recovery:
+                return False
             self._reconciled = False
-            if (self._adapter is not None and self._queue.handoff_ready()
-                    and self._adapter.verify_recovery(self._queue.snapshot()) is True):
-                self._reconciled = True
+            if self._adapter is None or not self._queue.handoff_ready():
+                return False
+            jobs = self._queue.snapshot()
+            self._checking_recovery = True
+        # Prefix inspection can take seconds or minutes on an old USB.
+        # The controller must remain responsive and fence dispatch while
+        # the trusted adapter runs the inspection outside the control lock.
+        try:
+            verified = self._adapter.verify_recovery(jobs) is True
+        except BaseException:
+            with self._lock:
+                self._checking_recovery = False
+            raise
+        with self._lock:
+            self._checking_recovery = False
+            self._check()
+            self._reconciled = (verified and self._queue.handoff_ready()
+                                and jobs == self._queue.snapshot())
             return self._reconciled
 
     def enqueue_verified(self, plan, usb_uuid):
@@ -196,9 +214,22 @@ class Controller:
 
 
 @contextmanager
-def open_controller(directory_fd, adapter=None):
-    """Own the private queue for the entire trusted controller lifetime."""
-    with open_queue(directory_fd) as queue:
+def open_controller(directory_fd, adapter=None, *, adapter_factory=None):
+    """Own the private queue for the entire trusted controller lifetime.
+
+    The integration adapter can be constructed from the same owner's recovery
+    store; it must never acquire a second queue lock. The caller must stop/join
+    its worker and inspections before leaving the owner context. No factory is
+    installed by the production supervisor until the contract is negotiated.
+    """
+    if adapter is not None and adapter_factory is not None:
+        raise ValueError("Choose one download adapter")
+    with open_queue(directory_fd, with_recovery=adapter_factory is not None) as state:
+        if adapter_factory is not None:
+            queue, store = state
+            adapter = adapter_factory(store)
+        else:
+            queue = state
         controller = Controller(queue, adapter)
         try:
             yield controller

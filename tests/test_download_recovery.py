@@ -179,3 +179,74 @@ class RecoveryTests(unittest.TestCase):
         with open_queue(self.sfd, with_recovery=True) as (_, store):
             with self.assertRaises(ValueError):
                 self.recover(store, replace(self.job, done=5, epoch=1, phase="PAUSED"))
+
+    def test_restore_only_verified_remaining_peak_and_margin(self):
+        from download_reservations import Reservations
+        from download_storage import Volume
+
+        path = self.partial()
+        path.write_bytes(b"abcdXX")  # uncommitted tail is not credited or truncated
+        ledger = Reservations()
+        volume = Volume("usb-A", self.usb, self.mount, "ext4", 100, 86, 14, False)
+        internal = Volume("internal", self.state, self.mount, "ext4", 100, 90, 10, False)
+        snapshot = {"usb": (volume,), "internal": internal}
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            self.assertEqual(ledger.restore(rec, self.ufd, observe=lambda: snapshot,
+                                            revalidate=lambda: True), "RESERVED")
+            self.assertEqual(path.read_bytes(), b"abcdXX")
+            self.assertEqual(ledger.revalidate("transfer", observe=lambda: snapshot,
+                                                remaining_bytes=12, internal_remaining_bytes=1),
+                             "RESERVED")
+            self.assertEqual(ledger.revalidate("transfer", observe=lambda: snapshot,
+                                                remaining_bytes=13, internal_remaining_bytes=1),
+                             "INVALID_PEAK_SIZE")
+            self.assertEqual(ledger.reserve("other", "usb-A", observe=lambda: snapshot,
+                                            file_sizes=[3], peak_bytes=3, reserve_bytes=0,
+                                            internal_required_bytes=0), "INSUFFICIENT_SPACE")
+
+    def test_restore_corruption_fails_without_reservation(self):
+        from download_reservations import Reservations
+        from download_storage import Volume
+        path = self.partial()
+        path.write_bytes(b"Xbcd")
+        ledger = Reservations()
+        snapshot = {"usb": (Volume("usb-A", self.usb, self.mount, "ext4", 100, 0, 100, False),),
+                    "internal": Volume("internal", self.state, self.mount, "ext4", 100, 0, 100, False)}
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            with self.assertRaises(ValueError):
+                ledger.restore(rec, self.ufd, observe=lambda: snapshot, revalidate=lambda: True)
+        self.assertFalse(ledger.release("transfer"))
+        self.assertEqual(path.read_bytes(), b"Xbcd")
+
+    def test_restore_reobserves_mount_and_free_space(self):
+        from download_reservations import Reservations
+        from download_storage import Volume
+        self.partial()
+        volume = Volume("usb-A", self.usb, self.mount, "ext4", 100, 0, 100, False)
+        internal = Volume("internal", self.state, self.mount, "ext4", 100, 0, 100, False)
+        for changed, expected in ((replace(volume, mount_id=self.mount+1), "VOLUME_CHANGED"),
+                                  (replace(volume, used=90, free=10), "INSUFFICIENT_SPACE"),
+                                  (replace(volume, readonly=True), "READ_ONLY")):
+            with self.subTest(expected=expected), open_queue(self.sfd, with_recovery=True) as (_, store):
+                ledger = Reservations()
+                rec = self.recover(store)
+                samples = iter((volume, changed))
+                self.assertEqual(ledger.restore(rec, self.ufd,
+                    observe=lambda: {"usb": (next(samples),), "internal": internal},
+                    revalidate=lambda: True), expected)
+                self.assertFalse(ledger.release("transfer"))
+
+    def test_restore_queued_no_stage_created(self):
+        from download_reservations import Reservations
+        from download_storage import Volume
+        volume = Volume("usb-A", self.usb, self.mount, "ext4", 100, 82, 18, False)
+        internal = Volume("internal", self.state, self.mount, "ext4", 100, 0, 100, False)
+        with open_queue(self.sfd, with_recovery=True) as (_, store):
+            rec = self.recover(store)
+            ledger = Reservations()
+            self.assertEqual(ledger.restore(rec, self.ufd,
+                observe=lambda: {"usb": (volume,), "internal": internal},
+                revalidate=lambda: True), "RESERVED")
+            self.assertEqual(list(self.usb.iterdir()), [])

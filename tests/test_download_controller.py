@@ -213,5 +213,52 @@ class ControllerTests(unittest.TestCase):
                 os.close(fd)
 
 
+    def test_slow_recovery_keeps_handoff_and_snapshot_responsive(self):
+        entered, release = Event(), Event()
+        self.owner.confirm_recovery()
+        job = self.admit()
+        def verify(jobs):
+            entered.set()
+            return release.wait(5)
+        self.adapter.verify_recovery = verify
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            result = pool.submit(self.owner.confirm_recovery)
+            try:
+                self.assertTrue(entered.wait(5))
+                token = pool.submit(self.owner.begin_handoff).result(1)
+                self.assertFalse(self.owner.handoff_ready(token))
+                self.assertFalse(self.owner.snapshot()["available"])
+                self.assertIsNone(self.owner.step(ready_ids=[job]))
+                self.assertFalse(self.owner.confirm_recovery())
+                self.owner.hold(job)  # invalidate recovered snapshot
+            finally:
+                release.set()
+            self.assertFalse(result.result(5))
+        self.assertFalse(self.owner.handoff_ready(token))
+        self.assertTrue(self.owner.confirm_recovery())
+        self.assertTrue(self.owner.handoff_ready(token))
+
+    def test_factory_uses_same_private_owner_and_revokes_store(self):
+        from download_journal import open_queue
+        from download_queue import Job
+        with TemporaryDirectory() as root:
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            stores = []
+            def factory(store):
+                stores.append(store)
+                return self.adapter
+            try:
+                with open_controller(fd, adapter_factory=factory) as owner:
+                    self.assertTrue(owner.confirm_recovery())
+                    with self.assertRaises(BlockingIOError), open_queue(fd):
+                        pass
+                job = Job("after-close", PLAN.library, PLAN.game, PLAN.revision, "USB-A", 100)
+                with self.assertRaises(RuntimeError):
+                    stores[0].open(job, PLAN, peak_bytes=100, reserve_bytes=0,
+                                   internal_required_bytes=0)
+            finally:
+                os.close(fd)
+
+
 if __name__ == "__main__":
     unittest.main()
