@@ -16,7 +16,7 @@ MAX_DOCUMENT = 64 * 1024
 INTERVAL = 10
 
 
-def document(snapshot, *, observed):
+def document(snapshot, *, observed, downloads=None):
     """No mount paths, device nodes, credentials or installation authority."""
     root = XML.Element("storage", version="1", observed=str(observed),
                        status="unavailable" if snapshot is None else "ok",
@@ -30,6 +30,20 @@ def document(snapshot, *, observed):
                            total=str(volume["total_bytes"]), used=str(volume["used_bytes"]),
                            free=str(volume["free_bytes"]), status=volume["status"],
                            readonly="1" if volume["readonly"] else "0")
+    if downloads is not None:
+        # Only the trusted owner provides this projection. No credentials,
+        # request identifiers from Cloud, paths or mutation permissions.
+        from download_queue import MAX_JOBS
+        rows = downloads["jobs"]
+        if len(rows) > MAX_JOBS:
+            raise ValueError("Too many download jobs")
+        root.set("downloads", "pilot" if downloads["available"] and
+                 not downloads["handoff_pending"] and downloads["mode"] == "CATALOG" else "paused")
+        for job in rows:
+            XML.SubElement(root,"job",id=job["id"],game=job["game"],usb=job["usb_uuid"],
+                           phase=job["phase"],total=str(job["total_bytes"]),done=str(job["done_bytes"]),
+                           held="1" if job["held"] else "0",
+                           cancel_requested="1" if job["cancel_requested"] else "0")
     raw = XML.tostring(root, encoding="utf-8")
     if len(raw) > MAX_DOCUMENT:
         raise ValueError("Storage status exceeds limit")
@@ -49,12 +63,13 @@ def publish(path, raw):
             temp.unlink(missing_ok=True)
 
 
-def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time):
+def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, downloads=None):
     while not done.is_set():
         # Stamp at the START of observation, not after a slow device probe.
         observed = int(clock())
         try:
-            raw = document(observe(), observed=observed)
+            raw = document(observe(), observed=observed,
+                           downloads=downloads() if downloads is not None else None)
         except (OSError, ValueError, RuntimeError):
             raw = document(None, observed=observed)
         if done.is_set():
@@ -68,7 +83,7 @@ def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time):
 
 
 @contextmanager
-def storage_status(*, protection, parent=Path("/run"), observe=None):
+def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=None):
     """Use a single existing supervisor thread; never mount or write USB.
 
     A slow/broken USB probe cannot delay frontend startup or session teardown.
@@ -82,7 +97,7 @@ def storage_status(*, protection, parent=Path("/run"), observe=None):
         publish(path, document(None, observed=int(time.time())))
         directory.chmod(0o755)
         done = Event()
-        worker = Thread(target=refresh, args=(path, observe, done), daemon=True)
+        worker = Thread(target=refresh, args=(path, observe, done), kwargs={"downloads":downloads}, daemon=True)
         worker.start()
         try:
             yield path

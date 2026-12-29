@@ -1,0 +1,279 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Bind the R29 owner to the existing supervisor/USB broker lifecycle.
+
+MASTER pilot only, explicitly armed outside the sandbox. Never trust a
+frontend claim that the renderer or a game has exited.
+"""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+from threading import RLock
+import time
+
+from download_host import open_owner
+from download_protocol import Client
+from download_queue import Context
+from download_storage import live_inventory
+from gaming_session import FRONTEND_GROUP, exited, token_for
+from path_trust import TrustedTree
+from profile_storage import PROFILE_PARENT, private_parent
+from usb_persistence import frame
+
+PILOT = PROFILE_PARENT / "r29-master-pilot"
+PILOT_VALUE = b"R29-MASTER-PILOT/1\n"
+UNIT = "masqelec-retro-frontend.service"
+TOKEN = re.compile(r"[0-9a-f]{64}")
+IDENTITY = re.compile(r"[0-9a-f]{32}")
+CATALOG = Context("CATALOG", True, True)
+TRANSITION = Context("TRANSITION", True, False)
+
+
+def armed(path=PILOT):
+    if not os.path.lexists(path):
+        return False
+    with TrustedTree(path.parent, (path.name,)).open():
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1
+                    or stream.read(len(PILOT_VALUE)+1) != PILOT_VALUE):
+                raise PermissionError("Invalid MASTER download pilot marker")
+    return True
+
+
+def process_stamp(platform, pid):
+    """Linux starttime disambiguates reused PIDs within one boot."""
+    raw = (platform.proc / str(pid) / "stat").read_text()
+    return pid, int(raw.rsplit(")", 1)[1].split()[19])
+
+
+class Lifecycle:
+    def __init__(self, platform, journal):
+        self.platform, self.journal = platform, journal
+        self._ready_stamp = None
+
+    def game_exited(self):
+        try:
+            exited(self.platform)
+            return self.journal.state.get("mixed_reservation") is None
+        except (OSError, ValueError, RuntimeError):
+            return False
+
+    def renderer(self):
+        """One live verified executable inside the frontend unit, or None."""
+        platform = self.platform
+        found = []
+        for pid in platform.cgroup_pids(FRONTEND_GROUP):
+            process = platform.proc / str(pid)
+            try:
+                if (process / "exe").samefile(platform.root / "bin/emulationstation"):
+                    found.append(process_stamp(platform, pid))
+            except FileNotFoundError:
+                continue
+        if len(found) > 1:
+            raise PermissionError("Multiple frontend renderers")
+        return found[0] if found else None
+
+    def ready(self):
+        renderer = self.renderer()
+        if renderer is None:
+            return None
+        if renderer == self._ready_stamp:
+            return renderer
+        pid, ticks = renderer
+        result = self.platform.call("journalctl", "-b", "-u", UNIT, "_PID=" + str(pid),
+                                    "-n", "200", "-o", "json", "--no-pager", timeout=5)
+        for line in result.stdout.splitlines():
+            row = json.loads(line)
+            if (row.get("MESSAGE") == "R27 VISUAL ES_MENU_RENDER"
+                    and int(row["__MONOTONIC_TIMESTAMP"]) * os.sysconf("SC_CLK_TCK")
+                    >= ticks * 1_000_000 and self.renderer() == renderer):
+                self._ready_stamp = renderer
+                return renderer
+        return None
+
+    def frontend_ready(self):
+        return self.ready() is not None
+
+    def peer(self, pid, *, launch=False):
+        if pid not in self.platform.cgroup_pids(FRONTEND_GROUP):
+            raise PermissionError("Download peer outside frontend")
+        stamp = process_stamp(self.platform, pid)
+        if launch:
+            process = self.platform.proc / str(pid)
+            args = (process / "cmdline").read_bytes().split(b"\0")
+            expected = os.fsencode(self.platform.root / "runtime/dispatcher.py")
+            if (len(args) != 6 or args[0] != b"/usr/bin/python3" or args[1] != b"-IB"
+                    or args[2] != expected or args[3] != b"run"
+                    or not args[4].endswith(b"/r09-a6-pilot-handoff") or args[5] != b""):
+                raise PermissionError("Launch peer is not admitted dispatcher")
+            if self.renderer() is not None:
+                raise PermissionError("Frontend renderer has not exited")
+        return stamp
+
+
+class Pilot:
+    """Same owner for catalogue actions, launch claims and all game origins."""
+    def __init__(self, owner, lifecycle, navigation, observe):
+        self.owner, self.life, self.navigation, self.observe = owner, lifecycle, navigation, observe
+        self.lock = RLock()
+        self.renderer = None
+        self.claim = None
+        self.pending = None
+        self.bridge_used = False
+        self.finished = False
+        self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
+                       for game, row in navigation.games.items()}
+
+    def tick(self):
+        with self.lock:
+            if self.finished:
+                return
+            phase = self.owner.admission.phase
+            renderer = self.life.ready()
+            if phase in {"NEW", "RECOVERING"} and renderer and self.life.game_exited():
+                if self.owner.recover(CATALOG):
+                    self.renderer = renderer
+            elif (phase in {"GAME","PAUSING","READY","RETURNING"} and renderer
+                  and renderer != self.renderer and self.life.game_exited()):
+                if self.claim is not None and not self.owner.adapter.quiet():
+                    return
+                if self.owner.returned(CATALOG):
+                    self.renderer, self.claim, self.pending, self.bridge_used = renderer, None, None, False
+            elif phase == "BROWSING":
+                # A non-game ES settings reload may replace the renderer.
+                # Only a new accredited renderer with no claimed launch
+                # and no game unit may reopen scheduling.
+                if (renderer is not None and renderer != self.renderer
+                        and self.pending is None and self.claim is None and self.life.game_exited()):
+                    self.renderer = renderer
+                self.owner.observe(CATALOG if renderer == self.renderer and renderer is not None else TRANSITION)
+            elif phase in {"GAME","NEW"}:
+                # Do not probe USB/reservations or run control RPCs during
+                # a game or before the first renderer has been accredited.
+                return
+            self.owner.tick()
+
+    def authorize(self, pid, token):
+        if not isinstance(token, str) or not TOKEN.fullmatch(token):
+            raise ValueError("Invalid launch token")
+        with self.lock:
+            stamp = self.life.peer(pid, launch=True)
+            if self.finished:
+                raise PermissionError("Download session closed")
+            if self.claim is not None:
+                if self.claim != (stamp, token):
+                    raise PermissionError("Another launch owns the download barrier")
+                return self.owner.admission.phase == "GAME"
+            if self.renderer is None or not self.life.game_exited():
+                raise PermissionError("Download launch lifecycle uncertain")
+            if self.pending is not None and self.pending != (stamp, token):
+                raise PermissionError("Another launch is draining downloads")
+            self.pending = stamp, token
+            if self.owner.pause_for_launch():
+                self.claim = self.pending
+                self.pending = None
+                self.bridge_used = False
+                return True
+            return False
+
+    def bridge(self, pid, token):
+        """Cloud/native bridge must match the one already-persisted claim."""
+        with self.lock:
+            if (self.finished or self.bridge_used or self.owner.admission.phase != "GAME"
+                    or self.claim != (self.life.peer(pid, launch=True), token)):
+                raise PermissionError("Download launch barrier missing")
+            self.bridge_used = True
+
+    def request(self, pid, request):
+        operation = request["op"]
+        if operation == "r29-launch" and set(request) == {"op","secret","token"}:
+            return {"ready": self.authorize(pid,request["token"])}
+        with self.lock:
+            self.life.peer(pid)
+            if self.finished or self.owner.admission.phase != "BROWSING" or self.renderer is None or self.life.ready() != self.renderer:
+                raise PermissionError("Download browsing unavailable")
+            if operation == "r29-enqueue" and set(request) == {"op","secret","token","uuid"}:
+                system, game = self.tokens[request["token"]]
+                return {"id": self.owner.enqueue_catalog(self.navigation,system,game,request["uuid"])}
+            if operation in {"r29-hold","r29-cancel"}:
+                expected = {"op","secret","id"} | ({"held"} if operation == "r29-hold" else set())
+                if set(request) != expected or not isinstance(request["id"],str) or not IDENTITY.fullmatch(request["id"]):
+                    raise ValueError("Invalid download action")
+                if operation == "r29-hold":
+                    self.owner.hold(request["id"],request["held"])
+                else:
+                    self.owner.cancel(request["id"])
+                return {"ok": True}
+            raise ValueError("Unknown download action")
+
+    def finish(self):
+        with self.lock:
+            if self.finished:
+                return
+            # Retain the fence and join every local writer before closing.
+            if self.renderer is not None:
+                deadline = time.monotonic() + 75
+                while not self.owner.stop():
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Download exit pause not verified")
+                    time.sleep(.1)
+            self.finished = True
+
+
+@contextmanager
+def session(platform, journal, protection):
+    """Called only after gaming/1 confirm and before frontend credentials."""
+    private_parent()
+    path = PROFILE_PARENT / "downloads"
+    with TrustedTree(PROFILE_PARENT, ()).open():
+        path.mkdir(mode=0o700, exist_ok=True)
+    with TrustedTree(path, ()).open():
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        client = Client(platform.media_gateway, authorized_pilot=True)
+        if not client.navigation_admission:
+            raise PermissionError("Cloud FIX1 unavailable")
+        settings = platform.source_preferences or {}
+        selected = frozenset(settings.get("usb_uuids", []))
+        observe = lambda: live_inventory(protection=protection)
+        life = Lifecycle(platform,journal)
+        with open_owner(fd,client,observe,boot=journal.boot_id,
+                        session=journal.state["cloud_session"],frontend_ready=life.frontend_ready,
+                        game_exited=life.game_exited,permitted_volume=lambda uuid:not selected or uuid in selected,
+                        folder=settings.get("usb_rom_root","roms"),
+                        common_layout=settings.get("common_layout",False)) as owner:
+            pilot = Pilot(owner,life,platform.navigation_view,observe)
+            try:
+                yield pilot
+            finally:
+                pilot.finish()
+    finally:
+        os.close(fd)
+
+
+def launch_gate(credential, token):
+    """Dispatcher-side gate; never bypass a present pilot credential."""
+    if credential is None or "download_pilot" not in credential:
+        return
+    if credential["download_pilot"] is not True:
+        raise PermissionError("Invalid download pilot credential")
+    deadline = time.monotonic() + 100
+    while time.monotonic() < deadline:
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(75)
+            connection.connect(credential["socket"])
+            with connection.makefile("rwb") as stream:
+                frame(stream,{"op":"r29-launch","secret":credential["secret"],"token":token})
+                reply = frame(stream)
+        if reply == {"ready":True}:
+            return
+        if reply != {"ready":False}:
+            raise PermissionError("Download launch pause rejected")
+        time.sleep(.2)
+    raise TimeoutError("Download launch pause timeout")

@@ -32,6 +32,20 @@ class DownloadStatus(unittest.TestCase):
         self.assertNotIn(b"secret", raw)
         self.assertNotIn(b"selectable", raw)
 
+    def test_pilot_projection_has_durable_progress_without_credentials(self):
+        job = dict(id="a"*32,game="g",usb_uuid="A",phase="RUNNING",total_bytes=100,
+                   done_bytes=50,held=False,cancel_requested=False,secret="never expose",
+                   path="/private")
+        snapshot = dict(available=True,handoff_pending=False,mode="CATALOG",jobs=(job,))
+        raw = document({"internal":None,"usb":(volume("A"),)},observed=123,downloads=snapshot)
+        root = XML.fromstring(raw)
+        self.assertEqual(root.get("downloads"),"pilot")
+        self.assertEqual(root.find("job").get("done"),"50")
+        self.assertNotIn(b"/private",raw)
+        self.assertNotIn(b"secret",raw)
+        snapshot["handoff_pending"] = True
+        self.assertEqual(XML.fromstring(document(None,observed=123,downloads=snapshot)).get("downloads"),"paused")
+
     def test_unknown_and_excessive_inventory(self):
         self.assertEqual(XML.fromstring(document(None, observed=0)).get("status"), "unavailable")
         with self.assertRaises(ValueError):

@@ -11,6 +11,7 @@ import secrets
 import shutil
 import socket
 import stat
+import struct
 from tempfile import TemporaryFile
 from threading import Event, Thread
 from xml.etree import ElementTree as XML
@@ -133,8 +134,9 @@ def snapshot(directory, mount, name):
 class Broker:
     """Serve portable data and selected GBA files from the admitted USB mounts."""
 
-    def __init__(self, path, sources, *, games=()):
+    def __init__(self, path, sources, *, games=(), download_pilot=None):
         self.path = path
+        self.download_pilot = download_pilot
         self.secret = secrets.token_hex(32)
         self.volumes = {}
         self.roms = {}
@@ -182,13 +184,16 @@ class Broker:
             self.listener.close()
             raise
         return {"socket": str(self.path), "secret": self.secret,
-                "writable": {identity: str(source.volume) for identity, (source, _) in self.volumes.items()}}
+                "writable": {identity: str(source.volume) for identity, (source, _) in self.volumes.items()},
+                **({"download_pilot": True} if self.download_pilot is not None else {})}
 
     def __exit__(self, *exc):
         self.done.set()
         self.listener.close()
         self.path.unlink(missing_ok=True)
-        self.worker.join(timeout=1)
+        # A pilot request may hold the trusted download owner. Join it
+        # before closing the owner or releasing the session journal.
+        self.worker.join(timeout=None if self.download_pilot is not None else 1)
 
     def serve(self):
         while not self.done.is_set():
@@ -203,16 +208,21 @@ class Broker:
                     connection.settimeout(5)
                     with connection.makefile("rwb") as stream:
                         try:
-                            self.request(stream)
-                        except (OSError, ValueError, TypeError, KeyError) as error:
+                            pid, _, _ = struct.unpack("3i", connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                            self.request(stream, peer_pid=pid)
+                        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as error:
                             frame(stream, {"error": str(error)})
             except OSError:
                 continue
 
-    def request(self, stream):
+    def request(self, stream, *, peer_pid=None):
         request = frame(stream)
         if not isinstance(request, dict) or not hmac.compare_digest(str(request.get("secret", "")), self.secret):
             raise ValueError("USB persistence authentication failed")
+        if isinstance(request.get("op"), str) and request["op"].startswith("r29-"):
+            if self.download_pilot is None or peer_pid is None:
+                raise PermissionError("Download pilot unavailable")
+            return frame(stream,self.download_pilot.request(peer_pid,request))
         operation, identity, system, token = (request[key] for key in ("op", "source", "system", "token"))
         if (operation not in {"load", "save", "gamelist", "art", "collections", "gba"} or not IDENTITY.fullmatch(identity)
                 or not SYSTEM.fullmatch(system) or not DIGEST.fullmatch(token)):

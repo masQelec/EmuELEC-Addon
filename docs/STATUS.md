@@ -810,3 +810,12 @@ catalog refresh and save coordination remain pending.
   names. Supervisor trust verification covers the host module, but no
   production caller/UI activation or actual save/catalogue routing yet.
   Physical tests and NG/NE packages pending; production disabled.
+
+- R29-B11 (supervisor lifecycle): B10 Ubuntu evidence 568 cases,
+  553 passed, 15 skipped. Connect optional root-armed MASTER owner
+  to USB supervisor/dispatcher and mixed/native bridge, same-peer
+  launch gate, renderer-return admission and existing storage status.
+  143 directed tests passed, two skipped in review environment;
+  broad errors/failure names unchanged. Native download controls,
+  USB broker refresh for newly installed games and live catalogue/save
+  routing remain pending. No marker installed, no activation or package.

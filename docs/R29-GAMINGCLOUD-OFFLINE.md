@@ -645,3 +645,54 @@ of Cloud at 60506b5a65f77398626e064c70a1f155e97d8b9e):
       python3 -m unittest discover -s tests -p 'test_download*.py' -v
 
 No new service, mount, incompatible IPC or provider changes.
+
+### R29-B11: supervisor and dispatcher admission boundary
+
+Ubuntu user evidence for B10: `Ran 568 tests`, `OK (skipped=15)`,
+`R29_BILATERAL_REGRESSION=PASS`. This is a source-level validation,
+not a physical transport test.
+
+The existing supervisor can now construct exactly one trusted download
+owner after confirmed USB gaming admission, through an explicit
+root-owned MASTER pilot marker. No marker is installed by packaging
+or created by this change; no CLIENT activation. A legacy session
+without that marker behaves as before. If deliberately armed, missing
+FIX1, a missing navigation snapshot or a missing verified pause is
+fail-closed rather than silently reverting to an unfenced game.
+
+The existing USB persistence socket is the only local action channel:
+the secret and peer process/cgroup are checked. The dispatcher requests
+a launch barrier before any USB, Cloud or native selection is executed.
+The mixed/native game bridge also checks that the same dispatcher PID
+and Linux starttime and selected token own an unused claim. Local USB
+launches follow the same dispatcher gate. A pending launch cannot be
+taken over by another peer. The actual catalogue return is checked
+using the live executable in the frontend cgroup, the R27 menu-render
+journal marker for that PID/starttime, and the absence of the separate
+game unit and unresolved mixed reservation. No download polling is
+performed during an admitted game. A game claim is cleared only at
+verified renderer return. The USB broker thread joins before the
+owner is closed. No new Cloud IPC, service or mount.
+
+The authenticated broker has gated enqueue/hold/cancel operations;
+its inputs are catalog tokens and USB UUIDs, never destination paths.
+The existing read-only storage XML can now include the owner job
+progress without credentials, Cloud transport identifiers or paths.
+The currently shipped native storage dialog remains read-only:
+**no download action is advertised or enabled by the release**.
+The remaining work is native controls, live library capability
+refresh (including newly created USB layouts and GBA ROM admission),
+catalogue presentation/focus refresh and actual save routing.
+These are prerequisites to arming the pilot on MASTER and to any
+candidate being called complete. The marker must remain absent
+until these are tested. Renderer evidence and process identity
+checks still need verification on actual NG/NE systemd/proc/journal.
+
+Review-environment evidence: 145 directed cases, 143 passed,
+two skipped (Cloud checkout and AF_UNIX unavailable); broad regression
+574 cases with the same 16 error and one failure names as B10,
+16 skipped. New tests include the direct broker request, same-peer
+claim, rejection of foreign peers, pending-claim ownership, renderer
+PID reuse, legacy broker and private-free progress projection. An
+actual Unix socket roundtrip test is present and must run on Ubuntu.
+No physical deployment, new version or NG/NE package.

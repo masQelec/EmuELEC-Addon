@@ -229,6 +229,13 @@ class Session:
                         or not secrets.compare_digest(request["secret"], self.secret)
                         or not isinstance(request["token"], str) or request["token"] not in self.tokens):
                     return
+                pilot = getattr(platform,"download_pilot",None)
+                if pilot is not None:
+                    try:
+                        pilot.bridge(pid,request["token"])
+                    except (OSError, ValueError, RuntimeError):
+                        frame(stream,{"ok":False})
+                        return
                 def report(phase, progress=None):
                     # Synchronize the graphics handoff. The frontend must
                     # acknowledge that its framebuffer descriptor is closed

@@ -836,6 +836,9 @@ def main():
         raise ValueError("Unexpected R09 marker path")
     token = consume_marker(Path(options[0]))
     entry = select(entries, token, mixed=mixed is not None)
+    if usb_credential is not None and "download_pilot" in usb_credential:
+        from download_runtime import launch_gate
+        launch_gate(usb_credential,token)
     from ram_budget import require_space
     require_space(run_dir, 32 * 1024 * 1024)
     if entry.source == "cloud":

@@ -157,6 +157,8 @@ class Supervisor:
         if self.platform.kodi_invocation() != before:
             raise RuntimeError("La instancia Kodi cambió antes de STOP")
         self.platform.admitted_source = source
+        if source == "USB" and isinstance(self.platform, Systemd):
+            self.platform.download_journal = self.journal
 
     def historical_mixed_pending(self):
         state = self.journal.state
@@ -295,7 +297,12 @@ class Supervisor:
                 self.journal.write("STARTING_EMULATIONSTATION", frontend_pending=True)
                 if self.gate is not None:
                     self.gate.publish("STARTING_EMULATIONSTATION")
-                self.platform.start_frontend()
+                try:
+                    self.platform.start_frontend()
+                except BaseException:
+                    if isinstance(self.platform, Systemd):
+                        self.platform.usb_service.close()
+                    raise
                 self.journal.write("RUNNING")
                 self.platform.wait_frontend()
             except LaunchCancelled as error:
@@ -411,6 +418,8 @@ class Systemd:
         self.native_session = None
         self.navigation_view = None
         self.media_gateway = None
+        self.download_pilot = None
+        self.download_journal = None
         self.media_pin = None
         self.pvr_pids = {}
         self.admitted_source = None
@@ -812,7 +821,16 @@ class Systemd:
                                     protection=credentials[USB_PROTECTION.name])
                 endpoint = Path("/run") / ("masqelec-retro-usb-" + secrets.token_hex(8))
                 games = catalog_entries(available, self.source_preferences or {})
-                credentials[CREDENTIAL] = self.usb_service.enter_context(Broker(endpoint, available, games=games))
+                from download_runtime import armed, session as download_session
+                if armed():
+                    # Explicit pilot is fail-closed; never silently launch without the barrier.
+                    if (self.download_journal is None or self.media_gateway is None
+                            or self.navigation_view is None):
+                        raise PermissionError("MASTER download pilot requires Cloud FIX1 navigation")
+                    self.download_pilot = self.usb_service.enter_context(download_session(
+                        self,self.download_journal,credentials[USB_PROTECTION.name]))
+                credentials[CREDENTIAL] = self.usb_service.enter_context(Broker(
+                    endpoint, available, games=games, download_pilot=self.download_pilot))
                 if self.native_session is not None:
                     try:
                         self.native_session.attach_usb(available, credentials[CREDENTIAL])
@@ -843,7 +861,8 @@ class Systemd:
                     from download_status import storage_status
                     try:
                         storage_view = self.usb_service.enter_context(storage_status(
-                            protection=credentials[USB_PROTECTION.name]))
+                            protection=credentials[USB_PROTECTION.name],
+                            downloads=self.download_pilot.owner.snapshot if self.download_pilot is not None else None))
                     except (OSError, ValueError, RuntimeError):
                         print("R29 STORAGE_VIEW=UNAVAILABLE", flush=True)
                     else:
@@ -963,6 +982,8 @@ class Systemd:
                     return
                 if self.kodi_state() != "stopped":
                     raise RuntimeError("Kodi reapareció durante la emulación")
+                if self.download_pilot is not None:
+                    self.download_pilot.tick()
                 if self.mixed_session is not None:
                     self.mixed_session.poll(self)
                 if self.native_session is not None:
@@ -1063,7 +1084,7 @@ def verify_trusted_install(root, *, pilot=False):
             "download_install", "download_queue", "download_journal", "download_reservations",
             "download_recovery", "download_controller", "download_worker", "download_catalog",
             "download_protocol", "download_transfer", "download_task", "download_personal", "download_admission",
-            "download_host"))
+            "download_host", "download_runtime"))
     for name in ("runtime/graphics_policy.py", "runtime/vulkan_runtime.py", "runtime/pause_theme.py"):
         if (root / name).exists() or (root / name).is_symlink():
             paths.append(name)
