@@ -1097,7 +1097,7 @@ def verify_trusted_install(root, *, pilot=False):
             "download_recovery", "download_controller", "download_worker", "download_catalog",
             "download_protocol", "download_transfer", "download_task", "download_personal", "download_admission",
             "download_host", "download_runtime"))
-    for name in ("runtime/graphics_policy.py", "runtime/vulkan_runtime.py", "runtime/pause_theme.py"):
+    for name in ("runtime/play_history.py", "runtime/graphics_policy.py", "runtime/vulkan_runtime.py", "runtime/pause_theme.py"):
         if (root / name).exists() or (root / name).is_symlink():
             paths.append(name)
     if os.path.lexists(root / "vulkan-runtime"):

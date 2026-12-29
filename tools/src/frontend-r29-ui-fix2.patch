@@ -178,7 +178,7 @@
  			const auto origin = source->getMetadata(MetaDataId::MasqelecSource);
  			if (origin == "cloud") lang = _U("\uF0C2 ") + lang;
 -			else if (origin == "usb") lang = _U("\uF287 ") + lang;
-+			else if (origin == "usb") lang = _U("\uF1E6 ") + lang;
++			else if (origin == "usb") lang = _U("\uF0A0 ") + lang;
  			else if (origin == "local") lang = _U("\uF0A0 ") + lang;
  		}
  	}

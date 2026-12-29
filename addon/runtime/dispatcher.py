@@ -706,6 +706,28 @@ def catalog_entries(available, settings, *, c13_view=None, engine_records=None):
     return entries
 
 
+def completed_game(home, entry, status):
+    """Never count a rejected/cancelled or failed launch as played."""
+    if status != 0:
+        return status
+    from play_history import record
+    metadata = dict(entry.metadata)
+    try:
+        if entry.source == "cloud":
+            from cloud_personal import load, FIELDS
+            metadata = {k: v for k, v in metadata.items() if k not in FIELDS}
+            # A damaged legacy overlay must not prevent writing private history.
+            try:
+                metadata.update(load(home).get(key_for(entry), {}))
+            except (OSError, ValueError):
+                print("EmuELEC: datos personales Cloud no disponibles", flush=True)
+        record(home, key_for(entry), metadata)
+        print("R29 PLAY_HISTORY=PASS", flush=True)
+    except (OSError, ValueError):
+        print("EmuELEC: historial no actualizado; conservado sin modificar", flush=True)
+    return status
+
+
 def projection(entries, run_dir, home, *, only=None):
     root = run_dir / "catalog"
     root.mkdir(mode=0o700, exist_ok=True)
@@ -713,6 +735,12 @@ def projection(entries, run_dir, home, *, only=None):
     # Preserve native user configuration on disk, but never execute its commands.
     systems = XML.Element("systemList")
     from cloud_personal import load, FIELDS
+    from play_history import load as load_history, merged as merge_history
+    try:
+        history = load_history(home)
+    except (OSError, ValueError):
+        print("EmuELEC: historial no disponible; conservado sin modificar", flush=True)
+        history = {}
     personal = {}
     if any(entry.source == "cloud" for entry in entries):
         try:
@@ -747,6 +775,7 @@ def projection(entries, run_dir, home, *, only=None):
                     metadata["masqelecSource"] = "usb"
                 elif entry.source in {"local", "native-local"}:
                     metadata["masqelecSource"] = "local"
+                metadata = merge_history(metadata, history.get(key_for(entry)))
                 for name, value in metadata.items():
                     if name == "scrap":
                         XML.SubElement(game, "scrap", name="ScreenScraper", date=value)
@@ -857,7 +886,12 @@ def main():
             except (OSError, ValueError):
                 print("EmuELEC: no se actualizaron los datos personales Cloud", flush=True)
             if any(not source.readonly for source in available):
-                reconcile(entries, available, run_dir, usb_credential, key_for)
+                from play_history import load as load_history
+                try:
+                    history = load_history(home)
+                except (OSError, ValueError):
+                    history = {}
+                reconcile(entries, available, run_dir, usb_credential, key_for, history=history)
             persist(entries, available, run_dir, native_directory(home), usb_credential, key_for, home=home)
         return 0
     if action != "run" or len(options) != 1:
@@ -882,7 +916,7 @@ def main():
                 outcome = seed_from_origin(private_workspace(home, token), home, token,
                                            SHARED_ENGINES[entry.system], usb_credential)
                 print("R29 CLOUD SRAM=" + outcome, flush=True)
-        return launch_selection(token)
+        return completed_game(home, entry, launch_selection(token))
     if entry.source == "native-local":
         from gaming_catalog import launch_selection
         from native_i18n import asset_language, profile_language
@@ -898,13 +932,14 @@ def main():
                 assets.enter_context(publish(run_dir, credential["secret"], data))
             except (OSError, ValueError, KeyError, TypeError, RuntimeError):
                 print("R25 NATIVE_PAUSE=FALLBACK", flush=True)
-            return launch_selection(token, credential_path=native_credential)
+            return completed_game(home, entry, launch_selection(token, credential_path=native_credential))
     local_phase("VERIFYING_LOCAL")
     source, = (item for item in available if item.identity == entry.source)
     game_profile = {} if admitted == "USB" else settings.get("games", {}).get(token, {})
     status = local_game(entry, source, home, root, engine_plan, game_profile,
                         native=native_launcher(root, home, source, engine_plan), runtime_dir=run_dir,
                         usb_credential=usb_credential)
+    status = completed_game(home, entry, status)
     local_phase("RESTORING_CATALOG" if status == 0 else "FAILED")
     return status
 

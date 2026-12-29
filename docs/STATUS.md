@@ -860,3 +860,33 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   MASTER NG pilot, one signed manifest for a supported game, normality and
   bilateral physical validation before downloads; NE remains unqualified.
 - Build and verify on Ubuntu; physical acceptance remains pending.
+
+### R29-FIX3 (1.0.40 source candidate)
+
+- MASTER reports a plug icon instead of the desired local storage icon.
+  Render all non-Cloud origins using U+F0A0 (the existing local HDD glyph).
+  Retain U+F0C2 for Cloud; no theme/font replacement.
+- ES external handoff exits before launching the engine; temporary catalog
+  regeneration discarded play statistics. Record a successful dispatcher
+  return (Libretro, Cloud, native), atomically, in the existing private
+  profile `personal/play-history.json`, physically under
+  `userdata/addon_data/script.emuelec.masqelec/runtime/data/`. Reproject
+  `playcount` and `lastplayed` using stable keys; import the greater
+  existing legacy values, never double-count or overwrite unrelated USB
+  metadata. Failed/cancelled launches do not count. Disconnected content
+  retains its private history; no heuristic cross-origin identity merge,
+  no new requirement for USB write access or Cloud. No reconstruction
+  of previously discarded stats. The existing native recent collection
+  filters playcount > 0 and sorts by lastplayed (max 50).
+- Latest MASTER preflight: both markers absent, no manifest candidates,
+  no download or navigation capability advertised, public key PASS.
+  This is **not** evidence that the negotiated protocol is broken:
+  RC19 configuration returns no provider without explicit authorization.
+  The deployed RC19 source has not yet been accredited. Extended read-only
+  preflight compares critical installed modules with FIX1 Git blob IDs.
+  Coordinate installation/controlled reload and one authenticated
+  content manifest with Cloud before arming either marker; no forced
+  service restart, implicit activation, production or CLIENT rollout.
+- Validate on MASTER NG: play Cloud, USB, and native; exit normally, check
+  recent ordering, return to Kodi, restart addon and verify history and
+  icons. NE package still requires its preserved/rebuilt base.

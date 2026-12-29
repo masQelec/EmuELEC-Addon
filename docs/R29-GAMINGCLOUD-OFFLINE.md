@@ -814,3 +814,25 @@ all translated menus, return and both RetroArch/Galaxy. Then coordinate
 the already-defined guarded MASTER pilot with Cloud; confirm real transfer,
 pause before game, resume, USB publication, offline and SRAM fallback.
 No production enablement, automatic pilot marker or CLIENT rollout.
+
+### R29-FIX3: private recent play history and download readiness
+
+The catalog handoff now records successful game completion in the existing
+persistent userdata profile independently of the ephemeral ES gamelist
+and USB write permission. The native recent collection receives playcount
+and lastplayed from the stable catalog-key overlay. Existing USB/Cloud
+metadata is retained; no inferred aliases between copies, no write to
+Cloud, no change to saves or download admission. The history is not a
+recovery of previously discarded plays.
+
+MASTER preflight (1.0.39): Cloud and EmuELEC markers ABSENT, zero candidate
+manifests, DOWNLOAD_PROTOCOL=NO, NAVIGATION_ADMISSION=NO, MANIFEST_KEY=PASS.
+These facts require Cloud RC19 installation/identity verification, explicit
+pilot and a signed manifest, not a bypass of the consumer. The new
+`CLOUD_FIX1_CODE` diagnostic compares the installed critical provider and
+admission files to commit `60506b5a65f77398626e064c70a1f155e97d8b9e`.
+It is diagnostic, not release authorization. Cloud revision monitoring
+fingerprints the installed source, not a userdata marker; creating the
+marker alone does not ensure the persistent daemon reloads its provider.
+Follow the Cloud project's controlled admission/reload and publication
+procedure, with no multimedia interruption, before arming EmuELEC.

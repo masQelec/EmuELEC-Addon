@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.40 · R29-FIX3 (candidato)
+
+- Un único icono de almacenamiento para USB, ports y memoria interna; nube diferenciada.
+- Historial de juegos completados persistente en userdata, con contador y última fecha por identidad de catálogo.
+- Las descargas conservan el piloto MASTER explícito y la homologación bilateral.
+
 ## 1.0.39 · R29-FIX2 (candidato)
 
 - Reserva espacio para el reloj y ajusta la barra de mandos sin cortar las acciones.

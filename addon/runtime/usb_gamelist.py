@@ -49,7 +49,7 @@ def trusted_art(parent, value, boundary=None):
     return "./" + os.path.relpath(art, parent)
 
 
-def changes(row, before, entry, parent, section, personal, boundary=None):
+def changes(row, before, entry, parent, section, personal, boundary=None, *, history=None):
     current = {"name": entry.title, **dict(entry.metadata)}
     result = {}
     date, original_date = scrape_date(row), scrape_date(before)
@@ -64,6 +64,12 @@ def changes(row, before, entry, parent, section, personal, boundary=None):
         if value == original:
             continue
         if current.get(field, "") != original:
+            if history and field in ("playcount", "lastplayed"):
+                from play_history import merged
+                # Only the exact private overlay can explain this difference.
+                # Preserve the normal conflict check for concurrent USB edits.
+                if merged(current, history).get(field) == original:
+                    continue
             raise ValueError("Los metadatos USB cambiaron mientras EmulationStation estaba abierto")
         if field in ART_FIELDS and value:
             existing = trusted_art(parent, value, boundary)
@@ -118,7 +124,7 @@ def update(rows, directory):
     return XML.tostring(document, encoding="utf-8", xml_declaration=True), previous
 
 
-def reconcile(entries, sources, runtime, credential, key_for):
+def reconcile(entries, sources, runtime, credential, key_for, *, history=None):
     writable = {source.identity: source for source in sources if not source.readonly}
     for system in sorted({entry.system for entry in entries if entry.source in writable}):
         section = runtime / "catalog" / system
@@ -144,7 +150,8 @@ def reconcile(entries, sources, runtime, credential, key_for):
             personal = Personal(credential, entry.source, system, key_for(entry))
             source = writable[entry.source]
             fields = changes(row, before, entry, directory, section, personal,
-                             source.volume or source.library or source.roms)
+                             source.volume or source.library or source.roms,
+                             history=(history or {}).get(key_for(entry)))
             if fields:
                 per_source[entry.source].append((entry, fields))
         for identity, rows in per_source.items():

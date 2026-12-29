@@ -33,7 +33,9 @@ class Fix2(unittest.TestCase):
         self.assertIn("if (!keepParent) this->close();", s)
         self.assertIn("if (parent) parent->close();", s)
         self.assertIn("if (!R29StorageView::addon() && file->getType() == GAME)", s)
-        self.assertIn(r'\uF1E6 ', s)
+        self.assertIn(r'else if (origin == "usb") lang = _U("\uF0A0 ")', s)
+        self.assertIn(r'else if (origin == "local") lang = _U("\uF0A0 ")', s)
+        self.assertNotIn(r'\uF1E6 ', s)
         plus = "\n".join(line[1:] for line in s.splitlines() if line.startswith("+"))
         self.assertNotIn(r'\uF287 ', plus)
 
