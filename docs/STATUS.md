@@ -740,3 +740,14 @@ build receipt. 72 directed tests passed; broad review-host regression
 has the same named environment failures as R29-A. The download queue
 controller, authenticated Cloud transport, actual download action,
 live installed-game refresh and save coordination remain pending.
+
+### R29-B2 — guarded download controller
+
+Add a transport-independent trusted controller over the exclusive durable
+queue, with startup reconciliation, authenticated admission/ACK boundaries,
+handoff fences, uncertain-command recovery and read-only queue projection.
+75 download tests passed; the broad review-host regression has the same
+named environment failures as B1. No production transport, new service,
+mount or live supervisor activation. Durable plan/lease recovery, the
+Cloud transfer contract, live host integration, contextual Download,
+catalog refresh and save coordination remain pending.

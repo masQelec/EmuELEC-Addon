@@ -238,6 +238,10 @@ class Queue:
                     return Action("START", job.transfer_id, job.epoch + 1)
             return None
 
+    def healthy(self):
+        with self._lock:
+            return not self._poisoned
+
     def handoff_ready(self):
         """A game must not assume a requested pause has already stopped I/O."""
         with self._lock:
