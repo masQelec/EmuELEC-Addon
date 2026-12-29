@@ -106,3 +106,41 @@ def merge(entries, installation, *, authenticated_revision=None):
     if not inserted:
         result.append(local)
     return tuple(result), ({remote.key: local.key} if matching else {})
+
+
+def refresh(entries, installation, run_dir, home, *, authenticated_revision,
+            frontend_stopped, commit_personal, still_admitted):
+    """Refresh just the affected system at an existing renderer-safe boundary.
+
+    The caller owns the session and excludes concurrent ES restart. Never
+    overwrite ES edits while it is active; use its existing commit path first.
+    No IPC to the native frontend or new service is introduced here.
+    """
+    from dispatcher import projection
+    import hashlib
+
+    rows = tuple(entries)
+    if frontend_stopped() is not True or still_admitted() is not True:
+        raise PermissionError("Catalog refresh not admitted")
+    # Validate selection before asking ES to commit. Then obtain a freshly
+    # reconciled snapshot from the same commit callback.
+    merge(rows, installation, authenticated_revision=authenticated_revision)
+    refreshed = commit_personal()
+    if not isinstance(refreshed, tuple) or not all(isinstance(row, Entry) for row in refreshed):
+        raise RuntimeError("Personal metadata commit not acknowledged")
+    if {r.key for r in refreshed} != {r.key for r in rows}:
+        raise RuntimeError("Catalog changed during metadata commit")
+    # Preserve all unrelated systems exactly; their projected XML is untouched.
+    old = {r.key: r for r in rows}
+    if any((r.source, r.system, r.path) != (old[r.key].source, old[r.key].system, old[r.key].path)
+           for r in refreshed):
+        raise RuntimeError("Catalog identity changed during metadata commit")
+    updated, aliases = merge(refreshed, installation, authenticated_revision=authenticated_revision)
+    if frontend_stopped() is not True or still_admitted() is not True:
+        raise PermissionError("Catalog refresh admission changed")
+    # The commit can have updated native gamelists. The caller must pass a
+    # freshly reconciled snapshot for local metadata, not obsolete snapshots.
+    projection(updated, run_dir, home, only={installation.entry.system})
+    return updated, {hashlib.sha256(old.encode()).hexdigest():
+                     hashlib.sha256(new.encode()).hexdigest()
+                     for old, new in aliases.items()}

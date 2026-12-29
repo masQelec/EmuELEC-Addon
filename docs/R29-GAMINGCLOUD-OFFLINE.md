@@ -502,3 +502,44 @@ bilateral test is opt-in against the exact clean Cloud repository
 (`CLOUD_R30_SOURCE`), and has not run on this host. It exercises the real
 provider core using synthetic source data, not physical rclone/systemd.
 No NG/NE binary rebuild or physical qualification.
+
+### R29-B8: independent catalog and personal-data preparation
+
+Cloud ACK R29-B7/R30-C-FIX1 confirms that admission must change in all
+three locations: normal(), credentials() and quiesce.operation(). This
+commit does not alter GAMING, introduce alternate IPC, or activate downloads.
+
+The existing manual USB key remains the launch, collection and portable
+archive identity. An installation delta can now regenerate the affected
+system's XML and cursor alias at a renderer-stopped boundary, using the
+existing projection writer. It first requires a successful personal-data
+commit and a fresh snapshot with unchanged identities. Other systems' XML
+and baseline are not rewritten. Session ownership must exclude ES restart
+until the refresh completes. This is a callable host primitive, not a live
+ES refresh or a new download action; the actual supervisor event wiring,
+collections refresh and frontend restart/reload are still pending FIX1.
+
+The shared save identity is proven only on demand: authenticate the original
+Cloud envelope again, bind the selected admitted local source and mount,
+compare exact resource closure and hash all its bytes with a bounded buffer.
+A manually renamed single ROM can match if its format and content match.
+No display name, path resemblance, unsigned receipt or full-library hashing
+is used. The existing per-origin save keys are preserved, not re-keyed.
+
+SRAM selection: the selected origin's existing save wins. If missing, an
+unambiguous matching-engine SRAM from the proven linked origin can seed a
+private workspace by atomic no-replace publication. Differing candidates
+are reported as conflict; timestamps are not authority. Legacy content.srm
+and game.srm are recognized, never overwritten by the seeder. Savestates,
+configuration, screenshots, native saves and unknown save/core formats are
+not migrated automatically. The future host must establish engine
+compatibility (including relevant core/config compatibility), obtain the
+snapshots through the existing USB broker/private workspace, and commit
+only to the selected origin. No automatic cross-origin saving is wired.
+LOCAL generic ROMs are still not exposed by dispatcher.sources in current
+production; a proof helper for admitted local sources does not change that.
+
+Tests: 118 directed download tests pass, one opt-in real-provider test
+skipped. No physical validation and no ZIP produced; NG and NE builds still
+require the live integration and their respective build inputs, including
+the missing accredited NE base for the repackage path.

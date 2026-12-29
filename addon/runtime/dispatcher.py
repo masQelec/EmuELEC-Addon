@@ -690,7 +690,7 @@ def catalog_entries(available, settings, *, c13_view=None, engine_records=None):
     return entries
 
 
-def projection(entries, run_dir, home):
+def projection(entries, run_dir, home, *, only=None):
     root = run_dir / "catalog"
     root.mkdir(mode=0o700, exist_ok=True)
     # Production systems are exclusively the admitted USB and Cloud projection.
@@ -709,33 +709,34 @@ def projection(entries, run_dir, home):
     platforms = set(grouped)
     for system in sorted(platforms):
         section = root / system
-        section.mkdir(mode=0o700, exist_ok=True)
-        games = XML.Element("gameList")
-        for entry in grouped[system]:
-            marker = key_for(entry) + ".game"
-            os.close(os.open(section / marker, os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600))
-            game = XML.SubElement(games, "game")
-            XML.SubElement(game, "path").text = "./" + marker
-            title = entry.title + " (USB de solo lectura, sin guardado)" if entry.readonly else entry.title
-            XML.SubElement(game, "name").text = title
-            metadata = {k: v for k, v in entry.metadata
-                        if k not in {"masqelecSource", "masqelecStatus"}}
-            if entry.source == "cloud":
-                metadata = {k: v for k, v in metadata.items() if k not in FIELDS}
-                metadata.update(personal.get(key_for(entry), {}))
-                metadata["masqelecSource"] = "cloud"
-                if entry.cloud_status:
-                    metadata["masqelecStatus"] = entry.cloud_status
-            for name, value in metadata.items():
-                if name == "scrap":
-                    XML.SubElement(game, "scrap", name="ScreenScraper", date=value)
-                else:
-                    XML.SubElement(game, name).text = value
-        gamelist = XML.tostring(games, encoding="utf-8")
-        durable_replace(section / "gamelist.xml", gamelist)
-        if any(entry.source == "cloud" or (entry.source.startswith("usb-") and not entry.readonly)
-               for entry in grouped[system]):
-            durable_replace(run_dir / ("catalog-baseline-" + system + ".xml"), gamelist)
+        if only is None or system in only:
+            section.mkdir(mode=0o700, exist_ok=True)
+            games = XML.Element("gameList")
+            for entry in grouped[system]:
+                marker = key_for(entry) + ".game"
+                os.close(os.open(section / marker, os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600))
+                game = XML.SubElement(games, "game")
+                XML.SubElement(game, "path").text = "./" + marker
+                title = entry.title + " (USB de solo lectura, sin guardado)" if entry.readonly else entry.title
+                XML.SubElement(game, "name").text = title
+                metadata = {k: v for k, v in entry.metadata
+                            if k not in {"masqelecSource", "masqelecStatus"}}
+                if entry.source == "cloud":
+                    metadata = {k: v for k, v in metadata.items() if k not in FIELDS}
+                    metadata.update(personal.get(key_for(entry), {}))
+                    metadata["masqelecSource"] = "cloud"
+                    if entry.cloud_status:
+                        metadata["masqelecStatus"] = entry.cloud_status
+                for name, value in metadata.items():
+                    if name == "scrap":
+                        XML.SubElement(game, "scrap", name="ScreenScraper", date=value)
+                    else:
+                        XML.SubElement(game, name).text = value
+            gamelist = XML.tostring(games, encoding="utf-8")
+            durable_replace(section / "gamelist.xml", gamelist)
+            if any(entry.source == "cloud" or (entry.source.startswith("usb-") and not entry.readonly)
+                   for entry in grouped[system]):
+                durable_replace(run_dir / ("catalog-baseline-" + system + ".xml"), gamelist)
         item = XML.SubElement(systems, "system")
         for key, value in {"name": system, "fullname": "Sega Mega CD" if system == "segacd" else system.upper(), "path": str(section),
                            "extension": ".game", "command": "/bin/false",

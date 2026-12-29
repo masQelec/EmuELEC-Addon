@@ -786,3 +786,9 @@ catalog refresh and save coordination remain pending.
   remains GAMING even while browsing. Do not bypass the quiesce gate;
   request explicit catalog-idle admission before live activation. No
   production rollout, physical deployment or cross build.
+
+- R29-B8 (Cloud FIX1 pending): independent verified local/Cloud identity,
+  conservative SRAM fallback and atomic seed, plus affected-system catalog
+  refresh primitive after acknowledged metadata commit. 118 directed tests
+  passed, one opt-in bilateral test skipped. No production wiring, activation,
+  new service/mount, or NG/NE package. Current per-origin save keys preserved.
