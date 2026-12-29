@@ -243,7 +243,7 @@ class Broker:
                 with self.download_pilot.lock:
                     self.download_pilot.library_peer(peer_pid, refresh=refresh)
                     jobs = self.download_pilot.owner.queue.snapshot()
-                    snapshot = self.download_pilot.owner.snapshot()
+                    download_snapshot = self.download_pilot.owner.snapshot()
                     if refresh:
                         if self.refresh_library is None:
                             raise PermissionError("USB library refresh unavailable")
@@ -251,7 +251,7 @@ class Broker:
                         self.catalog_aliases = self.download_pilot.catalog_aliases(self.games, self.volumes, jobs)
                     from download_status import completion_generation
                     reply = {"writable": self.writable(),
-                             "completion": completion_generation(snapshot),
+                             "completion": completion_generation(download_snapshot),
                              "aliases": getattr(self, "catalog_aliases", [])}
                     if len(json.dumps(reply).encode()) >= 32768:
                         raise ValueError("USB library exceeds credential limit")
