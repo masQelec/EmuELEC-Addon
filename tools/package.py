@@ -32,7 +32,7 @@ LEGACY_PREFIXES = tuple("runtime/" + part + "/" for part in
                         ("r13", "r14", "r15", "r16", "r20", "r22", "r23", "r24", "native_ports"))
 REMOVED = {"runtime/gaming_v1.py", "r15-engines.json"}
 FRONTEND_SOURCE = "3097bf6bcc08e25a24cc1f9067d9e04df801d96f"
-FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch", "frontend-kodielec-scripting.patch", "frontend-r27-controls.patch", "frontend-r28-addon-menu.patch", "frontend-r28-persistence.patch", "frontend-r29-cloud-indicator.patch", "frontend-r29-storage-view.patch", "frontend-r29-download-controls.patch", "frontend-r29-ui-fix.patch", "frontend-r29-ui-fix2.patch", "frontend-r29-ui-fix5.patch", "frontend-r29-premium.patch")
+FRONTEND_PATCHES = ("emulationstation.patch", "catalog-platforms.patch", "editorial-image.patch", "frontend-r21.patch", "frontend-r23.patch", "frontend-r24-graphics.patch", "frontend-r27-visual.patch", "frontend-kodielec-scripting.patch", "frontend-r27-controls.patch", "frontend-r28-addon-menu.patch", "frontend-r28-persistence.patch", "frontend-r29-cloud-indicator.patch", "frontend-r29-storage-view.patch", "frontend-r29-download-controls.patch", "frontend-r29-ui-fix.patch", "frontend-r29-ui-fix2.patch", "frontend-r29-ui-fix5.patch", "frontend-r29-premium.patch", "frontend-r29-premium-layout.patch")
 
 ES_PO = "locale/lang/es_ES/LC_MESSAGES/emulationstation2.po"
 ES_PO_BLOB = "de476207ff585ddd89e7fb54b8000e1cc65a6023"
@@ -42,6 +42,39 @@ ES_MESSAGES = "bin/locale/runtime/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES"
 
 # R28: supplemental messages absent from the pinned upstream Spanish PO.
 ES_SPANISH_EXTRA = (
+    ("NAVIGATION", "NAVEGACIÓN"),
+    ("LANGUAGE AND REGION", "IDIOMA Y REGIÓN"),
+    ("ACCESSIBILITY", "ACCESIBILIDAD"),
+    ("MUSIC SOURCES", "FUENTES DE MÚSICA"),
+    ("PLAYER ASSIGNMENT", "ASIGNACIÓN DE JUGADORES"),
+    ("INDICATORS", "INDICADORES"),
+    ("ACCESSORIES", "ACCESORIOS"),
+    ("SYSTEM ORGANIZATION", "ORGANIZACIÓN DE SISTEMAS"),
+    ("DEVICE INFORMATION", "INFORMACIÓN DEL DISPOSITIVO"),
+    ("KODIELEC GAMING", "KODIELEC GAMING"),
+    ("SERVICES AND CONNECTIVITY", "SERVICIOS Y CONECTIVIDAD"),
+    ("GENERAL", "GENERAL"),
+    ("SORT AND FILTERS", "ORDEN Y FILTROS"),
+    ("SYSTEM CONFIGURATION", "CONFIGURACIÓN POR SISTEMA"),
+    ("MODEL", "MODELO"),
+    ("KERNEL", "KERNEL"),
+    ("USERSPACE", "ARQUITECTURA DE USUARIO"),
+    ("PROCESSOR", "PROCESADOR"),
+    ("TOTAL MEMORY", "MEMORIA TOTAL"),
+    ("AVAILABLE MEMORY", "MEMORIA DISPONIBLE"),
+    ("RESOLUTION", "RESOLUCIÓN"),
+    ("ADDON VERSION", "VERSIÓN DEL ADDON"),
+    ("FIRMWARE", "FIRMWARE"),
+    ("FRONTEND VERSION", "VERSIÓN DEL FRONTEND"),
+    ("CATALOG", "CATÁLOGO"),
+    ("LOADED", "CARGADO"),
+    ("NOT AVAILABLE", "NO DISPONIBLE"),
+    ("NOT VERIFIED", "NO VERIFICADO"),
+    ("SYSTEMS", "SISTEMAS"),
+    ("GAMES", "JUEGOS"),
+    ("METADATA", "METADATOS"),
+    ("CONTROLLERS", "MANDOS"),
+
     ("DOWNLOADS", "DESCARGAS"),
     ("NO ACTIVE DOWNLOADS", "NO HAY DESCARGAS ACTIVAS"),
     ("UNKNOWN GAME", "JUEGO SIN TÍTULO"),

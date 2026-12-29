@@ -1007,3 +1007,48 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   download tests OK (2 skipped). Full Ubuntu regression, NG and NE cross
   compilation, package generation and physical validation remain pending.
   The candidate version remains 1.0.43; no production deployment.
+
+### R29-FIX7 (1.0.44 source candidate)
+
+- Retain the FIX6 main-menu entries/icons and replace its legacy footer with
+  KodiELEC Gaming. In addon mode, move semantic outline icons to nonselectable
+  group headings; ordinary selectable entries retain native controls without
+  decorative prefixes. Prefer the pinned bundled bold face when installed.
+  Preserve RTL ordering and standalone theme behavior.
+- Group navigation/display/list preferences, music sources, controllers,
+  player assignments, collections, filters, game/storage/metadata options,
+  scraper sources and systems. Keep all existing settings, access rules,
+  mapping callbacks and the diagnostic-only USB refresh.
+- Use dedicated fixed-advance origin glyph aliases for projected Cloud and USB
+  games; flags and favorites follow the title rather than shifting it.
+  Keep actual titles instead of filenames, without modifying saved preferences
+  or canonical metadata. Maintain controller bindings and clock reservation;
+  use clear outline help icons and the unfilled circle for Back.
+- Storage/download headings are not actions; show current transfers directly,
+  hide completed/cancelled rows as before, and use nonselectable empty states.
+  The selected transfer is restored by identity; on disappearance, use Back
+  rather than silently selecting another transfer. Existing broker operations,
+  admission, incremental catalog/renderer fencing and pilot flags are unchanged.
+- Device information now uses bounded local reads and actual frontend data;
+  no internal disk/path listing, no active network probe and no Tvheadend
+  entry in gaming services. Catalog loaded is not Internet/Cloud availability;
+  unverified services are labeled as such. USB count is from the fresh host
+  snapshot. Cloud version/last synchronization and live service status require
+  an authenticated read-only status source; no fabricated data.
+- Preserve the exact final Iconic ES ZIP and NG/NE base SHA checks. Build
+  receipts include the new presentation patch; repackage also checks the
+  KodiELEC Gaming binary marker. No runtime, Cloud, Tvheadend, firmware,
+  recovery, download admission or service files are changed.
+- Review: all 19 patches replayed on verified touched files from the pinned
+  frontend; final layout delta replay matched the edited source. 35 directed
+  R29 tests PASS (including an extracted C++14 origin-mapping probe);
+  153 download tests OK (2 skipped). Full local discovery: 611 tests,
+  1 failure, 16 errors, 16 skipped, identical failure/error names to the
+  604-test 1.0.43 baseline (host mount trust, blocked AF_UNIX and missing
+  full pinned Ubuntu checkout). No complete target-native compilation or
+  physical rendering here. Do not equate this evidence with ARM build PASS.
+- Ubuntu: use tools/prepare-r29.sh with the same accredited NG 1.0.36 base,
+  pinned ES checkout, final Iconic ES ZIP and optional NE 1.0.31 base.
+  It runs the complete regression, compiles NG and NE and creates only
+  candidate ZIPs. Actual NG/NE builds and physical validation remain gates;
+  production downloads and distribution must stay disabled.

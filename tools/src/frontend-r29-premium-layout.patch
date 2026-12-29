@@ -1,0 +1,881 @@
+diff --git a/es-app/src/SystemData.cpp b/es-app/src/SystemData.cpp
+index c0bfb9e..4eb47ee 100644
+--- a/es-app/src/SystemData.cpp
++++ b/es-app/src/SystemData.cpp
+@@ -1998,6 +1998,7 @@ SaveStateRepository* SystemData::getSaveStateRepository()
+ 
+ bool SystemData::getShowFilenames()
+ {
++    if (std::getenv("MASQELEC_KODIELEC_MODE")) return false;
+ 	if (mShowFilenames == nullptr)
+ 	{
+ 		auto group = getParentGroupSystem();
+diff --git a/es-app/src/guis/GuiBluetoothDevices.cpp b/es-app/src/guis/GuiBluetoothDevices.cpp
+index a7b4ff9..d0ecde8 100644
+--- a/es-app/src/guis/GuiBluetoothDevices.cpp
++++ b/es-app/src/guis/GuiBluetoothDevices.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "guis/GuiBackup.h"
+ #include "guis/GuiMsgBox.h"
+ #include "Window.h"
+@@ -37,6 +38,7 @@ bool GuiBluetoothDevices::load()
+ 	std::vector<std::string> ssids = ApiSystem::getInstance()->getPairedBluetoothDeviceList();
+ 
+ 	mMenu.clear();
++    if (std::getenv("MASQELEC_KODIELEC_MODE")) mMenu.addGroup(_("BLUETOOTH"));
+ 
+ 	if (ssids.size() == 0)
+ 		mMenu.addEntry(_("NO BLUETOOTH DEVICES FOUND"), false);
+diff --git a/es-app/src/guis/GuiCollectionSystemsOptions.cpp b/es-app/src/guis/GuiCollectionSystemsOptions.cpp
+index 0157d0f..2939ea7 100644
+--- a/es-app/src/guis/GuiCollectionSystemsOptions.cpp
++++ b/es-app/src/guis/GuiCollectionSystemsOptions.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include <SystemData.h>
+ #include "guis/GuiCollectionSystemsOptions.h"
+ 
+@@ -223,7 +224,7 @@ void GuiCollectionSystemsOptions::initializeMenu()
+ 	addEntry(_("CREATE NEW EDITABLE COLLECTION").c_str(), true, [this, createCustomCollection] { createCustomCollection(_("CREATE NEW EDITABLE COLLECTION"), false); });	
+ 	addEntry(_("CREATE NEW DYNAMIC COLLECTION").c_str(), true, [this, createCustomCollection] { createCustomCollection(_("CREATE NEW DYNAMIC COLLECTION"), true); });
+ 
+-	addGroup(_("OPTIONS"));
++	addGroup(std::getenv("MASQELEC_KODIELEC_MODE") ? _("SYSTEM ORGANIZATION") : _("OPTIONS"));
+ 
+ 	// SORT COLLECTIONS AND SYSTEMS
+ 	std::string sortMode = Settings::getInstance()->getString("SortSystems");
+diff --git a/es-app/src/guis/GuiControllersSettings.cpp b/es-app/src/guis/GuiControllersSettings.cpp
+index 93e568c..fa8d5a4 100644
+--- a/es-app/src/guis/GuiControllersSettings.cpp
++++ b/es-app/src/guis/GuiControllersSettings.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "GuiControllersSettings.h"
+ 
+ #include "components/SwitchComponent.h"
+@@ -44,7 +45,7 @@ GuiControllersSettings::GuiControllersSettings(Window* wnd, int autoSel) : GuiSe
+ {
+ 	Window* window = mWindow;
+ 
+-	addGroup(_("SETTINGS"));
++	addGroup(std::getenv("MASQELEC_KODIELEC_MODE") ? _("CONTROLLERS") : _("SETTINGS"));
+ 
+ 	// CONTROLLER CONFIGURATION
+ 	addEntry(_("CONTROLLER MAPPING"), false, [window, this]
+@@ -76,6 +77,8 @@ GuiControllersSettings::GuiControllersSettings(Window* wnd, int autoSel) : GuiSe
+ 	for (auto mouse : InputManager::getInstance()->getMice()) // the Steam Mouse can be converted to a Steam Gun via options
+ 		steamdeckguns_menu |= mouse == "Steam Mouse";
+ 
++	if (std::getenv("MASQELEC_KODIELEC_MODE") && (sindenguns_menu || wiiguns_menu || steamdeckguns_menu))
++        addGroup(_("ACCESSORIES"));
+ 	if (sindenguns_menu)
+ 		addEntry(_("SINDEN GUN SETTINGS"), true, [this] { openControllersSpecificSettings_sindengun(); });
+ 
+@@ -173,7 +176,7 @@ GuiControllersSettings::GuiControllersSettings(Window* wnd, int autoSel) : GuiSe
+ #endif
+ 	}
+ 
+-	addGroup(_("DISPLAY OPTIONS"));
++	addGroup(std::getenv("MASQELEC_KODIELEC_MODE") ? _("INDICATORS") : _("DISPLAY OPTIONS"));
+ 
+ 	// CONTROLLER NOTIFICATION
+ 	auto notification = std::make_shared<SwitchComponent>(mWindow);
+@@ -215,7 +218,7 @@ GuiControllersSettings::GuiControllersSettings(Window* wnd, int autoSel) : GuiSe
+ 	addSaveFunc([restrictHotkeys] { SystemConf::getInstance()->setBool("global.exithotkeyonly", restrictHotkeys->getState()); });
+ #endif
+ 
+-	addGroup(controllers_group_label);
++	addGroup(std::getenv("MASQELEC_KODIELEC_MODE") ? _("PLAYER ASSIGNMENT") : controllers_group_label);
+ 
+ 	// Here we go; for each player
+ 	std::list<int> alreadyTaken = std::list<int>();
+diff --git a/es-app/src/guis/GuiGameOptions.cpp b/es-app/src/guis/GuiGameOptions.cpp
+index 4057db7..5ad1128 100644
+--- a/es-app/src/guis/GuiGameOptions.cpp
++++ b/es-app/src/guis/GuiGameOptions.cpp
+@@ -77,7 +77,7 @@ GuiGameOptions::GuiGameOptions(Window* window, FileData* game) : GuiComponent(wi
+ 	mSystem = game->getSystem();	
+ 
+ 	auto logo = game->getMarqueePath();
+-	if (Utils::FileSystem::exists(logo))
++	if (!R29StorageView::addon() && Utils::FileSystem::exists(logo))
+ 	{
+ 		auto image = std::make_shared<ImageComponent>(mWindow, true);  // image expire immediately
+ 		image->setIsLinear(true);
+@@ -94,8 +94,11 @@ GuiGameOptions::GuiGameOptions(Window* window, FileData* game) : GuiComponent(wi
+ 	{
+ 		const auto selected = R29StorageView::token(game);
+ 		if (!selected.empty())
++        {
++            mMenu.addGroup(_("STORAGE"));
+ 			mMenu.addEntry(R29StorageView::rowIcon(game).empty() ? _("DOWNLOAD TO USB") : _("MANAGE GAME DOWNLOAD"),
+ 				true, [window, selected] { R29StorageView::open(window, selected); });
++        }
+ 
+ 	}
+ 
+@@ -509,9 +512,11 @@ GuiGameOptions::GuiGameOptions(Window* window, FileData* game) : GuiComponent(wi
+ 
+ 	if (!fromPlaceholder && !isCustomCollection && UIModeController::getInstance()->isUIModeFull())
+ 	{
+-		mMenu.addGroup(_("OPTIONS"));
++		if (!addonMode) mMenu.addGroup(_("OPTIONS"));
+ 		
+ 		if (!addonMode || R29StorageView::scrapable(game))
++        {
++            if (addonMode) mMenu.addGroup(_("SCRAPER"));
+ 		mMenu.addEntry(_("SCRAPE"), false, [this, game]
+ 		{
+ 			ScraperSearchParams scraperParams;
+@@ -532,6 +537,7 @@ GuiGameOptions::GuiGameOptions(Window* window, FileData* game) : GuiComponent(wi
+ 
+ 			close();
+ 		});
++        }
+ 
+ 		if (!addonMode && ApiSystem::getInstance()->isScriptingSupported(ApiSystem::ScriptId::EVMAPY) && game->getType() != FOLDER)
+ 		{
+@@ -563,6 +569,7 @@ GuiGameOptions::GuiGameOptions(Window* window, FileData* game) : GuiComponent(wi
+ 				if (std::getenv("MASQELEC_CATALOG") || srcSystem->hasFeatures() || srcSystem->hasEmulatorSelection())
+ 				{
+ 					mHasAdvancedGameOptions = true;
++                    if (addonMode) mMenu.addGroup(_("SETTINGS"));
+ 					mMenu.addEntry(_("ADVANCED GAME OPTIONS"), false, [this, game]
+ 					{
+ 						GuiMenu::popGameConfigurationGui(mWindow, game);
+@@ -573,6 +580,7 @@ GuiGameOptions::GuiGameOptions(Window* window, FileData* game) : GuiComponent(wi
+ 		}
+ 
+ 		if (!cloudGame) {
++        if (addonMode) mMenu.addGroup(_("METADATA"));
+ 		if (game->getType() == FOLDER)
+ 			mMenu.addEntry(_("EDIT FOLDER METADATA"), false, std::bind(&GuiGameOptions::openMetaDataEd, this));
+ 		else
+diff --git a/es-app/src/guis/GuiGamelistFilter.cpp b/es-app/src/guis/GuiGamelistFilter.cpp
+index 2a238ec..ec68d48 100644
+--- a/es-app/src/guis/GuiGamelistFilter.cpp
++++ b/es-app/src/guis/GuiGamelistFilter.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "guis/GuiGamelistFilter.h"
+ 
+ #include "components/OptionListComponent.h"
+@@ -33,6 +34,7 @@ void GuiGamelistFilter::initializeMenu()
+ 		addSystemFilterToMenu();
+ 	}
+ 
++	if (std::getenv("MASQELEC_KODIELEC_MODE")) mMenu.addGroup(_("FILTERS"));
+ 	addFiltersToMenu();
+ 
+ 	mMenu.addButton(_("BACK"), "back", std::bind(&GuiGamelistFilter::applyFilters, this));
+@@ -260,4 +262,4 @@ void GuiGamelistFilter::applyFilters()
+ 
+ 	if (finalize != nullptr)
+ 		finalize();
+-}
++}
+diff --git a/es-app/src/guis/GuiGamelistOptions.cpp b/es-app/src/guis/GuiGamelistOptions.cpp
+index 4f081e3..1a0a004 100644
+--- a/es-app/src/guis/GuiGamelistOptions.cpp
++++ b/es-app/src/guis/GuiGamelistOptions.cpp
+@@ -179,6 +179,7 @@ GuiGamelistOptions::GuiGamelistOptions(Window* window, IGameListView* gamelist,
+ #endif
+ 		}
+ 
++		if (std::getenv("MASQELEC_KODIELEC_MODE")) mMenu.addGroup(_("SORT AND FILTERS"));
+ 		mMenu.addWithLabel(_("SORT GAMES BY"), mListSort);	
+ 	}
+ 
+diff --git a/es-app/src/guis/GuiGeneralScreensaverOptions.cpp b/es-app/src/guis/GuiGeneralScreensaverOptions.cpp
+index d64c8c4..ef26396 100644
+--- a/es-app/src/guis/GuiGeneralScreensaverOptions.cpp
++++ b/es-app/src/guis/GuiGeneralScreensaverOptions.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "guis/GuiGeneralScreensaverOptions.h"
+ 
+ #include "components/OptionListComponent.h"
+@@ -29,7 +30,7 @@ GuiGeneralScreensaverOptions::GuiGeneralScreensaverOptions(Window* window, int s
+ {
+ 	std::string ssBehavior = Settings::getInstance()->getString("ScreenSaverBehavior");
+ 
+-	mMenu.addGroup(_("SETTINGS"));
++	mMenu.addGroup(std::getenv("MASQELEC_KODIELEC_MODE") ? _("GENERAL") : _("SETTINGS"));
+ 
+ 	// Screensaver time
+ 	auto ctlTime = std::make_shared<SliderComponent>(mWindow, 0.f, 120.0f, 1.f, "m");
+diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
+index 33bedc0..c7451d5 100644
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -1432,7 +1432,9 @@ void GuiMenu::addVersionInfo()
+ 
+ 	std::string label;
+ 
+-	if (!ApiSystem::getInstance()->getVersion().empty())
++	if (std::getenv("MASQELEC_KODIELEC_MODE"))
++		label = "KodiELEC Gaming";
++	else if (!ApiSystem::getInstance()->getVersion().empty())
+ 	{
+ 		if (ApiSystem::getInstance()->getApplicationName() == "BATOCERA")
+ 			label = "BATOCERA.LINUX ES V" + ApiSystem::getInstance()->getVersion() + buildDate;
+@@ -2468,7 +2470,7 @@ void GuiMenu::openSystemSettings()
+ 	auto s = new GuiSettings(mWindow, _("SYSTEM SETTINGS").c_str());
+ 	bool isFullUI = UIModeController::getInstance()->isUIModeFull();
+ 
+-	s->addGroup(_("SYSTEM"));
++	s->addGroup(std::getenv("MASQELEC_KODIELEC_MODE") ? _("INFORMATION") : _("SYSTEM"));
+ 
+ 	// System informations
+ 	s->addEntry(_("INFORMATION"), true, [this] { openSystemInformations(); });
+@@ -2499,6 +2501,8 @@ void GuiMenu::openSystemSettings()
+ 
+ #endif
+ 
++	if (std::getenv("MASQELEC_KODIELEC_MODE")) s->addGroup(_("LANGUAGE AND REGION"));
++
+ 	// language choice
+ 	auto language_choice = std::make_shared<OptionListComponent<std::string> >(window, _("LANGUAGE"), false);
+ 
+@@ -2587,6 +2591,7 @@ void GuiMenu::openSystemSettings()
+ 	// Clock time format (14:42 or 2:42 pm)
+ 	s->addSwitch(_("SHOW CLOCK IN 12-HOUR FORMAT"), "ClockMode12", true);
+ 
++	if (std::getenv("MASQELEC_KODIELEC_MODE")) s->addGroup(_("ADVANCED"));
+ 	// power saver
+ 	auto power_saver = std::make_shared< OptionListComponent<std::string> >(mWindow, _("POWER SAVING MODE"), false);
+ 	power_saver->addRange({ { _("DISABLED"), "disabled" }, { _("DEFAULT"), "default" }, { _("ENHANCED"), "enhanced" }, { _("INSTANT"), "instant" }, }, Settings::PowerSaverMode());
+@@ -2600,6 +2605,8 @@ void GuiMenu::openSystemSettings()
+ 		PowerSaver::init();
+ 	});
+ 
++if (std::getenv("MASQELEC_KODIELEC_MODE")) s->addGroup(_("ACCESSIBILITY"));
++
+ #if defined(_ENABLE_TTS_) || defined(WIN32)
+ 	if (TextToSpeech::getInstance()->isAvailable())
+ 	{
+@@ -2651,6 +2658,8 @@ void GuiMenu::openSystemSettings()
+         // in the transfer queue. Keep the existing renderer-exit security gate.
+         const char* generation = std::getenv("MASQELEC_R29_GENERATION");
+         if (generation && Utils::FileSystem::exists(generation))
++        {
++            s->addGroup(_("TOOLS"));
+             s->addEntry(_("ADVANCED"), true, [window] {
+                 auto* maintenance = new GuiSettings(window, _("ADVANCED"));
+                 maintenance->addEntry(_("REFRESH USB LIBRARY"), true, [window] {
+@@ -2659,6 +2668,7 @@ void GuiMenu::openSystemSettings()
+                 }, "mqStorage");
+                 window->pushGui(maintenance);
+             }, "iconAdvanced");
++        }
+ 		s->onFinalize([s, this, window]
+ 		{
+ 			if (s->getVariable("exitreboot") && Settings::getInstance()->getBool("ExitOnRebootRequired"))
+@@ -3907,9 +3917,11 @@ void GuiMenu::openGamesSettings()
+ 	if (std::getenv("MASQELEC_CATALOG"))
+ 	{
+ 		addMasqelecVideoSettings(window, s, "global");
++        s->addGroup(_("SYSTEM CONFIGURATION"));
+ 		s->addEntry(_("PER SYSTEM ADVANCED CONFIGURATION"), true, [s, window] {
+ 			s->save();
+ 			auto configuration = new GuiSettings(window, _("PER SYSTEM ADVANCED CONFIGURATION").c_str());
++            configuration->addGroup(_("SYSTEMS"));
+ 			for (auto system : SystemData::sSystemVector)
+ 				if (!system->isCollection() && system->isGameSystem() && !system->isGroupSystem())
+ 					configuration->addEntry(system->getFullName(), true, [window, system] {
+@@ -4936,6 +4948,8 @@ void GuiMenu::openThemeConfiguration(Window* mWindow, GuiComponent* s, std::shar
+ 					themeconfig->setVariable("reloadAll", true);
+ 			});
+ 
++		if (!std::getenv("MASQELEC_KODIELEC_MODE"))
++		{
+ 		// Show filenames
+ 		auto defFn = Settings::getInstance()->getBool("ShowFilenames") ? _("YES") : _("NO");
+ 		auto curFn = Settings::getInstance()->getString(system->getName() + ".ShowFilenames");
+@@ -4956,6 +4970,7 @@ void GuiMenu::openThemeConfiguration(Window* mWindow, GuiComponent* s, std::shar
+ 				themeconfig->setVariable("reloadAll", true);				
+ 			}
+ 		});
++		}
+ 		
+ 
+ 		// File extensions
+@@ -5251,14 +5266,20 @@ void GuiMenu::openUISettings()
+ 		}		
+ 	}
+ 
+-	s->addGroup(_("DISPLAY OPTIONS"));
+-	s->addEntry(_("SCREENSAVER SETTINGS"), true, std::bind(&GuiMenu::openScreensaverOptions, this));
++	s->addGroup(std::getenv("MASQELEC_KODIELEC_MODE") ? _("NAVIGATION") : _("DISPLAY OPTIONS"));
++    if (!std::getenv("MASQELEC_KODIELEC_MODE"))
++        s->addEntry(_("SCREENSAVER SETTINGS"), true, std::bind(&GuiMenu::openScreensaverOptions, this));
+ 	s->addOptionList(_("LIST TRANSITION"), { { _("auto"), "auto" },{ _("fade"), "fade" },{ _("slide"), "slide" },{ _("fade & slide"), "fade & slide" },{ _("instant"), "instant" } }, "TransitionStyle", true);
+ 	s->addOptionList(_("GAME LAUNCH TRANSITION"), { { _("auto"), "auto" },{ _("fade"), "fade" },{ _("fast fade"), "fast fade" },{ _("slide"), "slide" },{ _("fast slide"), "fast slide" },{ _("instant"), "instant" } }, "GameTransitionStyle", true);
+ 
+ 	s->addSwitch(_("GAME MEDIAS DURING FAST SCROLLING"), "ScrollLoadMedias", false); 
+ 
+-	s->addSwitch(_("SHOW CLOCK"), "DrawClock", true);
++	if (std::getenv("MASQELEC_KODIELEC_MODE"))
++    {
++        s->addGroup(_("DISPLAY OPTIONS"));
++        s->addEntry(_("SCREENSAVER SETTINGS"), true, std::bind(&GuiMenu::openScreensaverOptions, this));
++    }
++    s->addSwitch(_("SHOW CLOCK"), "DrawClock", true);
+ 	s->addSwitch(_("ON-SCREEN HELP"), "ShowHelpPrompts", true, [s] { s->setVariable("reloadAll", true); });
+ 
+ 	if (Utils::Platform::queryBatteryInformation().hasBattery)
+@@ -5278,7 +5299,8 @@ void GuiMenu::openUISettings()
+ 	s->addSwitch(_("SHOW WHEEL ICON"), "ShowWheelIconOnGames", true, [s] { s->setVariable("reloadAll", true); });
+ 	s->addSwitch(_("SHOW TRACKBALL ICON"), "ShowTrackballIconOnGames", true, [s] { s->setVariable("reloadAll", true); });
+ 	s->addSwitch(_("SHOW SPINNER ICON"), "ShowSpinnerIconOnGames", true, [s] { s->setVariable("reloadAll", true); });
+-	s->addSwitch(_("SHOW FILENAMES INSTEAD"), "ShowFilenames", true, [s] 
++	if (!std::getenv("MASQELEC_KODIELEC_MODE"))
++		s->addSwitch(_("SHOW FILENAMES INSTEAD"), "ShowFilenames", true, [s]
+ 		{
+ 			SystemData::resetSettings();
+ 			FileData::resetSettings();
+@@ -5378,6 +5400,7 @@ void GuiMenu::openSoundSettings()
+ 		Settings::getInstance()->setInt("audio.display_titles_time", (int)Math::round(titles_time->getValue()));
+ 	});
+ 
++	if (std::getenv("MASQELEC_KODIELEC_MODE")) s->addGroup(_("MUSIC SOURCES"));
+ 	s->addSwitch(_("ONLY PLAY SYSTEM-SPECIFIC MUSIC FOLDER"), "audio.persystem", true, [] { AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true); } );
+ 	s->addSwitch(_("PLAY SYSTEM-SPECIFIC MUSIC"), "audio.thememusics", true, [] { AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true); });	
+ 	s->addSwitch(_("LOWER MUSIC WHEN PLAYING VIDEO"), "VideoLowersMusic", true);
+diff --git a/es-app/src/guis/GuiScraperStart.cpp b/es-app/src/guis/GuiScraperStart.cpp
+index c498ab5..65ca298 100644
+--- a/es-app/src/guis/GuiScraperStart.cpp
++++ b/es-app/src/guis/GuiScraperStart.cpp
+@@ -152,6 +152,7 @@ void GuiScraperStart::loadScrapPage()
+ 			mSystems->add(system->getFullName(), system, currentSystem.empty() ? !system->getPlatformIds().empty() : system->getName() == currentSystem && !system->getPlatformIds().empty());
+     }
+ 
++	if (R29StorageView::addon()) addGroup(_("SYSTEMS"));
+ 	addWithLabel(_("SYSTEMS INCLUDED"), mSystems);
+ 
+ 	mMenu.clearButtons();
+diff --git a/es-app/src/guis/GuiSystemInformation.cpp b/es-app/src/guis/GuiSystemInformation.cpp
+index 8555a47..0f718d3 100644
+--- a/es-app/src/guis/GuiSystemInformation.cpp
++++ b/es-app/src/guis/GuiSystemInformation.cpp
+@@ -4,6 +4,12 @@
+ #include "ThemeData.h"
+ #include "ApiSystem.h"
+ #include "views/UIModeController.h"
++#include "guis/R29StorageView.h"
++#include <fstream>
++#include <sstream>
++#ifndef WIN32
++#include <sys/utsname.h>
++#endif
+ 
+ 
+ GuiSystemInformation::GuiSystemInformation(Window* window) : GuiSettings(window, _("INFORMATION").c_str())
+@@ -12,7 +18,109 @@ GuiSystemInformation::GuiSystemInformation(Window* window) : GuiSettings(window,
+ 	std::shared_ptr<Font> font = theme->Text.font;
+ 	unsigned int color = theme->Text.color;
+ 
+-	bool warning = ApiSystem::getInstance()->isFreeSpaceLimit();
++    if (R29StorageView::addon())
++    {
++        auto value = [this, window, font, color](const std::string& label, const std::string& text) {
++            if (text.empty()) return;
++            ComponentListRow row;
++            auto left = std::make_shared<TextComponent>(window, label, font, color);
++            auto right = std::make_shared<TextComponent>(window, text, font, color, ALIGN_RIGHT);
++            left->setMultiLine(TextComponent::MultiLineType::SINGLELINE);
++            right->setMultiLine(TextComponent::MultiLineType::SINGLELINE);
++            row.addElement(left, true);
++            row.addElement(right, true);
++            addRow(row); // focus is only for scrolling through read-only information
++
++        };
++        auto line = [](const char* path) {
++            std::ifstream input(path);
++            char buffer[256] = {};
++            input.getline(buffer, sizeof(buffer));
++            return std::string(buffer);
++        };
++        addGroup(_("DEVICE INFORMATION"));
++        value(_("MODEL"), line("/proc/device-tree/model"));
++#ifndef WIN32
++        struct utsname kernel;
++        if (uname(&kernel) == 0)
++            value(_("KERNEL"), kernel.release);
++#endif
++        value(_("USERSPACE"), sizeof(void*) == 4 ? "NG / ARM32" : "NE / ARM64");
++        std::ifstream cpu("/proc/cpuinfo");
++        std::string entry;
++        while (std::getline(cpu, entry))
++        {
++            const auto colon = entry.find(':');
++            if (colon != std::string::npos && (entry.find("model name") == 0 || entry.find("Hardware") == 0))
++            {
++                value(_("PROCESSOR"), entry.substr(colon + 1));
++                break;
++            }
++        }
++        std::ifstream mem("/proc/meminfo");
++        std::string key, unit;
++        unsigned long long kb;
++        while (std::getline(mem, entry))
++        {
++            std::istringstream parser(entry);
++            if (!(parser >> key >> kb >> unit)) continue;
++            if (key == "MemTotal:") value(_("TOTAL MEMORY"), R29StorageView::size(kb * 1024));
++            if (key == "MemAvailable:") value(_("AVAILABLE MEMORY"), R29StorageView::size(kb * 1024));
++        }
++        value(_("RESOLUTION"), std::to_string(Renderer::getScreenWidth()) + " × " +
++            std::to_string(Renderer::getScreenHeight()));
++        addGroup(_("KODIELEC GAMING"));
++        const char* executable = std::getenv("MASQELEC_LAUNCHER");
++        if (executable)
++        {
++            const auto root = Utils::FileSystem::getParent(Utils::FileSystem::getParent(executable));
++            pugi::xml_document addon;
++            if (addon.load_file((root + "/addon.xml").c_str()))
++                value(_("ADDON VERSION"), addon.child("addon").attribute("version").as_string());
++        }
++        std::ifstream os("/etc/os-release");
++        while (std::getline(os, entry))
++            if (entry.find("PRETTY_NAME=") == 0)
++            {
++                auto name = entry.substr(12);
++                if (name.size() >= 2 && name.front() == '"' && name.back() == '"')
++                    name = name.substr(1, name.size() - 2);
++                value(_("FIRMWARE"), name);
++                break;
++            }
++        value(_("FRONTEND VERSION"), ApiSystem::getInstance()->getVersion());
++        unsigned systems = 0, games = 0;
++        for (auto system : SystemData::sSystemVector)
++            if (!system->isCollection() && system->isGameSystem() && !system->isGroupSystem())
++            {
++                ++systems;
++                games += system->getRootFolder()->getFilesRecursive(GAME).size();
++            }
++        value(_("SYSTEMS"), std::to_string(systems));
++        value(_("GAMES"), std::to_string(games));
++        addGroup(_("SERVICES AND CONNECTIVITY"));
++        value(_("CATALOG"), std::getenv("MASQELEC_CATALOG") ? _("LOADED") : _("NOT AVAILABLE"));
++        // A loaded catalog is not proof of Internet access or a live Cloud mount.
++        // No network probes and no claims based on the transfer-pilot flag.
++        value(_("INTERNET STATUS"), _("NOT VERIFIED"));
++        value("GamingCloud", _("NOT VERIFIED"));
++        pugi::xml_document storage;
++        const auto snapshot = R29StorageView::readSnapshot(storage);
++        if (snapshot)
++        {
++            unsigned usb = 0;
++            for (auto volume : snapshot.children("volume"))
++                if (std::string(volume.attribute("id").as_string()) != "internal" &&
++                    R29StorageView::identity(volume.attribute("id").as_string())) ++usb;
++            value(_("USB STORAGE"), std::to_string(usb));
++        }
++        else value(_("USB STORAGE"), _("NOT VERIFIED"));
++        addGroup(_("VIDEO DRIVER"));
++        for (auto driver : Renderer::getDriverInformation())
++            value(_(driver.first.c_str()), driver.second);
++        return;
++    }
++    bool warning = ApiSystem::getInstance()->isFreeSpaceLimit();
+ 
+ 	addGroup(_("INFORMATION"));
+ 
+diff --git a/es-app/src/guis/R29StorageView.h b/es-app/src/guis/R29StorageView.h
+index bc6c2b2..fbe371a 100644
+--- a/es-app/src/guis/R29StorageView.h
++++ b/es-app/src/guis/R29StorageView.h
+@@ -484,7 +484,7 @@ namespace R29StorageView
+             pugi::xml_document doc;
+             auto snapshot = readSnapshot(doc);
+             const std::string state = snapshot.attribute("downloads").as_string();
+-            std::string signature = state + (mExpanded ? "1" : "0");
++            std::string signature = state;
+             bool busy = false;
+             unsigned jobs = 0;
+             for (auto job : snapshot.children("job"))
+@@ -504,7 +504,6 @@ namespace R29StorageView
+             if (signature == mSignature) return;
+             mSignature = signature;
+             const auto previous = getMenu().getList()->getSelectedUserData();
+-            const auto cursor = getMenu().getCursorIndex();
+             clear();
+             auto* window = mWindow;
+             const bool pilot = state == "pilot";
+@@ -512,12 +511,17 @@ namespace R29StorageView
+                 state == "disabled" ? _("DOWNLOAD PILOT NOT ENABLED") :
+                 state == "usb-required" ? _("DOWNLOADS REQUIRE USB SESSION") :
+                 state == "paused" ? _("DOWNLOADS TEMPORARILY PAUSED") : _("CLOUD DOWNLOADS CURRENTLY UNAVAILABLE");
+-            if (!pilot) addEntry(unavailable, false, nullptr, "mqAlert");
+-            int focus = previous == "downloads" ? getMenu().size() : -1;
+-            getMenu().addEntry(_("DOWNLOADS") + " (" + std::to_string(jobs) + ")",
+-                false, [this] { mExpanded = !mExpanded; mSignature.clear(); },
+-                mExpanded ? "mqExpand" : "mqCollapse", false, false, "downloads", false);
+-            if (mExpanded)
++            addGroup(_("DOWNLOADS") + " (" + std::to_string(jobs) + ")");
++            auto info = [this, window](const std::string& value) {
++                ComponentListRow row;
++                auto label = std::make_shared<TextComponent>(window, value,
++                    ThemeData::getMenuTheme()->Text.font, ThemeData::getMenuTheme()->Text.color);
++                row.addElement(label, true);
++                row.selectable = false;
++                getMenu().addRow(row, false, false);
++            };
++            if (!pilot) info(unavailable);
++            int focus = -1, first = -1;
+             {
+                 for (auto job : snapshot.children("job"))
+                 {
+@@ -528,12 +532,12 @@ namespace R29StorageView
+                     auto cell = std::make_shared<DownloadRow>(window,id);
+                     row.addElement(cell,true);
+                     row.input_handler = [cell](InputConfig* cfg, Input input) { return cell->input(cfg,input); };
++                    if (first < 0) first = getMenu().size();
+                     if (id == previous) focus = getMenu().size();
+                     getMenu().addRow(row,false,false,id);
+                 }
+             }
+-            if (mExpanded && snapshot && !jobs)
+-                getMenu().addEntry(_("NO ACTIVE DOWNLOADS"), false, nullptr, "mqInfo", false, false, "empty-downloads", false);
++            if (snapshot && !jobs) info(_("NO ACTIVE DOWNLOADS"));
+             addGroup(_("USB STORAGE"));
+             unsigned usb = 0;
+             for (auto volume : snapshot.children("volume"))
+@@ -549,6 +553,7 @@ namespace R29StorageView
+                     _("FREE SPACE") + ": " + free;
+                 const auto selected = mSelected;
+                 const bool candidate = pilot && !busy && !selected.empty() && volume.attribute("candidate").as_bool();
++                if (first < 0) first = getMenu().size();
+                 if (id == previous) focus = getMenu().size();
+                 getMenu().addEntry(label + " · " + free,true,[window,detail,candidate,selected,id] {
+                     if (candidate)
+@@ -558,17 +563,18 @@ namespace R29StorageView
+                     else window->pushGui(new GuiMsgBox(window,detail,_("OK")));
+                 },"mqUSB",false,false,id,false);
+             }
+-            if (!usb) addEntry(_("NO COMPATIBLE USB STORAGE"), false, nullptr, "mqInfo");
++            if (!usb) info(_("NO COMPATIBLE USB STORAGE"));
+             updateSize();
+-            // Keep the selected row by identity. If it disappeared, prefer the
+-            // queue header rather than accidentally selecting another download.
+-            if (focus < 0 && !previous.empty())
+-                focus = pilot ? 0 : 1;
+-            getMenu().getList()->setCursorIndex(focus >= 0 ? focus : std::max(0,std::min(cursor,getMenu().size()-1)));
++            // Never select a heading or silently select a different transfer after cancellation.
++            if (focus >= 0)
++                getMenu().getList()->setCursorIndex(focus);
++            else if (first >= 0 && previous.empty())
++                getMenu().getList()->setCursorIndex(first);
++            else
++                getMenu().setCursorToButtons();
+         }
+         std::string mSelected, mSignature;
+         int mElapsed = 0;
+-        bool mExpanded = true;
+     };
+ 
+     inline void open(Window* window, std::string selected = "")
+diff --git a/es-app/src/views/gamelist/GameNameFormatter.cpp b/es-app/src/views/gamelist/GameNameFormatter.cpp
+index c5d99aa..7c3d4bd 100644
+--- a/es-app/src/views/gamelist/GameNameFormatter.cpp
++++ b/es-app/src/views/gamelist/GameNameFormatter.cpp
+@@ -250,9 +250,14 @@ std::string GameNameFormatter::getDisplayName(FileData* fd, bool showFolderIcon)
+ 			std::string(catalog) + "/") == 0)
+ 		{
+ 			const auto origin = source->getMetadata(MetaDataId::MasqelecSource);
+-			if (origin == "cloud") lang = _U("\uF0C2 ") + lang;
+-			else if (origin == "usb") lang = _U("\uF0A0 ") + lang;
+-			else if (origin == "local") lang = _U("\uF0A0 ") + lang;
++			// Fixed-width origin column; optional flags/favorites follow the title.
++            if (origin == "cloud" || origin == "usb" || origin == "local")
++            {
++                if (!lang.empty()) after.insert(after.begin(), lang);
++                if (mShowFavoriteIcon && fd->getFavorite()) after.insert(after.begin(), FAVORITEICON);
++                return (origin == "cloud" ? _U("\uF8E0") : _U("\uF8E1")) +
++                    name + "  " + Utils::String::join(after, " ");
++            }
+ 		}
+ 	}
+ 
+diff --git a/es-core/src/components/ComponentList.cpp b/es-core/src/components/ComponentList.cpp
+index cc20153..5eda981 100644
+--- a/es-core/src/components/ComponentList.cpp
++++ b/es-core/src/components/ComponentList.cpp
+@@ -1,4 +1,5 @@
+ #include "components/ComponentList.h"
++#include "components/PremiumMenu.h"
+ #include "LocaleES.h"
+ #include "TextToSpeech.h"
+ 
+@@ -68,6 +69,9 @@ void ComponentList::addRow(const ComponentListRow& row, bool setCursorHere, bool
+ 	if (mCursor == 0 && mEntries.size() == 2 && !mEntries[0].data.selectable)
+ 		setCursorHere = true;
+ 
++	if (PremiumMenu::enabled() && row.selectable && (mCursor < 0 || mCursor >= int(mEntries.size()) || !mEntries.at(mCursor).data.selectable))
++        setCursorHere = true;
++
+ 	if(setCursorHere)
+ 	{
+ 		mCursor = (int)mEntries.size() - 1;
+@@ -90,12 +94,36 @@ void ComponentList::removeLastRowIfGroup()
+ void ComponentList::addGroup(const std::string& label, bool forceVisible)
+ {	
+ 	auto theme = ThemeData::getMenuTheme();
+-	if (!forceVisible && !theme->Group.visible)
++	if (!PremiumMenu::enabled() && !forceVisible && !theme->Group.visible)
+ 		return;
+ 
+ 	ComponentListRow row;
+ 
+ 	auto group = std::make_shared<TextComponent>(mWindow, label, theme->Group.font, theme->Group.color);
++    if (PremiumMenu::enabled())
++    {
++        // Use the bundled bold face at menu text size. Keep theme colors.
++        group->setFont(PremiumMenu::headingFont());
++        auto inset = std::make_shared<GuiComponent>(mWindow);
++        inset->setSize(TOTAL_HORIZONTAL_PADDING_PX / 2, 0);
++        auto icon = std::make_shared<ImageComponent>(mWindow, true);
++        PremiumMenu::setIcon(*icon, PremiumMenu::headingIcon(label));
++        icon->setAllowFading(false);
++        icon->setColorShift(theme->Text.color);
++        auto gap = std::make_shared<GuiComponent>(mWindow);
++        gap->setSize(PremiumMenu::gap(), 0);
++        // addElement itself mirrors the order in RTL layouts.
++        row.addElement(inset, false);
++        row.addElement(icon, false);
++        row.addElement(gap, false);
++        group->setHorizontalAlignment(EsLocale::isRTL() ? ALIGN_RIGHT : ALIGN_LEFT);
++        group->setColor(theme->Text.color);
++        row.addElement(group, true);
++        row.selectable = false;
++        row.group = true;
++        addRow(row);
++        return;
++    }
+ 
+ 	if (EsLocale::isRTL() && ((Alignment)theme->Group.alignment) == Alignment::ALIGN_LEFT)
+ 		group->setHorizontalAlignment(Alignment::ALIGN_RIGHT);
+@@ -433,7 +461,7 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+ 					element.component->setColor(0xFFFF00FF);
+ 				else 
+ 				if (entry.data.group)
+-					element.component->setColor(menuTheme->Group.color);
++					element.component->setColor(PremiumMenu::enabled() ? menuTheme->Text.color : menuTheme->Group.color);
+ 				else
+ 				{
+ 					if (entry.data.selectable && mFocused && i == mCursor)
+diff --git a/es-core/src/components/HelpComponent.cpp b/es-core/src/components/HelpComponent.cpp
+index d75fcdf..c6d3ac4 100644
+--- a/es-core/src/components/HelpComponent.cpp
++++ b/es-core/src/components/HelpComponent.cpp
+@@ -110,7 +110,15 @@ void HelpComponent::updateGrid()
+ 			icon->setImage(PremiumMenu::path("circle"));
+ 		else if (PremiumMenu::enabled() && it->first == BUTTON_OK)
+ 			icon->setImage(PremiumMenu::path("cross"));
+-		else if (mStyle.iconMap.find(label) != mStyle.iconMap.end() && ResourceManager::getInstance()->fileExists(mStyle.iconMap[label]))
++		else if (PremiumMenu::enabled() && label == "x")
++            icon->setImage(PremiumMenu::path("triangle"));
++        else if (PremiumMenu::enabled() && label == "y")
++            icon->setImage(PremiumMenu::path("square"));
++        else if (PremiumMenu::enabled() && label == "start")
++            icon->setImage(PremiumMenu::path("menu-start"));
++        else if (PremiumMenu::enabled() && label == "select")
++            icon->setImage(PremiumMenu::path("menu-select"));
++        else if (mStyle.iconMap.find(label) != mStyle.iconMap.end() && ResourceManager::getInstance()->fileExists(mStyle.iconMap[label]))
+ 			icon->setImage(mStyle.iconMap[label]);
+ 		else
+ 			icon->setImage(getIconTexture(label.c_str()));
+diff --git a/es-core/src/components/MenuComponent.cpp b/es-core/src/components/MenuComponent.cpp
+index 12f64aa..c8c046e 100644
+--- a/es-core/src/components/MenuComponent.cpp
++++ b/es-core/src/components/MenuComponent.cpp
+@@ -190,22 +190,7 @@ void MenuComponent::addMenuIcon(Window* window, ComponentListRow& row, const std
+ 
+ void MenuComponent::addRow(const ComponentListRow& row, bool setCursorHere, bool doUpdateSize, const std::string& userData)
+ {
+-    ComponentListRow decorated = row;
+-    if (PremiumMenu::enabled() && row.selectable && !row.group && !row.elements.empty())
+-    {
+-        const auto& leading = EsLocale::isRTL() ? row.elements.back() : row.elements.front();
+-        auto label = std::dynamic_pointer_cast<TextComponent>(leading.component);
+-        if (label && leading.resize_width)
+-        {
+-            ComponentListRow prefix;
+-            addMenuIcon(mWindow, prefix, "", label->getText());
+-            if (EsLocale::isRTL())
+-                decorated.elements.insert(decorated.elements.end(), prefix.elements.begin(), prefix.elements.end());
+-            else
+-                decorated.elements.insert(decorated.elements.begin(), prefix.elements.begin(), prefix.elements.end());
+-        }
+-    }
+-    mList->addRow(decorated, setCursorHere, true, userData);
++    mList->addRow(row, setCursorHere, true, userData);
+     if (doUpdateSize) updateSize();
+ }
+ 
+@@ -215,7 +200,8 @@ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr
+ 
+ 	ComponentListRow row;
+ 
+-	addMenuIcon(mWindow, row, iconName, label);
++	if (!PremiumMenu::enabled())
++		addMenuIcon(mWindow, row, iconName, label);
+ 
+ 	auto text = std::make_shared<TextComponent>(mWindow, Utils::String::toUpper(label), theme->Text.font, theme->Text.color);
+ 	row.addElement(text, true);
+@@ -238,7 +224,8 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
+ 
+ 	ComponentListRow row;
+ 
+-	addMenuIcon(mWindow, row, iconName, label);
++	if (!PremiumMenu::enabled())
++		addMenuIcon(mWindow, row, iconName, label);
+ 
+ 	if (!description.empty())
+ 	{
+@@ -269,7 +256,8 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
+ 	// populate the list
+ 	ComponentListRow row;
+ 
+-	addMenuIcon(mWindow, row, iconName, name);
++	if (!PremiumMenu::enabled())
++		addMenuIcon(mWindow, row, iconName, name);
+ 
+ 	auto text = std::make_shared<TextComponent>(mWindow, name, font, color);
+ 	row.addElement(text, true);
+diff --git a/es-core/src/components/PremiumMenu.h b/es-core/src/components/PremiumMenu.h
+index d4a3ccd..6095f94 100644
+--- a/es-core/src/components/PremiumMenu.h
++++ b/es-core/src/components/PremiumMenu.h
+@@ -3,6 +3,7 @@
+ // No assets or fonts downloaded at runtime; standalone UI is left untouched.
+ #include "components/ImageComponent.h"
+ #include "ThemeData.h"
++#include "resources/ResourceManager.h"
+ #include "LocaleES.h"
+ #include "utils/StringUtil.h"
+ #include <algorithm>
+@@ -22,6 +23,47 @@ namespace PremiumMenu
+         image.setResize(iconSize(), iconSize());
+     }
+ 
++    inline std::shared_ptr<Font> headingFont()
++    {
++        auto font = ThemeData::getMenuTheme()->Text.font;
++        const std::string path = ":/NanumSquare_acB.ttf";
++        if (!ResourceManager::getInstance()->fileExists(path)) return ThemeData::getMenuTheme()->Group.font;
++        const float scale = Renderer::ScreenSettings::menuFontScale();
++        return Font::get(std::max(2, int(font->getSize() / (scale > 0.f ? scale : 1.f))), path, true);
++    }
++
++    inline std::string headingIcon(const std::string& label)
++    {
++        const std::string upper = Utils::String::toUpper(label);
++        static const std::pair<const char*, const char*> roles[] = {
++            {"APPEARANCE","palette"}, {"NAVIGATION","controller"}, {"DISPLAY OPTIONS","video"},
++            {"GAMELIST OPTIONS","grid"}, {"GAMELIST STYLE","grid"}, {"GAMELIST THEME OPTIONS","palette"},
++            {"THEME OPTIONS","palette"}, {"VIDEO OPTIONS","video"}, {"VOLUME","sound"},
++            {"MUSIC","music"}, {"SOUNDS","sound"}, {"MUSIC SOURCES","music"},
++            {"CONTROLLERS","controller"}, {"PLAYER ASSIGNMENT","controller"}, {"BLUETOOTH","bluetooth"},
++            {"INDICATORS","eye"}, {"ACCESSORIES","controller"}, {"BEHAVIOR","controller"},
++            {"COLLECTIONS TO DISPLAY","grid"}, {"CREATE CUSTOM COLLECTION","folder"},
++            {"AUTOMATIC COLLECTIONS","grid"}, {"CUSTOM COLLECTION","folder"}, {"DYNAMIC COLLECTION","filter"},
++            {"COLLECTION","folder"}, {"COLLECTIONS","folder"}, {"SYSTEM ORGANIZATION","sort"},
++            {"INFORMATION","info"}, {"DEVICE INFORMATION","chip"}, {"KODIELEC GAMING","game"},
++            {"LANGUAGE AND REGION","language"}, {"ACCESSIBILITY","eye"}, {"SERVICES AND CONNECTIVITY","network"},
++            {"ADVANCED","sliders"}, {"VIDEO DRIVER","video"}, {"SYSTEM","chip"},
++            {"USB STORAGE","usb"}, {"DOWNLOADS","download"}, {"GAME","game"}, {"GAME MEDIA","image"},
++            {"STORAGE","storage"}, {"METADATA","edit"}, {"OPTIONS","sliders"}, {"SOURCE","cloud"},
++            {"FILTERS","filter"}, {"SCRAPER","scraper"}, {"SCRAPE FOR","scraper"}, {"SETTINGS","settings"},
++            {"GENERAL","settings"}, {"RANDOM VIDEO SCREENSAVER SETTINGS","video"},
++            {"SLIDESHOW SCREENSAVER SETTINGS","image"}, {"SORT AND FILTERS","sort"},
++            {"VIEW OPTIONS","grid"}, {"SYSTEM SETTINGS","settings"}, {"SYSTEM CONFIGURATION","chip"}, {"SYSTEMS","chip"},
++            {"Video (Libretro)","video"}, {"CONTROLLER SETTINGS","controller"}, {"TOOLS","sliders"},
++            {"SOFTWARE UPDATES","download"}, {"SCREENSCRAPER","scraper"}, {"IGDB","scraper"}
++        };
++        for (const auto& role : roles)
++            if (upper == Utils::String::toUpper(_(role.first))) return role.second;
++        if (upper.find(Utils::String::toUpper(_("DOWNLOADS"))) == 0) return "download";
++        if (upper.find("LIBRETRO") != std::string::npos) return "video";
++        return "settings";
++    }
++
+     inline std::string iconFor(const std::string& iconName, const std::string& label)
+     {
+         static const std::map<std::string,std::string> named = {
+diff --git a/es-core/src/resources/Font.cpp b/es-core/src/resources/Font.cpp
+index 629442a..c577fad 100644
+--- a/es-core/src/resources/Font.cpp
++++ b/es-core/src/resources/Font.cpp
+@@ -12,6 +12,7 @@
+ #include "Settings.h"
+ #include "ImageIO.h"
+ #include <algorithm>
++#include <cstdlib>
+ #include "math/Transform4x4f.h"
+ 
+ #ifdef WIN32
+@@ -349,6 +350,15 @@ void Font::clearFaceCache()
+ 	mFaceCache.clear();
+ }
+ 
++// Display-only aliases for the projected library. The canonical metadata
++// is not modified, and normal FontAwesome usages keep their metrics.
++static unsigned int originGlyph(unsigned int id)
++{
++    if ((id != 0xF8E0 && id != 0xF8E1) || !std::getenv("MASQELEC_KODIELEC_MODE"))
++        return id;
++    return id == 0xF8E0 ? 0xF0C2 : 0xF0A0;
++}
++
+ Font::Glyph* Font::getGlyph(unsigned int id)
+ {
+ 	if (id < 255)
+@@ -368,7 +378,8 @@ Font::Glyph* Font::getGlyph(unsigned int id)
+ 	}
+ 
+ 	// nope, need to make a glyph
+-	FT_Face face = getFaceForChar(id);
++	const unsigned int renderedId = originGlyph(id);
++	FT_Face face = getFaceForChar(renderedId);
+ 	if(!face)
+ 	{
+ 		LOG(LogError) << "Could not find appropriate font face for character " << id << " for font " << mPath;
+@@ -377,7 +388,7 @@ Font::Glyph* Font::getGlyph(unsigned int id)
+ 
+ 	FT_GlyphSlot g = face->glyph;
+ 
+-	if(FT_Load_Char(face, id, FT_LOAD_RENDER))
++	if(FT_Load_Char(face, renderedId, FT_LOAD_RENDER))
+ 	{
+ 		LOG(LogError) << "Could not find glyph for character " << id << " for font " << mPath << ", size " << mSize << "!";
+ 		return NULL;
+@@ -406,6 +417,12 @@ Font::Glyph* Font::getGlyph(unsigned int id)
+ 	pGlyph->bearing = Vector2f((float)g->metrics.horiBearingX / 64.0f, (float)g->metrics.horiBearingY / 64.0f);	
+ 	pGlyph->cursor = cursor;
+ 	pGlyph->glyphSize = glyphSize;
++    if (renderedId != id)
++    {
++        const float slot = mSize * 1.65f;
++        pGlyph->advance.x() = slot;
++        pGlyph->bearing.x() = (slot - glyphSize.x()) * 0.5f;
++    }
+ 
+ 	// upload glyph bitmap to texture
+ 	if (glyphSize.x() > 0 && glyphSize.y() > 0)
+@@ -434,11 +451,11 @@ void Font::rebuildTextures()
+ 	// reupload the texture data
+ 	for(auto it = mGlyphMap.cbegin(); it != mGlyphMap.cend(); it++)
+ 	{
+-		FT_Face face = getFaceForChar(it->first);
++		FT_Face face = getFaceForChar(originGlyph(it->first));
+ 		FT_GlyphSlot glyphSlot = face->glyph;
+ 
+ 		// load the glyph bitmap through FT
+-		FT_Load_Char(face, it->first, FT_LOAD_RENDER);
++		FT_Load_Char(face, originGlyph(it->first), FT_LOAD_RENDER);
+ 
+ 		Glyph* glyph = it->second;
+ 		
