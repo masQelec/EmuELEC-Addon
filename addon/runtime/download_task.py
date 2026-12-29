@@ -62,12 +62,16 @@ class Task:
                              **self.options, revalidate=self.write, read=read, stop=stop)):
             raise RuntimeError("Local download worker occupied")
 
-    def request_stop(self, *, cancel=False):
-        """Fence local writes first, then ask Cloud to stop its source."""
+    def fence_writer(self, *, cancel=False):
+        """Signal only local I/O; no wire mutation or claim of quiescence."""
         self.stop_requested = True
         self.cancel_requested = self.cancel_requested or cancel
         if self.epoch is not None:
             self.slot.request_stop(self.recovery.transfer_id, self.epoch)
+
+    def request_stop(self, *, cancel=False):
+        """Fence local writes first, then ask Cloud to stop its source."""
+        self.fence_writer(cancel=cancel)
         if self.transfer.row["remote"] is not None:
             # Always pause first: cancellation must not race a committed rename.
             state = self.transfer.control("status")

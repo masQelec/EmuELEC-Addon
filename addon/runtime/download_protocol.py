@@ -17,8 +17,8 @@ from tempfile import TemporaryDirectory
 
 from download_plan import Plan, Resource, digest, relative_parts
 from gaming_mixed import canonical
-from gaming_v1 import ProtocolError, unique_object
-from gaming_ipc import DOWNLOAD, DOWNLOAD_OPS
+from gaming_v1 import ProtocolError, unique_object, uuid_text
+from gaming_ipc import DOWNLOAD, DOWNLOAD_OPS, DOWNLOAD_NAVIGATION, DOWNLOAD_NAV_OPS
 
 LIBRARY = "11111111-2222-4333-8444-555555555555"
 KEY = Path("/storage/.kodi/userdata/addon_data/service.cloud.masqelec/gaming-navigation-v1/navigation-public.pem")
@@ -171,6 +171,17 @@ class State:
         return self.source_quiescent and self.state in {"PAUSED", "CANCELLED", "COMPLETED"}
 
 
+@dataclass(frozen=True)
+class NavigationState:
+    token: str
+    phase: str
+    source_quiescent: bool
+    authorized: bool
+    transfer_id: str | None
+    transfer_epoch: int | None
+    transfer_state: str | None
+
+
 class Client:
     def __init__(self, gateway, *, authorized_pilot=False):
         if authorized_pilot is not True or gateway.role() != "MASTER":
@@ -182,9 +193,14 @@ class Client:
                   "active_transfers": 1, "concurrent_reads": 1,
                   "destination_owner": "EMUELEC", "progress_owner": "EMUELEC",
                   "production": False}
-        require(set(caps) == {"version", "result", "operations", *expect}
+        extras = {"extensions"} if "extensions" in caps else set()
+        self.navigation_admission = caps.get("extensions") == [DOWNLOAD_NAVIGATION]
+        require(not extras or self.navigation_admission, "Unsupported download extension")
+        operations = DOWNLOAD_OPS | (DOWNLOAD_NAV_OPS if self.navigation_admission else set())
+        require(set(caps) == {"version", "result", "operations", *expect, *extras}
                 and isinstance(caps["operations"], list)
-                and set(caps["operations"]) == DOWNLOAD_OPS
+                and len(caps["operations"]) == len(operations)
+                and set(caps["operations"]) == operations
                 and all(type(caps[k]) is type(v) and caps[k] == v for k,v in expect.items()),
                 "Unsupported R30-C capabilities")
 
@@ -196,6 +212,57 @@ class Client:
             raise ProtocolError("Cloud download blocked", code=reason if isinstance(reason,str) else "INVALID_RESPONSE")
         require(response.get("result") == "OK")
         return response
+
+    def navigation(self, operation, *, boot, session, token=None, ready=None):
+        """Strict R30-C-FIX1 navigation-admission/1 response validation."""
+        require(self.navigation_admission and operation in DOWNLOAD_NAV_OPS
+                and uuid_text(boot) and uuid_text(session), "Navigation admission unavailable")
+        fields = dict(boot=boot, session=session)
+        if operation in {"launch-pause", "navigation-return"}:
+            require(match(HEX_ID, token))
+            fields["token"] = token
+        else:
+            require(token is None)
+        if operation == "launch-pause":
+            require(type(ready) is bool)
+            fields["writer_quiescent"] = ready
+        elif operation in {"navigation-enter", "navigation-return"}:
+            require(ready is True)
+            fields["frontend_ready"] = True
+        else:
+            require(ready is None)
+        response = self._call(operation, **fields)
+        require(set(response) == {"version", "result", "extension", "boot", "session",
+                "token", "phase", "source_quiescent", "transfer_id", "transfer_epoch",
+                "transfer_state", "navigation_authorized"}
+                and response["extension"] == DOWNLOAD_NAVIGATION
+                and (response["boot"], response["session"]) == (boot, session)
+                and match(HEX_ID, response["token"])
+                and isinstance(response["phase"], str)
+                and response["phase"] in {"BROWSING", "PAUSING", "LAUNCH_READY"}
+                and type(response["source_quiescent"]) is bool
+                and type(response["navigation_authorized"]) is bool
+                and (not response["navigation_authorized"] or response["phase"] == "BROWSING"))
+        transfer = response["transfer_id"], response["transfer_epoch"], response["transfer_state"]
+        require(transfer == (None, None, None) or (
+                match(HEX_ID, transfer[0]) and type(transfer[1]) is int
+                and 1 <= transfer[1] <= 2**63-1 and isinstance(transfer[2], str) and transfer[2] in STATES
+                and transfer[2] not in {"CANCELLED", "COMPLETED"}))
+        if operation == "launch-pause":
+            require(response["token"] == token and response["phase"] in {"PAUSING", "LAUNCH_READY"})
+        if operation in {"navigation-enter", "navigation-return"}:
+            require(response["phase"] == "BROWSING" and response["navigation_authorized"])
+        if operation == "navigation-return":
+            require(response["token"] != token and response["source_quiescent"]
+                    and transfer[2] in {None, "PAUSED"})
+        if response["phase"] == "LAUNCH_READY":
+            require(not response["navigation_authorized"])
+            # Status can report an existing fence even while source proof is
+            # uncertain; the host must check quiescence again before launch.
+            if response["source_quiescent"]:
+                require(transfer[2] in {None, "PAUSED"})
+        return NavigationState(response["token"], response["phase"], response["source_quiescent"],
+                               response["navigation_authorized"], *transfer)
 
     def catalog_manifest(self, navigation, system, game):
         """Use a fresh trusted Navigation snapshot, never a frontend revision."""

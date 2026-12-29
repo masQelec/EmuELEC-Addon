@@ -28,9 +28,11 @@ REQUIRED = {
 }
 DOWNLOAD = 'gaming-download/1'
 DOWNLOAD_OPS = {'capabilities', 'manifest', 'start', 'read', 'status', 'pause', 'resume', 'cancel', 'reconcile', 'complete'}
+DOWNLOAD_NAVIGATION = 'navigation-admission/1'
+DOWNLOAD_NAV_OPS = {'navigation-enter', 'navigation-status', 'launch-pause', 'navigation-return'}
 OPTIONAL = {'gaming-media-ro/1': {'pin', 'release'}, DOWNLOAD: DOWNLOAD_OPS}
 READ_ONLY = {
-    DOWNLOAD: {'capabilities', 'manifest', 'status'},
+    DOWNLOAD: {'capabilities', 'manifest', 'status', 'navigation-status'},
     'gaming-media-ro/1': set(),
     'transport/1': {'capabilities', 'role'},
     'gaming/1': {'capabilities', 'status'},
@@ -163,7 +165,8 @@ class Lane:
 
     def request(self, protocol, request, timeout):
         operation = request.get('operation')
-        if operation not in REQUIRED.get(protocol, OPTIONAL.get(protocol, ())):
+        if operation not in REQUIRED.get(protocol, OPTIONAL.get(protocol, ())) and not (
+                protocol == DOWNLOAD and operation in DOWNLOAD_NAV_OPS):
             raise ProtocolError('Unsupported Cloud IPC operation', code='PROTOCOL_UNAVAILABLE')
         # A long-lived bulk transfer cannot delay CONTROL. Each lane is serialized.
         with self.lock:
@@ -171,7 +174,8 @@ class Lane:
             for attempt in range(2 if readonly else 1):
                 if self.socket is None or time.monotonic() - self.last >= 50:
                     self._connect()  # No mutation sent: connecting is safe.
-                if protocol in OPTIONAL and not self.supports(protocol):
+                if protocol in OPTIONAL and (not self.supports(protocol) or
+                        operation not in self.capabilities['protocols'][protocol]):
                     raise ProtocolError('Optional Cloud IPC protocol unavailable', code='PROTOCOL_UNAVAILABLE')
                 started = time.monotonic()
                 try:
@@ -251,7 +255,7 @@ class Gateway:
                                      'operation': operation, **fields}, 5)
 
     def download(self, operation, **fields):
-        if operation not in DOWNLOAD_OPS or 'operation' in fields or 'version' in fields:
+        if operation not in DOWNLOAD_OPS | DOWNLOAD_NAV_OPS or 'operation' in fields or 'version' in fields:
             raise ValueError('Invalid download operation')
         lane = self.bulk if operation in ('read', 'manifest') else self.control
         return lane.request(DOWNLOAD, {'operation': operation, **fields},

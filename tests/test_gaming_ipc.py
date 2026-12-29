@@ -14,6 +14,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "addon/runtime"))
 from gaming_v1 import ProtocolError
 from gaming_ipc import Gateway, Lane, REQUIRED, SOCKET, TRANSPORT, _json, _verify_endpoint
+from gaming_ipc import DOWNLOAD, DOWNLOAD_OPS, DOWNLOAD_NAV_OPS
 
 
 def read_exact(sock, size):
@@ -177,6 +178,17 @@ class UnixTransport(unittest.TestCase):
         self.client.control.last = time.monotonic() - 61
         self.assertEqual(self.client.role(), "MASTER")
         self.assertEqual(self.server.accepted, 3)
+
+    def test_download_navigation_requires_advertised_operation(self):
+        self.server.protocols[DOWNLOAD] = sorted(DOWNLOAD_OPS)
+        self.client.control.close()
+        self.assertEqual(self.client.download("capabilities")["operation"], "capabilities")
+        with self.assertRaises(ProtocolError):
+            self.client.download("navigation-enter")
+        self.assertNotIn((DOWNLOAD, "navigation-enter"), self.server.requests)
+        self.server.protocols[DOWNLOAD] = sorted(DOWNLOAD_OPS | DOWNLOAD_NAV_OPS)
+        self.client.control.close()
+        self.assertEqual(self.client.download("navigation-enter")["operation"], "navigation-enter")
 
     def test_missing_protocol_is_rejected(self):
         self.client.close()

@@ -19,14 +19,16 @@ from download_task import Task
 from path_trust import descriptor_mount
 
 REFERENCE = "e230e5ee68243e8260095d2b58f925977f2a42f4"
+FIX1 = "60506b5a65f77398626e064c70a1f155e97d8b9e"
 
 
 @unittest.skipUnless(os.environ.get("CLOUD_R30_SOURCE"), "exact Cloud R30 source not configured")
 class Bilateral(unittest.TestCase):
     def test_published_provider_to_atomic_usb(self):
         checkout = Path(os.environ["CLOUD_R30_SOURCE"]).resolve(strict=True)
-        self.assertEqual(subprocess.check_output(["git","-C",str(checkout),"rev-parse","HEAD"],
-                                                text=True).strip(),REFERENCE)
+        revision_head = subprocess.check_output(["git","-C",str(checkout),"rev-parse","HEAD"],
+                                                text=True).strip()
+        self.assertIn(revision_head, (REFERENCE, FIX1))
         self.assertEqual(subprocess.check_output(["git","-C",str(checkout),"status","--porcelain",
                                                  "--untracked-files=no"],text=True).strip(),"")
         sys.path.insert(0,str(checkout/"service.cloud.masqelec"))
@@ -59,13 +61,43 @@ class Bilateral(unittest.TestCase):
                     return True
                 def read(self, resource, offset, count):
                     return data[offset:offset+count]
-            provider = server.Controller(ledger,store,Source(),lambda:True)
+            if revision_head == FIX1:
+                from lib import gaming_download_navigation as nav, quiesce as q, gaming
+                boot = "11111111-2222-4333-8444-555555555555"
+                session = "22222222-3333-4444-8555-666666666666"
+                boot_file = root/"boot"
+                boot_file.write_text(boot)
+                gate = root/"quiesce"
+                gate.mkdir(mode=0o700)
+                q.write_state(gate, gaming.SESSION, dict(boot_id=boot,id=session,mode="GAMING",
+                                                         source="USB",kodi_invocation="fixture"))
+                browse = nav.Navigation(gate,boot=boot_file,game_probe=lambda:("EXITED",None))
+                provider = server.Controller(ledger,store,Source(),browse.permitted,browse=browse)
+            else:
+                provider = server.Controller(ledger,store,Source(),lambda:True)
             class Gateway:
                 def role(self):
                     return "MASTER"
                 def download(self, operation, **fields):
                     return provider.handle_request({"operation":operation,**fields})
             c = Client(Gateway(),authorized_pilot=True)
+            if revision_head == FIX1:
+                self.assertFalse(browse.permitted())
+                entered = c.navigation("navigation-enter",boot=boot,session=session,ready=True)
+                self.assertTrue(browse.permitted())
+                # Fence without an active transfer and exercise both real
+                # provider pause phases and token rotation.
+                self.assertEqual(c.navigation("launch-pause",boot=boot,session=session,
+                                              token=entered.token,ready=False).phase,"PAUSING")
+                self.assertFalse(browse.permitted())
+                ready = c.navigation("launch-pause",boot=boot,session=session,
+                                     token=entered.token,ready=True)
+                self.assertEqual(ready.phase,"LAUNCH_READY")
+                self.assertTrue(ready.source_quiescent)
+                returned = c.navigation("navigation-return",boot=boot,session=session,
+                                         token=entered.token,ready=True)
+                self.assertNotEqual(returned.token,entered.token)
+                self.assertTrue(browse.permitted())
             manifest = c.manifest(library=LIBRARY,game=game,revision=revision,system="gba",
                                   key_reader=lambda:public)
             usb, local = root/"usb",root/"emuelec-state"

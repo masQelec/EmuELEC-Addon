@@ -792,3 +792,12 @@ catalog refresh and save coordination remain pending.
   refresh primitive after acknowledged metadata commit. 118 directed tests
   passed, one opt-in bilateral test skipped. No production wiring, activation,
   new service/mount, or NG/NE package. Current per-origin save keys preserved.
+
+- R29-B9 (FIX1 consumer): negotiate navigation-admission/1 against the
+  published Cloud 60506b5 contract; fence local scheduling and writer,
+  perform two-step launch pause, verify transfer identity and one-shot
+  launch claim, recover uncertain returns and rotate session tickets.
+  127 directed tests passed, one opt-in provider test skipped; broad
+  review-host regression retains the baseline named failures.
+  Runtime host/USB broker/UI wiring, Ubuntu bilateral regression and
+  NG/NE physical qualification remain pending. Production disabled.

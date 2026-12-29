@@ -543,3 +543,42 @@ Tests: 118 directed download tests pass, one opt-in real-provider test
 skipped. No physical validation and no ZIP produced; NG and NE builds still
 require the live integration and their respective build inputs, including
 the missing accredited NE base for the repackage path.
+
+### R29-B9: consume the exact R30-C-FIX1 navigation contract
+
+Cloud reference: `60506b5a65f77398626e064c70a1f155e97d8b9e`,
+tree `67db42769bbaa45133f0c1985111085aca245ecc`,
+`rc10-editorial-transaction`. Contract: DOWNLOAD_V1.md and the provider's
+navigation/runtime/transport implementation. The optional
+`navigation-admission/1` extension is negotiated without changing legacy
+gaming-download/1 or other protocols. All new mutations use the control lane
+and are not automatically replayed on an ambiguous transport failure.
+
+The trusted-owner Admission coordinator binds each ticket to the confirmed
+boot/session and checks the active transfer ID, epoch and state against its
+persisted manifest binding. Before a launch it fences local scheduling,
+signals the writer, dispatches launch-pause(false), waits for the joined
+writer and queue checkpoint, then dispatches launch-pause(true). A fresh
+status must confirm LAUNCH_READY, source quiescence and the same ticket
+before a one-shot launch claim. A return requires independently confirmed
+game exit and frontend recovery (and the host must retire mixed resources
+first). A lost return acknowledgement may be recovered using status only
+after an attempted return; unsolicited or stale tokens cannot open the
+local fence. Recovery reconciles at the catalog, never replays launch.
+No implicit resume RPC on return. Exit retains the fence until a new
+owner reconciles.
+
+Host integration is not yet complete: supervisor must own one controller,
+serialize every launch/return/exit (LOCAL/USB/Cloud/native), prevent an
+in-flight START from creating a writer after the fence, provide real
+unit/renderer lifecycle evidence and schedule explicit resume only after
+return. The frontend action, USB broker, live catalog delta and save
+selection are not activated by this change. The pilot stays disabled.
+
+Review-host tests: 128 directed cases, 127 passed, one real-provider
+integration test skipped. The latter now accepts an exact clean Cloud FIX1
+checkout and exercises its navigation provider with synthetic content.
+557 broad cases: 16 errors, one failure, 15 skips (same named failures and
+errors as the previous baseline; one new root-only IPC test skipped).
+The full regression and actual bilateral provider run in Ubuntu remain
+pending. No physical test, deployment, NG/NE package or production activation.
