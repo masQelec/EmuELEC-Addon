@@ -130,7 +130,8 @@ class Pilot:
         self.finished = False
         from gaming_session import token_for
         self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
-                       for game, row in navigation.games.items()}
+                       for game, row in navigation.games.items()
+                       if not (row["platform"] == "ports" and row.get("format") == "native")}
 
     def snapshot(self):
         from gaming_session import token_for

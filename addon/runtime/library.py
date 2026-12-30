@@ -40,6 +40,43 @@ class Entry:
     metadata: tuple[tuple[str, str], ...] = ()
     readonly: bool = False
     cloud_status: str = ""
+    launch_key: str = ""
+    native_owner: str = ""
+
+
+def replace_game(entries, previous, replacement):
+    """Apply a single authenticated logical-game change to an immutable snapshot.
+
+    The caller proves origin/identity before calling. Reject stale or ambiguous
+    revisions rather than deleting an unrelated game. No disk or renderer I/O.
+    A later ES UI-thread adapter can use the same narrow before/after contract.
+    """
+    rows = tuple(entries)
+    old = tuple(previous)
+    if not isinstance(replacement, Entry) or any(not isinstance(row, Entry) for row in old):
+        raise ValueError("Invalid catalog delta")
+    keys = {row.key for row in old}
+    if len(keys) != len(old) or len({row.key for row in rows}) != len(rows):
+        raise ValueError("Ambiguous catalog delta")
+    if any(row.system != replacement.system for row in old):
+        raise ValueError("Cross-system catalog delta")
+    by_key = {row.key: row for row in rows}
+    if any(by_key.get(row.key) != row for row in old):
+        raise ValueError("Stale catalog delta")
+    if replacement.key in by_key and replacement.key not in keys:
+        raise ValueError("Catalog delta collides with unrelated game")
+    result = []
+    inserted = False
+    for row in rows:
+        if row.key in keys:
+            if not inserted:
+                result.append(replacement)
+                inserted = True
+        else:
+            result.append(row)
+    if not inserted:
+        result.append(replacement)
+    return tuple(result)
 
 
 def file_under(root, path):
@@ -298,10 +335,14 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
                 if not IDENTITY.fullmatch(game_id):
                     raise ValueError("Invalid Cloud game identity")
                 key = f"{cloud.library}:{system}:{game_id}"
+                from native_library import native_cloud_key
+                native = native_cloud_key(cloud.library, system, game_id, game)
+                if native is not None:
+                    key = native
                 strategy = game.get("strategy") or "CLOUD_RESOURCE_UNVERIFIED"
                 result[key] = Entry(key, system, game["title"], "cloud",
                                     cloud.directory / system / f"{game_id}.cloud",
-                                    strategy, cloud_available,
+                                    strategy, cloud_available and native is None,
                                     tuple(game.get("metadata", {}).items()),
                                     cloud_status=game.get("status", ""))
     return tuple(result.values())

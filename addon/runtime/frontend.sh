@@ -244,7 +244,7 @@ while :; do
             /usr/bin/python3 -IB "$root/runtime/arcade_progress.py" RETURNING || :
         fi
     fi
-    if [ "${mode:-}" = USB ]; then
+    if [ "${mode:-}" = USB ] || [ "${mode:-}" = LOCAL ]; then
         if /usr/bin/python3 -IB "$dispatch" commit; then
             :
         else

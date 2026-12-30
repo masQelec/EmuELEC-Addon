@@ -68,6 +68,37 @@ def merged(metadata, history):
     return result
 
 
+def adopt(home, pairs):
+    """Copy known legacy history into the stable identity without deleting it.
+
+    Only dispatcher-proven pairs are accepted; never sum potentially identical
+    histories. A disconnected source can subsequently display the same record.
+    """
+    pairs = tuple(pairs)
+    if not pairs:
+        return
+    if not all(TOKEN.fullmatch(target) and TOKEN.fullmatch(old) for target, old in pairs):
+        raise ValueError("Invalid history alias")
+    rows = load(home)
+    changed = False
+    for target, old in pairs:
+        if old not in rows:
+            continue
+        result = merged(rows.get(target, {}), rows[old])
+        if result != rows.get(target):
+            rows[target] = result
+            changed = True
+    if changed:
+        write(home, rows)
+
+
+def write(home, rows):
+    raw = json.dumps({"schema": 1, "games": rows}, separators=(",", ":")).encode()
+    if len(raw) > LIMIT or len(rows) > MAX_GAMES:
+        raise ValueError("Play history limit")
+    durable_replace(store(home), raw)
+
+
 def record(home, token, metadata, *, now=None):
     """Called exactly once by the serialized dispatcher after a successful exit."""
     if not TOKEN.fullmatch(token):
@@ -82,7 +113,4 @@ def record(home, token, metadata, *, now=None):
         "playcount": str(min(MAX_COUNT, count + 1)),
         "lastplayed": max(stamp, old if valid("lastplayed", old) else ""),
     }
-    raw = json.dumps({"schema": 1, "games": rows}, separators=(",", ":")).encode()
-    if len(raw) > LIMIT or len(rows) > MAX_GAMES:
-        raise ValueError("Play history limit")
-    durable_replace(store(home), raw)
+    write(home, rows)

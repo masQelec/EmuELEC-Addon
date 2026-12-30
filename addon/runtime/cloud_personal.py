@@ -54,9 +54,10 @@ def load(home):
 
 def persist(home, entries, runtime, key_for):
     from usb_gamelist import read_gamelist, projected_marker
+    from native_library import personal_entry
     groups = {}
     for entry in entries:
-        if entry.source == "cloud":
+        if personal_entry(entry):
             groups.setdefault(entry.system, set()).add(key_for(entry))
     if not groups:
         return

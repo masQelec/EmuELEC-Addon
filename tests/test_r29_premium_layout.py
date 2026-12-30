@@ -21,7 +21,8 @@ class PremiumLayout(unittest.TestCase):
                               if line.startswith("+") and not line.startswith("+++"))
 
     def test_patch_order_and_brand(self):
-        self.assertEqual(FRONTEND_PATCHES[-2:], ("frontend-r29-premium.patch", PATCH))
+        self.assertEqual(FRONTEND_PATCHES[-3:], ("frontend-r29-premium.patch", PATCH,
+                                               "frontend-r26-n23-native-hold.patch"))
         self.assertIn('label = "KodiELEC Gaming"', self.added)
         self.assertNotIn("MenuComponent::addMenuIcon(mWindow, row, iconName, name)", self.patch)
 

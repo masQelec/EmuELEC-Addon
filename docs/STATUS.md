@@ -1114,3 +1114,20 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   637 tests, 16 skipped, 1 failure, 16 errors, same error/failure names as
   the 626-test E1-FIX1 run. No target binary or package generated.
   Do not equate synthetic protocol/host C evidence with physical PASS.
+
+### R26-N23-E3-A1 (library stage, source candidate 1.0.44 / HOLD)
+
+- Reviewed live Cloud G7 and G8A owner ACK at 61280f2 / 3176bc6.
+  G7 activation 3490 rows reported PASS by Cloud, G8A native IPC still
+  denies grants and real FUSE/attach/watchdog qualification remains.
+- Authenticated native metadata mapping and stable np marker, USB priority,
+  stale-source fallback, Premium metadata/indicators, legacy history
+  alias and external archive namespace wired. Dormant Cloud candidate
+  now requires explicit external owner and new ARM64 launcher marker.
+- Ordinary ROM snapshot merge uses narrow single-game replacement with
+  stale/collision rejection. Actual live FileData mutation and hotplug,
+  owner selection/admission and combined physical runtime still E3-A2 /
+  joint gates. Do not describe the existing safe ES refresh as live update.
+- Source-only stage and Ubuntu commands/ACK: docs/R26-N23-E3-A1-ACK-CLOUD.md.
+  No target binary, device, production publication, native execution grant
+  or native download grant. Preserve existing base packages and NE policy.

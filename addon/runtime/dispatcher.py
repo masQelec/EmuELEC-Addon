@@ -21,6 +21,7 @@ from path_trust import descriptor_mount
 from storage import (SOURCE_PREFERENCES, USB_PROTECTION, local_source, observed_block_devices,
                          observed_mounts, resolve_usb, validate_source_preferences)
 from library import combine, file_under, references
+from native_library import unify, personal_entry, legacy_token
 from profiles import directory, read_profile, state_directory
 from engines import GATED, LIBRETRO, STANDALONE, SYSTEM_ENGINES, SYSTEM_FORMATS, OPTIONAL_SYSTEMS, installed_entries
 
@@ -88,6 +89,8 @@ def select(entries, token, *, mixed=False):
     for entry in entries:
         if key_for(entry) != token:
             continue
+        if entry.key.startswith("np-") and entry.source == "cloud":
+            raise ValueError("NATIVE_CLOUD_HOLD")
         if entry.source == "cloud" and mixed:
             return entry
         if entry.source == "cloud" or entry.strategy == "CLOUD_RESOURCE_UNVERIFIED":
@@ -713,7 +716,7 @@ def completed_game(home, entry, status):
     from play_history import record
     metadata = dict(entry.metadata)
     try:
-        if entry.source == "cloud":
+        if personal_entry(entry):
             from cloud_personal import load, FIELDS
             metadata = {k: v for k, v in metadata.items() if k not in FIELDS}
             # A damaged legacy overlay must not prevent writing private history.
@@ -721,6 +724,9 @@ def completed_game(home, entry, status):
                 metadata.update(load(home).get(key_for(entry), {}))
             except (OSError, ValueError):
                 print("EmuELEC: datos personales Cloud no disponibles", flush=True)
+        if legacy_token(entry):
+            from play_history import load as load_history, merged
+            metadata = merged(metadata, load_history(home).get(legacy_token(entry)))
         record(home, key_for(entry), metadata)
         print("R29 PLAY_HISTORY=PASS", flush=True)
     except (OSError, ValueError):
@@ -742,7 +748,7 @@ def projection(entries, run_dir, home, *, only=None):
         print("EmuELEC: historial no disponible; conservado sin modificar", flush=True)
         history = {}
     personal = {}
-    if any(entry.source == "cloud" for entry in entries):
+    if any(personal_entry(entry) for entry in entries):
         try:
             personal = load(home)
         except (OSError, ValueError):
@@ -765,9 +771,10 @@ def projection(entries, run_dir, home, *, only=None):
                 XML.SubElement(game, "name").text = title
                 metadata = {k: v for k, v in entry.metadata
                             if k not in {"masqelecSource", "masqelecStatus"}}
-                if entry.source == "cloud":
+                if personal_entry(entry):
                     metadata = {k: v for k, v in metadata.items() if k not in FIELDS}
                     metadata.update(personal.get(key_for(entry), {}))
+                if entry.source == "cloud":
                     metadata["masqelecSource"] = "cloud"
                     if entry.cloud_status:
                         metadata["masqelecStatus"] = entry.cloud_status
@@ -778,6 +785,8 @@ def projection(entries, run_dir, home, *, only=None):
                         metadata["masqelecStatus"] = "usb-scrape"
                 elif entry.source in {"local", "native-local"}:
                     metadata["masqelecSource"] = "local"
+                if legacy_token(entry):
+                    metadata = merge_history(metadata, history.get(legacy_token(entry)))
                 metadata = merge_history(metadata, history.get(key_for(entry)))
                 for name, value in metadata.items():
                     if name == "scrap":
@@ -792,7 +801,7 @@ def projection(entries, run_dir, home, *, only=None):
             for stale in section.glob("*.game"):
                 if stale.name not in expected and re.fullmatch(r"[a-f0-9]{64}\.game", stale.name):
                     stale.unlink()
-            if any(entry.source == "cloud" or (entry.source.startswith("usb-") and not entry.readonly)
+            if any(personal_entry(entry) or (entry.source.startswith("usb-") and not entry.readonly)
                    for entry in grouped[system]):
                 baseline = run_dir / ("catalog-baseline-" + system + ".xml")
                 if not baseline.is_file() or baseline.read_bytes() != gamelist:
@@ -855,8 +864,11 @@ def main():
     native_credential = Path("/run/credentials/masqelec-retro-frontend.service/native-selection")
     if admitted in {"LOCAL", "USB"} and native_credential.is_file():
         from native_session import selection
-        entries = (*entries, selection(native_credential, available=available,
-                                      runtime_dir=run_dir if action == "prepare" else None))
+        native = selection(native_credential, available=available,
+                           runtime_dir=run_dir if action == "prepare" else None, stable=True)
+        if native is not None:
+            entries = (*entries, native)
+    entries = unify(entries)
     if admitted == "USB" and not entries and action == "preflight":
         raise ValueError("No matching admitted library")
     if (root / "platform.txt").read_text().strip() != engine_plan["platform"]:
@@ -876,6 +888,11 @@ def main():
                           "engines": sorted(engine_plan["sha256"].keys())}))
         return 0
     if action == "prepare":
+        from play_history import adopt
+        try:
+            adopt(home, ((key_for(row), legacy_token(row)) for row in entries if legacy_token(row)))
+        except (OSError, ValueError):
+            print("EmuELEC: historial anterior conservado", flush=True)
         aliases = usb_credential.get("aliases", []) if usb_credential else []
         if aliases:
             from download_catalog import prefer_local, persist_titles
@@ -895,6 +912,12 @@ def main():
             project(entries, available, run_dir, native_directory(home), key_for, home=home)
         return 0
     if action == "commit":
+        if admitted == "LOCAL":
+            from cloud_personal import persist as persist_cloud
+            try:
+                persist_cloud(home, entries, run_dir, key_for)
+            except (OSError, ValueError):
+                print("EmuELEC: datos personales nativos conservados", flush=True)
         if admitted == "USB":
             if usb_credential and usb_credential.get("aliases"):
                 from download_catalog import prefer_local

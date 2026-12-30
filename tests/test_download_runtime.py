@@ -18,7 +18,9 @@ class Life:
     def __init__(self):
         self.current = (10,100)
         self.exited = True
-        self.members = {os.getpid(), 50}
+        self.other = os.getpid() + 1
+        self.foreign = os.getpid() + 2
+        self.members = {os.getpid(), self.other}
 
     def ready(self):
         return self.current
@@ -51,6 +53,16 @@ class Runtime(unittest.TestCase):
     def pilot(self, owner):
         return Pilot(owner,self.life,self.navigation,self.host.observe)
 
+    def test_native_download_is_not_admitted(self):
+        self.navigation.games["native"] = {"platform":"ports","format":"native"}
+        with self.host.owner() as owner:
+            pilot = self.pilot(owner)
+            pilot.tick()
+            native = token_for("fixture","ports","native")
+            self.assertNotIn(native,pilot.tokens)
+            with self.assertRaises(KeyError):
+                pilot.request(os.getpid(),{"op":"r29-enqueue","secret":"unused","token":native,"uuid":"USB-A"})
+
     def test_snapshot_projects_token_only_for_current_signed_library(self):
         owner = Mock()
         owner.snapshot.return_value = {"jobs": [
@@ -71,7 +83,7 @@ class Runtime(unittest.TestCase):
             self.assertEqual(json.loads(stream.getvalue().splitlines()[-1]),{"ready":True})
             self.assertEqual(owner.admission.phase,"GAME")
             with self.assertRaises(PermissionError):
-                pilot.bridge(50,self.token)
+                pilot.bridge(self.life.other,self.token)
             with self.assertRaises(PermissionError):
                 pilot.bridge(os.getpid(),"f"*64)
             pilot.bridge(os.getpid(),self.token)
@@ -114,7 +126,7 @@ class Runtime(unittest.TestCase):
             with patch.object(owner,"pause_for_launch",return_value=False):
                 self.assertFalse(pilot.authorize(os.getpid(),self.token))
                 with self.assertRaises(PermissionError):
-                    pilot.authorize(50,self.token)
+                    pilot.authorize(self.life.other,self.token)
             self.assertTrue(pilot.authorize(os.getpid(),self.token))
             pilot.finish()
 
@@ -125,7 +137,7 @@ class Runtime(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 pilot.authorize(os.getpid(),self.token)
             with self.assertRaises(PermissionError):
-                pilot.request(99,{"op":"r29-enqueue","secret":"unused","token":self.token,"uuid":"USB-A"})
+                pilot.request(self.life.foreign,{"op":"r29-enqueue","secret":"unused","token":self.token,"uuid":"USB-A"})
             with self.assertRaises(KeyError):
                 pilot.request(os.getpid(),{"op":"r29-enqueue","secret":"unused","token":"f"*64,"uuid":"USB-A"})
             pilot.finish()
@@ -151,7 +163,7 @@ class Runtime(unittest.TestCase):
             observe.assert_not_called()
             self.life.current = None
             with self.assertRaises(PermissionError):
-                request("r29-library",pid=99)
+                request("r29-library",pid=self.life.foreign)
             reply = request("r29-library")
             self.assertEqual(reply["writable"],{})
             self.assertEqual(len(reply["completion"]),64)

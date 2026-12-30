@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 import os
 
 from download_recovery import Recovery
-from library import Entry, references, SUPPORTED, TEXT_FIELDS, ART_FIELDS
+from library import Entry, references, SUPPORTED, TEXT_FIELDS, ART_FIELDS, replace_game
 from path_trust import descriptor_mount
 from storage import Source
 
@@ -94,18 +94,10 @@ def merge(entries, installation, *, authenticated_revision=None):
         editorial.update(dict(local.metadata))
         local = replace(local, title=remote.title if old is None else local.title,
                         metadata=tuple(editorial.items()))
-    result = []
-    inserted = False
-    for entry in rows:
-        if entry.key == local.key or matching and entry.key == remote.key:
-            if not inserted:
-                result.append(local)
-                inserted = True
-        else:
-            result.append(entry)
-    if not inserted:
-        result.append(local)
-    return tuple(result), ({remote.key: local.key} if matching else {})
+    previous = tuple(row for row in rows if row.key == local.key or matching and row.key == remote.key)
+    result = replace_game(rows, previous, local)
+    return result, ({remote.key: local.key} if matching else {})
+
 
 
 def prefer_local(entries, aliases, key_for):

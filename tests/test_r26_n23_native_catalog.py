@@ -84,6 +84,42 @@ class SignedCatalog(unittest.TestCase):
         self.assertEqual(checked.plan.directories, {tuple(x.split("/")) for x in self.dirs})
         self.assertEqual(sum(f.size for f in checked.plan.files), sum(map(len, self.files.values())))
 
+    def test_signed_g7_row_projects_same_identity_as_admitted_usb(self):
+        from native_library import navigation_game, unify, local_entry
+        from native_session import entry
+        from library import combine
+        from gaming_mixed import canonical as nav_canonical
+        from types import SimpleNamespace
+        game = navigation_game(LIBRARY, GALAXY_ID, VARIANT)
+        ordinary = "gc-" + "0"*32
+        row = dict(platform="ports",format="native",title="Fixture port",description="Signed editorial",
+                   images={},availability="UNVERIFIED",resource_revision=self.port["revision"])
+        index = dict(schema="gaming-navigation/1",library=LIBRARY,games={game:row,
+                     ordinary:dict(platform="gba",format="gba",title="Ordinary",description="",
+                                   images={},availability="UNVERIFIED")})
+        raw = nav_canonical(index)
+        binding = dict(schema=index["schema"],library=LIBRARY,revision=17,bytes=len(raw),generation=sha(raw))
+        nav = Navigation(None,dict(version=index["schema"],result="OK",storage="UNVERIFIED",
+                                   view=dict(manifest=binding,index=index)))
+        gateway = Mock()
+        gateway.native_catalog.side_effect = lambda expected: authenticate(
+            self.sign(binding=binding), expected, key_reader=self.public.read_bytes)
+        nav.bind_native(gateway)
+        doc,_ = nav.document(Path("/fixture"),can_resolve=True,remote=True)
+        systems={system:{"games":games} for system,games in doc["systems"].items()}
+        rows = combine((),SimpleNamespace(library=LIBRARY,systems=systems,directory=Path("/fixture")))
+        usb = local_entry(entry(VARIANT,"usb-fixture"),GALAXY_ID,VARIANT,"usb-fixture")
+        combined = unify((*rows,usb))
+        self.assertEqual(len(combined),2)
+        chosen = next(row for row in combined if row.system=="ports")
+        self.assertEqual(chosen.strategy,"NATIVE_USB")
+        self.assertEqual(chosen.key,native_identity(GALAXY_ID,VARIANT))
+        self.assertEqual(dict(chosen.metadata)["desc"],"Signed editorial")
+        fallback = next(row for row in unify(rows) if row.system=="ports")
+        self.assertEqual(fallback.key,chosen.key)
+        self.assertFalse(fallback.available)
+        self.assertEqual(fallback.strategy,"CLOUD_RESOURCE_UNVERIFIED")
+
     def test_unknown_port_is_metadata_only(self):
         checked = self.verify(self.sign(port(self.port["entries"], game="future-port", folder="future")))
         self.assertIsNone(checked.plan)

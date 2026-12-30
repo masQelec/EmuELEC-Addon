@@ -64,8 +64,10 @@ def native_directory(home):
 
 
 def catalog_paths(entries, runtime, key_for):
-    return {key_for(entry): (entry.source, runtime / "catalog" / entry.system / (key_for(entry) + ".game"))
-            for entry in entries if entry.source.startswith("usb-") or entry.source == "cloud"}
+    from native_library import personal_entry
+    return {key_for(entry): ("cloud" if personal_entry(entry) else entry.source,
+                             runtime / "catalog" / entry.system / (key_for(entry) + ".game"))
+            for entry in entries if entry.source.startswith("usb-") or personal_entry(entry)}
 
 
 def cloud_store(home):

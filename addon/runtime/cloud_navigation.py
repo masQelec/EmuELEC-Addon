@@ -25,6 +25,7 @@ class Navigation:
     def __init__(self, command, response):
         self.command = command
         self.media_ro = False
+        self.native_binding = None
         if response.get("version") != VERSION or response.get("result") != "OK":
             raise ProtocolError("Vista de navegación Cloud no disponible")
         if response.get("storage") not in {"OFFLINE", "MOUNT_UNAVAILABLE", "UNVERIFIED"}:
@@ -76,6 +77,14 @@ class Navigation:
         """Authenticated sidecar inspection, not an entry or launch selection."""
         return gateway.native_catalog(dict(self._native_binding))
 
+    def bind_native(self, gateway):
+        """Optional G7 metadata; never grants native-tree/1."""
+        from native_library import bind_catalog
+        self.native_binding = None
+        if any(row["platform"] == "ports" and row["format"] == "native" for row in self.games.values()):
+            self.native_binding = bind_catalog(self, self.native_catalog(gateway))
+        return self
+
     def resolve(self, client, pinned, system, game):
         row = self.games.get(game)
         if not row or row["platform"] != system or row["format"] not in FORMATS.get(system, ()):
@@ -102,6 +111,11 @@ class Navigation:
                  "UNVERIFIED": ""}[self.storage]
         for game, row in self.games.items():
             system = row["platform"]
+            native = system == "ports" and row["format"] == "native"
+            if native and (self.native_binding is None or game != self.native_binding[0]):
+                # No authenticated sidecar: do not expose an unsigned native
+                # identity or a duplicate placeholder beside a verified USB.
+                continue
             metadata = editorial(row)
             if row["description"]:
                 metadata["desc"] = row["description"]
@@ -147,11 +161,16 @@ class Navigation:
                 else:
                     reason = "juego no habilitado en esta sesión"
                 status = reason
+            if system == "ports" and row["format"] == "native":
+                strategy = None
+                status = "Port nativo Cloud · pendiente de homologación"
             systems.setdefault(system, {})[game] = {
                 "title": row["title"], "status": status,
                 "metadata": metadata, "availability": "UNVERIFIED",
                 "strategy": strategy,
             }
+            if native and self.native_binding[1] is not None:
+                systems[system][game]["native_identity"] = list(self.native_binding[1])
         return {"library": self.library, "systems": systems}, assets
 
     def images(self, assets, done, paused=None):

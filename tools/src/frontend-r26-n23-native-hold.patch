@@ -1,0 +1,14 @@
+--- a/es-app/src/guis/GuiGameOptions.cpp
++++ b/es-app/src/guis/GuiGameOptions.cpp
+@@ -89,9 +89,10 @@
+ 	addChild(&mMenu);
+ 
+ 	const bool addonMode = R29StorageView::addon();
+ 	const bool cloudGame = R29StorageView::cloud(game);
+-	if (cloudGame)
++	// Native trees are metadata-only until the separately negotiated capability.
++	if (cloudGame && game->getSourceFileData()->getSystem()->getName() != "ports")
+ 	{
+ 		const auto selected = R29StorageView::token(game);
+ 		if (!selected.empty())
+         {

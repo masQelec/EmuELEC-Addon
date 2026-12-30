@@ -1074,7 +1074,7 @@ def verify_trusted_install(root, *, pilot=False):
     if (root / "engines.json").exists() or (root / "engines.json").is_symlink():
         paths.extend(("engines.json", "runtime/dispatcher.py", "runtime/library.py",
                       "runtime/profiles.py", "runtime/editorial.py", "runtime/storage.py",
-                      "runtime/gaming_v1.py", "runtime/native_registry.py"))
+                      "runtime/gaming_v1.py", "runtime/native_registry.py", "runtime/native_library.py"))
         if (root / "runtime/launch_gate.py").is_file():
             paths.extend(("runtime/launch_gate.py", "runtime/recovery_units.py"))
         if (root / "runtime/splash_handoff.py").is_file():
@@ -1274,7 +1274,14 @@ def main():
         if gateway is not None and gate is not None and (root / "runtime/cloud_navigation.py").is_file():
             from cloud_navigation import Navigation
 
-            navigation = lambda: Navigation.open(args.gaming_cloud_addon, command=gateway.navigation)
+            def navigation():
+                view = Navigation.open(args.gaming_cloud_addon, command=gateway.navigation)
+                try:
+                    view.bind_native(gateway)
+                except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
+                    # Optional native sidecar cannot break ordinary navigation.
+                    print("EmuELEC: native catalog HOLD: " + type(error).__name__, flush=True)
+                return view
         gaming_options = ("--gaming-cloud-addon", str(args.gaming_cloud_addon), "--gaming-source", args.gaming_source)
     elif args.action == "recover" and not args.diagnostic and not args.offline_usb:
         # No IPC connection is needed when the boot journal has no Cloud session.

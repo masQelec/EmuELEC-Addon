@@ -215,7 +215,7 @@ def selection_editorial(item, source_id, available, runtime_dir, *, game_id=GALA
     return item
 
 
-def selection(path=CREDENTIAL, *, available=(), runtime_dir=None):
+def selection(path=CREDENTIAL, *, available=(), runtime_dir=None, stable=False):
     # The systemd credential is private to the admitted frontend. No path
     # received in it is used for file access except this fixed socket name.
     with path.open("rb") as stream:
@@ -231,9 +231,17 @@ def selection(path=CREDENTIAL, *, available=(), runtime_dir=None):
     if "source" in value and value["source"] is None:
         raise ValueError("Invalid native USB credential")
     item = entry(value["variant"], value.get("source"))
+    if stable and "source" in value:
+        # A stale credential can never keep a disconnected USB candidate visible.
+        # The supervisor still owns final content and mount verification at launch.
+        matches = [source for source in available if source.identity == value["source"]
+                   and source.volume is not None and not source.readonly and source.mount_id]
+        if len(matches) != 1:
+            return None
     if runtime_dir is not None:
-        return selection_editorial(item, value.get("source"), available, runtime_dir)
-    return item
+        item = selection_editorial(item, value.get("source"), available, runtime_dir)
+    from native_library import local_entry
+    return local_entry(item, GALAXY_ID, value["variant"], value.get("source")) if stable else item
 
 
 def content_tree(path, *, packaged=False):
@@ -615,7 +623,9 @@ class NativeSession(Session):
         self.listener = None
         self.artwork_paused = artwork_paused if artwork_paused is not None else Event()
         key = hashlib.sha256(entry(variant, usb_source.identity if usb_source else None).key.encode()).hexdigest()
-        self.tokens = {key: (GALAXY_ID, variant)}
+        from native_registry import native_identity
+        ui_key = hashlib.sha256(native_identity(GALAXY_ID, variant).encode()).hexdigest()
+        self.tokens = {key: (GALAXY_ID, variant), ui_key: (GALAXY_ID, variant)}
 
     @classmethod
     def discover(cls, root, *, content=LOCAL_PORT, artwork_paused=None):
@@ -658,7 +668,8 @@ class NativeSession(Session):
     def personal(self):
         if self.usb_credential is None:
             raise PermissionError("Native USB persistence not admitted")
-        return Personal(self.usb_credential, self.usb_source.identity, "ports", next(iter(self.tokens)))
+        from native_library import external_personal
+        return external_personal(self.usb_credential, self.usb_source.identity, GALAXY_ID, self.variant)
 
     @contextmanager
     def socket(self):
@@ -710,7 +721,7 @@ class NativeSession(Session):
         options = [opt + " -/storage/roms" if opt.startswith("--property=InaccessiblePaths=") else opt
                    for opt in platform.runtime_options(cloud_pilot=True, mixed_game=True)]
         state = ""
-        if self.usb_source is not None:
+        if self.usb_source is not None or cloud_variant is not None:
             options = [opt + " -/var/media -/media" if opt.startswith("--property=InaccessiblePaths=") else opt
                        for opt in options]
             options = [opt + f" {lane / 'state'}" if opt.startswith("--property=ReadWritePaths=") else opt
@@ -719,8 +730,9 @@ class NativeSession(Session):
         if cloud_variant is not None:
             options = [opt + " -/var/media -/media -/run/masqelec-cloud-quiesce"
                        if opt.startswith("--property=InaccessiblePaths=") else opt for opt in options]
-            # StateDirectory is writable, never an executable source.
-            state += f" {DATA.parents[1]}"
+            # External state uses the existing RAM archive lane, not internal DATA.
+            options = [opt + f" -{DATA}" if opt.startswith("--property=InaccessiblePaths=") else opt
+                       for opt in options]
         if (lane / NAME).is_file():
             state += f" {lane / NAME}"
         platform.call("/usr/bin/systemd-run", f"--unit={UNIT}", *options,
@@ -805,13 +817,15 @@ CLOUD_NATIVE_ENABLED = False
 
 
 @contextmanager
-def cloud_projection(offer, selection, runtime, verify_retired):
+def cloud_projection(offer, selection, runtime, verify_retired, usb_state=None):
     """Reuse the local adapter, only bind the reservation's two RO data roots.
 
     No recursive hash/read of Cloud gamedata; the provider verifies each file
     on open. The staged executable is always the authenticated packaged engine.
     """
     from native_mixed import pin
+    if usb_state is None:
+        raise PermissionError("Native Cloud requires explicit external state owner")
     tree, snapshot = runtime
     profile = CLOUD_PROFILES[selection.port_id]
     lane = RUN_ROOT / ("masqelec-native-" + secrets.token_hex(8))
@@ -824,15 +838,15 @@ def cloud_projection(offer, selection, runtime, verify_retired):
         for name in profile.roots:
             (lane / name).mkdir(mode=0o755)
             (lane / name).chmod(0o755)
-        for name in STATE_ROOTS:
-            (lane / name).symlink_to(DATA / selection.variant / name)
+        prepare_usb_state(lane, *usb_state)
         with pin(offer, profile.roots) as (sources, revalidate):
             yield lane, [bind_property(source, lane / name) for name, source in sources.items()], revalidate
     finally:
         verify_retired()
         if any(m.target == lane or m.target.is_relative_to(lane) for m in read_mounts()):
             raise PermissionError("Native Cloud lane is still mounted")
-        shutil.rmtree(lane)
+        if not (lane / "unsaved-state").exists():
+            shutil.rmtree(lane)
 
 
 class CloudNativeSession(NativeSession):
@@ -841,7 +855,7 @@ class CloudNativeSession(NativeSession):
     Not instantiated by the supervisor or ES yet. The future caller must
     acquire the existing download/renderer bridge before passing its guard.
     """
-    def __init__(self, client, journal, selection, runtime, *, admission_guard):
+    def __init__(self, client, journal, selection, runtime, *, admission_guard, state_owner=None):
         from native_mixed import Reservation
         # The existing adapter is the only one physically registered.
         if selection.port_id != GALAXY_ID:
@@ -850,13 +864,14 @@ class CloudNativeSession(NativeSession):
         self.selection = selection
         self.reservation = Reservation(client, journal, selection)
         self.admission_guard = admission_guard
+        self.state_owner = state_owner
 
     @classmethod
-    def discover_candidate(cls, root, client, journal, selection, *, admission_guard):
+    def discover_candidate(cls, root, client, journal, selection, *, admission_guard, state_owner=None):
         if not CLOUD_NATIVE_ENABLED:
             return None
         return cls(client, journal, selection, bundle(root, restore_modes=True),
-                   admission_guard=admission_guard)
+                   admission_guard=admission_guard, state_owner=state_owner)
 
     def check_preparing(self, platform):
         super().check_preparing(platform)
@@ -867,6 +882,15 @@ class CloudNativeSession(NativeSession):
         if not CLOUD_NATIVE_ENABLED:
             return False
         from gaming_session import accept_attachment
+        if self.state_owner is None or any(RUN_ROOT.glob("masqelec-native-*/unsaved-state")):
+            raise PermissionError("Native Cloud external state owner unavailable or unsaved state pending")
+        personal = self.state_owner
+        if personal.key.get("system") != "ports" or personal.key.get("source") not in personal.credential.get("writable", {}):
+            raise PermissionError("Native Cloud external state owner invalid")
+        from native_library import external_personal
+        expected = external_personal(personal.credential, personal.key["source"], self.selection.port_id, self.selection.variant)
+        if expected.key != personal.key:
+            raise PermissionError("Native Cloud external state namespace mismatch")
         # A previous runtime may have the same accredited engine but not the
         # new attach-capable launcher. Never use it against a Cloud projection.
         self.check_preparing(platform)
@@ -878,8 +902,9 @@ class CloudNativeSession(NativeSession):
                 raise PermissionError("Native runtime changed")
             with os.fdopen(os.open(LAUNCHER, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd), "rb") as launcher:
                 data = launcher.read(8 * 1024**2 + 1)
-            if len(data) > 8 * 1024**2 or b"R26_N23_NATIVE_ATTACH_V1" not in data:
-                raise PermissionError("Native Cloud attach launcher is not built")
+            if len(data) > 8 * 1024**2 or not all(marker in data for marker in (
+                    b"R26_N23_NATIVE_ATTACH_V1", b"R26_N23_EXTERNAL_STATE_V1")):
+                raise PermissionError("Native Cloud external-state attach launcher is not built")
         platform.retire_game_unit()
         attempted = False
         try:
@@ -904,7 +929,7 @@ class CloudNativeSession(NativeSession):
                 self.reservation.retire(platform, operation="reconcile")
                 return False
             with cloud_projection(offer, self.selection, (self.runtime, self.runtime_snapshot),
-                                  lambda: exited(platform)) as (lane, binds, revalidate):
+                                  lambda: exited(platform), (personal, frontend_identity(platform))) as (lane, binds, revalidate):
                 try:
                     self.check_preparing(platform)
                     revalidate()
@@ -927,6 +952,12 @@ class CloudNativeSession(NativeSession):
                 finally:
                     if attempted:
                         stop_game(platform)
+                if success:
+                    pending = lane / "unsaved-state"
+                    pending.write_text(personal.key["source"] + "\n")
+                    self.return_phase(platform, report, "SAVING_GAME")
+                    personal.save(lane / "state", roots=STATE_ROOTS)
+                    pending.unlink()
             self.reservation.retire(platform, operation="release")
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             if attempted:

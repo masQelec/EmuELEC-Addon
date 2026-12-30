@@ -256,7 +256,7 @@ class Contract(unittest.TestCase):
             root=Path(work)
             launcher=root/native_session.LAUNCHER
             launcher.parent.mkdir(parents=True)
-            launcher.write_bytes(b"fixture R26_N23_NATIVE_ATTACH_V1")
+            launcher.write_bytes(b"fixture R26_N23_NATIVE_ATTACH_V1 R26_N23_EXTERNAL_STATE_V1")
             snapshot={root/native_session.ENGINE:None}
             tree=Mock(root=root)
 
@@ -274,7 +274,14 @@ class Contract(unittest.TestCase):
             platform.unit_status.side_effect=lambda unit: ("active","456") if unit == native_session.FRONTEND else ("inactive","0")
             platform.property.return_value="success"
             guard=Mock(return_value=True)
-            candidate=native_session.CloudNativeSession(client,j,self.selection,(tree,snapshot),admission_guard=guard)
+            from native_library import external_personal
+            personal = external_personal({"secret":"a"*64,"writable":{"usb-fixture":"/fixture"}},
+                                         "usb-fixture", GALAXY_ID, VARIANT)
+            candidate=native_session.CloudNativeSession(client,j,self.selection,(tree,snapshot),admission_guard=guard,state_owner=personal)
+            missing=native_session.CloudNativeSession(client,j,self.selection,(tree,snapshot),admission_guard=guard)
+            with patch.object(native_session,"CLOUD_NATIVE_ENABLED",True), self.assertRaises(PermissionError):
+                missing.play_candidate(platform)
+            client.call.assert_not_called()
             self.assertFalse(candidate.play_candidate(platform))
             client.call.assert_not_called()
             lane=root/"lane"
@@ -295,10 +302,13 @@ class Contract(unittest.TestCase):
                  patch.object(native_session.socket,"socket",side_effect=lambda *_:listener()), \
                  patch.object(Path,"chmod"), \
                  patch.object(candidate,"start_native") as start, \
+                 patch.object(native_session,"frontend_identity",return_value=(1000,1000)), \
+                 patch.object(personal,"save") as save, \
                  patch("gaming_session.accept_attachment",side_effect=gate), \
                  patch.object(nm,"absent"),patch("gaming_session.clear_handoff"):
                 self.assertTrue(candidate.play_candidate(platform))
             start.assert_called_once_with(platform,lane,["fixture bind"],cloud_variant=VARIANT)
+            save.assert_called_once_with(lane/"state",roots=native_session.STATE_ROOTS)
             self.assertIsNone(j.state["mixed_reservation"])
             self.assertEqual([x.args[0] for x in client.call.call_args_list],
                              ["capabilities","prepare","handoff","attach","release"])
