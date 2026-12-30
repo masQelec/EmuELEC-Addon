@@ -27,6 +27,21 @@ bash tools/sdk/export-native.sh "$OUT"
 (cd "$OUT" && sha256sum -c SHA256SUMS)
 ```
 
+Optional independent cross-toolchain backups (large; ensure space first).
+The source tree must have a clean tracked revision. Parts are each 1000 MiB
+and can be backed up with the same immutable copy/check procedure:
+
+```bash
+bash tools/sdk/export-toolchain.sh ng "$HOME/GitHub/emuelec-artifacts/sdk-toolchain-ng"
+bash tools/sdk/export-toolchain.sh ne "$HOME/GitHub/emuelec-artifacts/sdk-toolchain-ne"
+```
+
+Recover into a fresh filesystem location, verify each part against the
+independently retained manifest, concatenate in lexical order and extract
+only the trusted archive. Restore original absolute paths if relocation
+fails, and run sdk_env for both targets before any build. Frontend prefixes
+and other pinned source archives are not in these toolchain backups.
+
 Distribution: private masQelec/EmuELEC-SDK repository, versioned development
 Releases, immutable archive + SHA256SUMS. Source archives and installed
 prefixes are separate from binary game runtimes. Review licensing and include
