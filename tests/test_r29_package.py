@@ -1,11 +1,13 @@
 """Repack uses a pinned base, preserving every authenticated native engine."""
 import importlib.util
 import json
+import os
+import stat
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import package as pkg
 
@@ -35,6 +37,7 @@ class R29Package(unittest.TestCase):
             registry = {"sha256":{"bin/retroarch":records["bin/retroarch"],
                                   "bin/emulationstation":records["bin/emulationstation"]}}
             pkg.install_data(base,records,"engines.json",json.dumps(registry).encode())
+            (base/"engines.json").chmod(0o644)
             (base/"SHA256SUMS").write_text("".join(f"{h}  {n}\n" for n,h in sorted(records.items())))
             pkg.pack(base,records)
             archive = folder / (r29.ROOT + "-1.0.36.zip")
@@ -69,3 +72,40 @@ class R29Package(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Base ZIP"):
                 r29.repackage(base,folder/"result","ng",folder,folder,folder)
             self.assertFalse((folder/"result").exists())
+
+    def test_generated_manifest_mode_ignores_umask(self):
+        for mask in (0o002, 0o022, 0o077):
+            with self.subTest(mask=oct(mask)), tempfile.TemporaryDirectory() as work:
+                folder = Path(work)
+                base = folder / r29.ROOT
+                base.mkdir()
+                old_mask = os.umask(mask)
+                try:
+                    records = {}
+                    pkg.install_data(base, records, "addon.xml", b'<addon version="1.0.36"/>')
+                    (base/"addon.xml").chmod(0o644)
+                    (base/"SHA256SUMS").write_text("".join(f"{h}  {n}\n" for n,h in sorted(records.items())))
+                    pkg.pack(base, records)
+                finally:
+                    os.umask(old_mask)
+                with ZipFile(folder/(r29.ROOT+"-1.0.36.zip")) as archive:
+                    info = archive.getinfo(r29.ROOT+"/SHA256SUMS")
+                    self.assertTrue(stat.S_ISREG(info.external_attr >> 16))
+                    self.assertEqual(stat.S_IMODE(info.external_attr >> 16), 0o644)
+
+    def test_input_manifest_mode_remains_strict(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            base = folder/"unsafe.zip"
+            info = ZipInfo(r29.ROOT+"/SHA256SUMS")
+            info.create_system = 3
+            info.external_attr = (stat.S_IFREG | 0o664) << 16
+            with ZipFile(base, "w") as archive:
+                archive.writestr(info, b"")
+            native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION DOWNLOAD PILOT NOT ENABLED masqelec-menu/ KodiELEC Gaming"
+            with patch.dict(r29.BASES, ng=("1.0.36", pkg.sha(base))), \
+                 patch.object(pkg,"frontend_bytes",return_value=native), \
+                 patch.object(pkg,"frontend_locales",return_value={pkg.ES_MESSAGES:b"not target"}), \
+                 patch.object(r29.iconic_theme_final,"addon_assets",return_value={}):
+                with self.assertRaisesRegex(ValueError, "Unexpected base ZIP member"):
+                    r29.repackage(base, folder/"result", "ng", folder, folder, folder)

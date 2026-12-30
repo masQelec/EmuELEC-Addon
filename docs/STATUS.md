@@ -1075,3 +1075,15 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   limitada por confianza del host y checkout ES incompleto. No es un PASS
   de la regresión general Ubuntu. Sin binarios nuevos ni ZIP 1.0.44
   alternativo; R29/firmware, Cloud/PVR, montajes y datos reales intactos.
+
+### R26-N23-E1-FIX1 (packaging regression, 1.0.44 unchanged)
+
+- Ubuntu E1: 13/13 native tests and 152/153 download tests (one skipped).
+  Full discovery: 626 tests, 16 skipped, only error in R29Package when the
+  generated SHA256SUMS inherited the caller's umask. Reproduced that exact
+  error at 0002 and 0077, not at 0022, on unchanged E1 source.
+- Canonical pack normalizes the generated regular, single-link SHA256SUMS
+  to 0644. The synthetic fixture also sets engines.json to 0644. The R29
+  input validator, pinned base and manifests remain unchanged.
+- Four directed package tests pass under all three umasks; malicious
+  group-writable input remains rejected. No target build/deploy.
