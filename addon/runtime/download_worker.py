@@ -58,6 +58,7 @@ def run(recovery, volume_fd, mount, *, usb_uuid, revalidate, read, stop,
         verified = recovery.verify_progress(volume_fd, mount, **options,
                                             checkpoint=checkpoint)
         with recovery.open_stage(volume_fd, mount, **options) as stage:
+            stage.prepare_directories(checkpoint=checkpoint)
             for resource in recovery.plan.files:
                 checkpoint()
                 with recovery.resource(stage, resource.path) as writer:

@@ -30,8 +30,12 @@ DOWNLOAD = 'gaming-download/1'
 DOWNLOAD_OPS = {'capabilities', 'manifest', 'start', 'read', 'status', 'pause', 'resume', 'cancel', 'reconcile', 'complete'}
 DOWNLOAD_NAVIGATION = 'navigation-admission/1'
 DOWNLOAD_NAV_OPS = {'navigation-enter', 'navigation-status', 'launch-pause', 'navigation-return'}
-OPTIONAL = {'gaming-media-ro/1': {'pin', 'release'}, DOWNLOAD: DOWNLOAD_OPS}
+NATIVE_CATALOG = 'gaming-native-catalog/1'
+NATIVE_CATALOG_OPS = {'capabilities', 'manifest'}
+OPTIONAL = {'gaming-media-ro/1': {'pin', 'release'}, DOWNLOAD: DOWNLOAD_OPS,
+            NATIVE_CATALOG: NATIVE_CATALOG_OPS}
 READ_ONLY = {
+    NATIVE_CATALOG: NATIVE_CATALOG_OPS,
     DOWNLOAD: {'capabilities', 'manifest', 'status', 'navigation-status'},
     'gaming-media-ro/1': set(),
     'transport/1': {'capabilities', 'role'},
@@ -40,7 +44,7 @@ READ_ONLY = {
     'gaming-navigation/1': {'editorial-capabilities', 'view', 'image', 'resolve'},
 }
 BULK = {('gaming-mixed/1', op) for op in ('open', 'view', 'image')} | {
-    ('gaming-navigation/1', op) for op in ('view', 'image')} | {(DOWNLOAD, 'read')}
+    ('gaming-navigation/1', op) for op in ('view', 'image')} | {(DOWNLOAD, 'read'), (NATIVE_CATALOG, 'manifest')}
 
 
 def _json(raw):
@@ -106,6 +110,7 @@ class Lane:
         self.socket.sendall(struct.pack('!I', len(payload)) + payload)
         length, = struct.unpack('!I', _read(self.socket, 4, deadline))
         limit = (2 * 1024**2 if (protocol, request['operation']) == (DOWNLOAD, 'read') else
+                 2 * 1024**2 + 4096 if (protocol, request['operation']) == (NATIVE_CATALOG, 'manifest') else
                  MAX_BULK if (protocol, request['operation']) in BULK else MAX_CONTROL)
         if not 0 < length <= limit:
             raise ProtocolError('Cloud IPC response limit', code='RESPONSE_LIMIT')
@@ -260,6 +265,36 @@ class Gateway:
         lane = self.bulk if operation in ('read', 'manifest') else self.control
         return lane.request(DOWNLOAD, {'operation': operation, **fields},
                             55 if operation == 'read' else 15)
+
+    def native_catalog(self, expected_navigation):
+        """Optional G2 metadata only, bound to an already verified navigation view.
+
+        Old Cloud releases need no changes. No method here reserves, launches,
+        downloads or changes the state of a native port.
+        """
+        from native_cloud_catalog import authenticate, navigation_manifest
+        expected = dict(navigation_manifest(expected_navigation))
+        try:
+            caps = self.control.request(NATIVE_CATALOG, {'operation': 'capabilities'}, 2)
+        except ProtocolError as error:
+            if error.code == 'PROTOCOL_UNAVAILABLE':
+                return None
+            raise
+        if (caps != {'result': 'OK', 'version': NATIVE_CATALOG, 'launch': False, 'download': False}
+                or caps.get('launch') is not False or caps.get('download') is not False):
+            raise ProtocolError('Native catalog capabilities unverified', code='NATIVE_CATALOG_UNVERIFIED')
+        result = self.bulk.request(NATIVE_CATALOG, {'operation': 'manifest',
+                                   'generation': expected['generation']}, 30)
+        if result == {'result': 'UNAVAILABLE'}:
+            return None
+        if (set(result) != {'result', 'catalog', 'launch', 'download'}
+                or result.get('result') != 'OK' or result.get('launch') is not False
+                or result.get('download') is not False):
+            raise ProtocolError('Native catalog response unverified', code='NATIVE_CATALOG_UNVERIFIED')
+        try:
+            return authenticate(result['catalog'], expected)
+        except (ValueError, TypeError, OSError, RuntimeError) as error:
+            raise ProtocolError('Native catalog authentication failed', code='NATIVE_CATALOG_UNVERIFIED') from error
 
     def role(self):
         result = self.control.request('transport/1', {'operation': 'role'}, 2)

@@ -124,13 +124,14 @@ def _rename_noreplace(source_dir, source, target_dir, target):
 
 def _verify_tree(root, mount, plan, *, checkpoint, published=False):
     """Check exact resource closure through pinned descriptors."""
-    expected = {relative_parts(f.path): f for f in plan.files}
-    directories = {parts[:i] for parts in expected for i in range(1, len(parts))}
+    expected = {plan.parts(f.path): f for f in plan.files}
+    directories = plan.directories
+    seen_directories = set()
     seen = set()
     receipt_seen = False
 
     def read_descriptor(name):
-        parts = relative_parts(name)
+        parts = plan.parts(name)
         with _directory(root, mount, parts[:-1]) as parent:
             fd = _open_regular(parent, mount, parts[-1])
             with os.fdopen(fd, "rb") as stream:
@@ -143,6 +144,7 @@ def _verify_tree(root, mount, plan, *, checkpoint, published=False):
             checkpoint()
             path = (*prefix, name)
             if path in directories:
+                seen_directories.add(path)
                 with _directory(fd, mount, (name,)) as child:
                     walk(child, path)
                 continue
@@ -182,7 +184,7 @@ def _verify_tree(root, mount, plan, *, checkpoint, published=False):
             os.fsync(fd)
 
     walk(root, ())
-    if seen != set(expected) or published and not receipt_seen:
+    if seen != set(expected) or seen_directories != directories or published and not receipt_seen:
         raise ValueError("Missing resources or receipt")
     plan.closure(read_descriptor)
 
@@ -295,13 +297,26 @@ class Stage:
     def __exit__(self, *exc):
         self.close()
 
+    def prepare_directories(self, *, checkpoint=lambda: None):
+        """Materialize explicitly declared directories under the owned stage.
+
+        For ROM plans this is a no-op. Call only after the stage identity is
+        durable, so empty directories are covered by recovery and cancellation.
+        """
+        for parts in self.plan.explicit_directories:
+            checkpoint()
+            self.guard()
+            with _directory(self.stage, self.mount, parts, create=True):
+                pass
+        self.guard()
+
     def write(self, name, stream, *, checkpoint=lambda: None):
         """Stream exactly one declared file; never follow links or overwrite."""
         resource = next((f for f in self.plan.files if f.path == name), None)
         if resource is None:
             raise ValueError("Resource not in installation plan")
         self.guard()
-        parts = relative_parts(name)
+        parts = self.plan.parts(name)
         with _directory(self.stage, self.mount, parts[:-1], create=True) as parent:
             fd = os.open(parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL |
                          os.O_NOFOLLOW | os.O_CLOEXEC, 0o644, dir_fd=parent)

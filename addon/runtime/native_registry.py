@@ -50,6 +50,34 @@ GAMES = {
 }
 
 
+@dataclass(frozen=True)
+class ContentProfile:
+    """Local adapter policy; Cloud cannot supply or extend these values."""
+    markers: tuple[tuple[str, str], ...]
+    roots: tuple[str, ...]
+    marker: str
+    targets: tuple[str, ...]
+
+    @property
+    def variants(self):
+        return tuple(variant for _, variant in self.markers)
+
+
+CLOUD_PROFILES = {
+    GALAXY_ID: ContentProfile((("RMGE01 revision 0, setup 1", "RMGE01-r0-s1"),
+                               ("RMGP01 revision 0, setup 1", "RMGP01-r0-s1")),
+                             ("gamedata", "embedded"), "gamedata/.prepared",
+                             ("Amlogic-ng.arm",)),
+}
+
+
+def native_identity(game_id, variant):
+    profile = CLOUD_PROFILES.get(game_id)
+    if profile is None or variant not in profile.variants:
+        raise ValueError("Unregistered native data variant")
+    return "np-" + hashlib.sha256((game_id + "\0" + variant).encode()).hexdigest()[:32]
+
+
 def elf_abi(header):
     if len(header) < 52 or header[:4] != b"\x7fELF" or header[5:7] != b"\x01\x01":
         raise ValueError("Cabecera ELF incompatible")

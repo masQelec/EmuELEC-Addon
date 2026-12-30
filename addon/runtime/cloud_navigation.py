@@ -45,6 +45,7 @@ class Navigation:
             raise ValueError("Vista de navegación Cloud inválida")
         self.library, self.generation = index["library"], manifest["generation"]
         self.revision = manifest["revision"]
+        self._native_binding = dict(manifest)
         self.games = index["games"]
         for game, row in self.games.items():
             if (not matches(GAME, game) or not isinstance(row, dict)
@@ -70,6 +71,10 @@ class Navigation:
             from gaming_ipc import Gateway
             command = Gateway().navigation
         return cls(command, json.loads(command("view"), object_pairs_hook=unique_object))
+
+    def native_catalog(self, gateway):
+        """Authenticated sidecar inspection, not an entry or launch selection."""
+        return gateway.native_catalog(dict(self._native_binding))
 
     def resolve(self, client, pinned, system, game):
         row = self.games.get(game)

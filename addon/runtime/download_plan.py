@@ -14,8 +14,12 @@ import unicodedata
 
 from direct_content import CUE_FILE, CUE_METADATA
 from storage import IDENTITY
+from native_registry import CLOUD_PROFILES, GAMES, native_identity
 
 MAX_FILES = 128
+MAX_NATIVE_ENTRIES = 10000
+MAX_NATIVE_FILE_BYTES = 2**34
+EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 MAX_BYTES = 2**53 - 1
 MAX_DESCRIPTOR = 65536
 RECEIPT = ".masqelec-install-v1.json"
@@ -71,6 +75,37 @@ class Resource:
             raise ValueError("Invalid resource integrity")
 
 
+def native_canonical(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False,
+                      separators=(",", ":")).encode("utf-8")
+
+
+def native_parts(value):
+    """Literal ext4 data path. Dot files are denied except the registered marker.
+
+    This is deliberately separate from portable ROM paths: the native tree
+    never provides an executable, only data below adapter-approved roots.
+    """
+    if (not isinstance(value, str) or not value or len(value.encode("utf-8")) > 1024
+            or any(unicodedata.category(c).startswith("C") or c in '\\:*?"<>|' for c in value)):
+        raise ValueError("Invalid native path")
+    parts = value.split("/")
+    if len(parts) > 32 or any(not part or part in {".", ".."}
+            or part.endswith((".", " ")) or len(part.encode("utf-8")) > 255
+            or (part.startswith(".") and value != "gamedata/.prepared") for part in parts):
+        raise ValueError("Invalid native path component")
+    return tuple(parts)
+
+
+@dataclass(frozen=True)
+class NativeResource(Resource):
+    def __post_init__(self):
+        native_parts(self.path)
+        if (type(self.size) is not int or not 0 <= self.size <= MAX_NATIVE_FILE_BYTES
+                or not digest(self.sha256) or self.size == 0 and self.sha256 != EMPTY_SHA256):
+            raise ValueError("Invalid native resource integrity")
+
+
 @dataclass(frozen=True)
 class Plan:
     library: str
@@ -86,7 +121,7 @@ class Plan:
                 or not digest(self.revision) or not digest(self.manifest_sha256)
                 or not isinstance(self.system, str) or self.system not in STANDALONE
                 or not isinstance(self.files, tuple) or not 1 <= len(self.files) <= MAX_FILES
-                or any(not isinstance(f, Resource) for f in self.files)):
+                or any(type(f) is not Resource for f in self.files)):
             raise ValueError("Invalid or unsupported offline installation plan")
         entry = relative_parts(self.entrypoint)
         if any(part.lower() in {"images", "media", "videos", "downloaded_images"} for part in entry[:-1]):
@@ -121,6 +156,19 @@ class Plan:
                 raise ValueError("Oversized disc descriptor")
         else:
             raise ValueError("Unsupported offline entrypoint")
+
+    @staticmethod
+    def parts(value):
+        return relative_parts(value)
+
+    @property
+    def directories(self):
+        return frozenset(parts[:i] for f in self.files for parts in (self.parts(f.path),)
+                         for i in range(1, len(parts)))
+
+    @property
+    def explicit_directories(self):
+        return ()
 
     @property
     def directory(self):
@@ -194,3 +242,77 @@ class Plan:
             found = disc(self.entrypoint)
         if found != declared:
             raise ValueError("Unreferenced or missing disc dependencies")
+
+
+@dataclass(frozen=True)
+class NativePlan(Plan):
+    """Data-only installation into an adapter-owned port folder.
+
+    The authenticated catalogue binds this plan before use. A Plan/receipt is
+    never authority; the existing transport remains disabled for this type.
+    """
+    port_id: str
+    variant: str
+    declared_directories: tuple[str, ...]
+
+    def __post_init__(self):
+        profile = CLOUD_PROFILES.get(self.port_id) if isinstance(self.port_id, str) else None
+        if (profile is None or not identity(self.library) or self.system != "ports"
+                or self.variant not in profile.variants or self.game != native_identity(self.port_id, self.variant)
+                or not digest(self.revision) or not digest(self.manifest_sha256)
+                or self.entrypoint != profile.marker or not isinstance(self.files, tuple)
+                or not isinstance(self.declared_directories, tuple)
+                or not 1 <= len(self.files) <= MAX_NATIVE_ENTRIES
+                or len(self.files) + len(self.declared_directories) > MAX_NATIVE_ENTRIES
+                or any(type(f) is not NativeResource for f in self.files)):
+            raise ValueError("Invalid native installation plan")
+        files = {self.parts(f.path): f for f in self.files}
+        dirs = {self.parts(name) for name in self.declared_directories}
+        if (len(files) != len(self.files) or len(dirs) != len(self.declared_directories)
+                or set(files) & dirs or {p for p in dirs if len(p) == 1} != {(r,) for r in profile.roots}
+                or self.parts(self.entrypoint) not in files
+                or not 0 < files[self.parts(self.entrypoint)].size <= 64
+                or not 0 < sum(f.size for f in self.files) <= MAX_BYTES):
+            raise ValueError("Incomplete native data closure")
+        seen = set()
+        for path in (*files, *dirs):
+            folded = tuple(unicodedata.normalize("NFC", part).casefold() for part in path)
+            if (folded in seen or path[0] not in profile.roots
+                    or (len(path) > 1 and path[:-1] not in dirs)):
+                raise ValueError("Colliding or undeclared native path")
+            seen.add(folded)
+        entries = ([{"path": f.path, "kind": "file", "bytes": f.size, "sha256": f.sha256}
+                    for f in self.files]
+                   + [{"path": name, "kind": "directory"} for name in self.declared_directories])
+        raw = native_canonical(sorted(entries, key=lambda row: row["path"]))
+        if len(raw) > 2 * 1024**2 or hashlib.sha256(raw).hexdigest() != self.revision:
+            raise ValueError("Native inventory revision mismatch")
+
+    @staticmethod
+    def parts(value):
+        return native_parts(value)
+
+    @property
+    def directories(self):
+        return frozenset(self.parts(name) for name in self.declared_directories)
+
+    @property
+    def explicit_directories(self):
+        return tuple(sorted(self.directories, key=lambda p: (len(p), p)))
+
+    @property
+    def directory(self):
+        return GAMES[self.port_id].folder
+
+    @property
+    def receipt(self):
+        return json.dumps({"schema": "emuelec-native-install/1", **asdict(self)}, sort_keys=True,
+                          separators=(",", ":"), ensure_ascii=True).encode()
+
+    def closure(self, read_descriptor):
+        # The marker is data, never a command. Check the same local adapter
+        # policy as native USB discovery before an installation becomes visible.
+        raw = read_descriptor(self.entrypoint)
+        markers = dict(CLOUD_PROFILES[self.port_id].markers)
+        if not isinstance(raw, bytes) or len(raw) > 64 or markers.get(raw.decode("ascii").strip()) != self.variant:
+            raise ValueError("Native prepared marker does not match variant")

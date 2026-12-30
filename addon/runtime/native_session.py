@@ -26,7 +26,7 @@ from editorial import durable_replace
 from gaming_session import Session, UNIT, bind_property, exited, stop_game
 from gaming_v1 import ProtocolError
 from library import Entry
-from native_registry import GALAXY_ID, GAMES, elf_abi
+from native_registry import GALAXY_ID, GAMES, CLOUD_PROFILES, elf_abi
 from native_runtime import ALIASES, LAUNCHER, LIB, RECEIPT, ENGINE, bundle, parse_manifest
 from path_trust import TrustedTree, descriptor_mount, read_mounts, check_node
 from storage import IDENTITY
@@ -37,8 +37,7 @@ LOCAL_PORT = Path("/storage/roms/ports/smg")
 CREDENTIAL = Path("/run/credentials/masqelec-retro-frontend.service/native-selection")
 DATA = Path("/var/lib/masqelec_retro/native-ports") / GALAXY_ID
 SELECT_PREFIX = "/run/masqelec-native-select-"
-VARIANTS = {"RMGE01 revision 0, setup 1": "RMGE01-r0-s1",
-            "RMGP01 revision 0, setup 1": "RMGP01-r0-s1"}
+VARIANTS = dict(CLOUD_PROFILES[GALAXY_ID].markers)
 MEMBERS = ("galaxy.aarch64", "gamedata", "embedded")
 STATE_ROOTS = frozenset({"saves", "shadercache"})
 FRONTEND = "masqelec-retro-frontend.service"

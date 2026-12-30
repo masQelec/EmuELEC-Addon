@@ -14,7 +14,7 @@ import stat
 from download_install import (Stage, STAGE_PREFIX, _directory, _mount, _open_regular,
                               library_parts, _system_parts, verify_published, CHUNK)
 import re
-from download_plan import Plan, RECEIPT, digest, relative_parts
+from download_plan import Plan, NativePlan, RECEIPT, digest
 from download_queue import Job, _unique
 
 BLOCK = 1024 * 1024
@@ -64,8 +64,15 @@ class RecoveryStore:
         if any(type(n) is not int or n < 0 or n > 2**63-1 for n in amounts) or peak_bytes < total:
             raise ValueError("Invalid reservation intent")
         filename = "recovery-" + hashlib.sha256(job.transfer_id.encode()).hexdigest() + ".json"
+        # Native manifests may contain thousands of files. Do not copy the full
+        # inventory into each checkpoint; the authenticated plan is reloaded
+        # from its authority on every process start. Normal ROM bindings are
+        # unchanged, including on-disk recovery compatibility.
+        plan_binding = ({"schema": "emuelec-native-install/1",
+                         "sha256": hashlib.sha256(plan.receipt).hexdigest()}
+                        if isinstance(plan, NativePlan) else json.loads(plan.receipt))
         binding = dict(transfer=job.transfer_id, usb=job.usb_uuid,
-                       plan=json.loads(plan.receipt), reservation=list(amounts))
+                       plan=plan_binding, reservation=list(amounts))
         if filename in self._opened:
             raise RuntimeError("Transfer already opened by this owner")
         raw = self._access(filename)
@@ -221,7 +228,7 @@ class Recovery:
                         continue
                     checkpoint()
                     stage.guard()
-                    parts = relative_parts(resource.path)
+                    parts = self.plan.parts(resource.path)
                     with _directory(stage.stage, mount, parts[:-1]) as parent:
                         fd = _open_regular(parent, mount, parts[-1])
                         try:
@@ -310,7 +317,7 @@ class Recovery:
         self._writer = True
         try:
             stage.guard()
-            parts = relative_parts(path)
+            parts = self.plan.parts(path)
             row = self._record["files"].get(path)
             with _directory(stage.stage, stage.mount, parts[:-1], create=row is None) as parent:
                 flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
@@ -393,9 +400,8 @@ class Recovery:
 
             with Stage(volume_fd, mount, self.plan, revalidate=admitted, folder=folder,
                        common_layout=common_layout, recovery=bound) as stage:
-                files = {relative_parts(path): row for path, row in self._record["files"].items()}
-                dirs = {relative_parts(f.path)[:i] for f in self.plan.files
-                        for i in range(1, len(relative_parts(f.path)))}
+                files = {self.plan.parts(path): row for path, row in self._record["files"].items()}
+                dirs = self.plan.directories
                 # First scan the whole *hidden stage*, not the USB. Reject any
                 # unexpected node before recording intent or removing a file.
                 def check_directory(fd, prefix):
@@ -511,7 +517,7 @@ class BlockWriter:
         _mount(self.fd, self.stage.mount)
         _mount(self.parent, self.stage.mount)
         info = os.fstat(self.fd)
-        parts = relative_parts(self.resource.path)
+        parts = self.recovery.plan.parts(self.resource.path)
         with _directory(self.stage.stage, self.stage.mount, parts[:-1]) as current_parent:
             if os.fstat(current_parent).st_ino != os.fstat(self.parent).st_ino:
                 raise PermissionError("Partial resource parent changed")

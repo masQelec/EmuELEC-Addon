@@ -1052,3 +1052,26 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   It runs the complete regression, compiles NG and NE and creates only
   candidate ZIPs. Actual NG/NE builds and physical validation remain gates;
   production downloads and distribution must stay disabled.
+
+### R26-N23-E1 (fuente; no paquete ni activación)
+
+- Auditada base 578f96e y entrega G2: gaming-native-catalog/1 aporta
+  metadatos firmados, no disponibilidad, ejecución ni descarga. Consumidor
+  opcional verifica Ed25519 y vínculo exacto con navegación, inventario
+  cerrado, engine local, límites e identidad por variante. El cliente no
+  crea entradas ni elimina el rechazo ports de gaming-mixed/1.
+- Base instalador compartido admite árboles nativos (directorio explícito,
+  cero bytes, archivos por bloques, recuperación y cierre SHA, publicación
+  atómica sin reemplazo, comprobación auxiliar ext4/inodos).
+  No conecta aún cola/IPC/ledger de descarga ni cambia producción.
+- Contrato de coordinación y gates de reserva/proyección, descarga e
+  identidad: docs/R26-N23-EMUELEC-CLOUD.md. G2 interoperable como metadatos;
+  las extensiones operativas requieren aceptación y pruebas Cloud.
+  Pendiente consumidor activo, biblioteca y guardados compartidos,
+  integración y homologación física NG; NE no declarado ejecutable.
+- 13 pruebas N23 PASS, 153 download tests OK (2 skipped).
+  Regresión local: 624 pruebas, 1 fallo, 16 errores, 16 skipped;
+  exactamente las mismas pruebas con fallo/error que la base local de 611,
+  limitada por confianza del host y checkout ES incompleto. No es un PASS
+  de la regresión general Ubuntu. Sin binarios nuevos ni ZIP 1.0.44
+  alternativo; R29/firmware, Cloud/PVR, montajes y datos reales intactos.

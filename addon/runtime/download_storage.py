@@ -127,3 +127,36 @@ def destination_check(volume, *, file_sizes, peak_bytes, reserve_bytes,
     if internal is None or internal.readonly or internal.free < internal_required_bytes:
         return "INSUFFICIENT_INTERNAL_SPACE"
     return "PREFLIGHT_OK"
+
+
+def native_capacity(plan, volume, fsinfo):
+    """Conservative native tree admission estimate on an already pinned USB.
+
+    Call with os.fstatvfs(volume_fd) from the trusted owner, not user-supplied
+    capacity. Returns bytes, inodes and a reason; this does not reserve anything.
+    Only ext4 is supported by the existing native USB runtime. Use the existing
+    Reservations ledger for these bytes and revalidate the inode budget too.
+    """
+    from download_plan import NativePlan
+    if not isinstance(plan, NativePlan):
+        raise ValueError("An authenticated native plan is required")
+    if volume.uuid == "internal":
+        return 0, 0, "INTERNAL_DISABLED"
+    if volume.readonly or fsinfo.f_flag & os.ST_RDONLY:
+        return 0, 0, "READ_ONLY"
+    if volume.filesystem != "ext4":
+        return 0, 0, "NATIVE_REQUIRES_EXT4"
+    unit = fsinfo.f_frsize or fsinfo.f_bsize
+    if type(unit) is not int or not 512 <= unit <= 65536 or unit & (unit-1):
+        return 0, 0, "UNKNOWN_SIZE"
+    rounded = lambda length: (length + unit - 1) // unit * unit
+    # Include allocation rounding, a block per node for conservative directory
+    # growth, receipt and layout ancestors, plus a bounded metadata margin.
+    nodes = len(plan.files) + len(plan.directories) + 32
+    required = (sum(rounded(f.size) for f in plan.files) + nodes * unit
+                + rounded(len(plan.receipt)) + 2 * 1024**2)
+    if fsinfo.f_favail < nodes:
+        return required, nodes, "INSUFFICIENT_INODES"
+    if min(volume.free, fsinfo.f_bavail * unit) < required:
+        return required, nodes, "INSUFFICIENT_SPACE"
+    return required, nodes, "PREFLIGHT_OK"

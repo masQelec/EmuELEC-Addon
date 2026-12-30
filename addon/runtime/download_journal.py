@@ -89,9 +89,10 @@ def open_queue(directory_fd, *, with_recovery=False):
 
                 def access(filename, raw=None):
                     check_owner()
-                    # Only signed envelopes need the larger wire bound.
+                    # Large authenticated native trees require larger per-transfer
+                    # recovery records, never a larger global queue.
                     import re
-                    limit = (8 * 1024**2 if re.fullmatch(r"manifest-[0-9a-f]{64}\.json", filename)
+                    limit = (8 * 1024**2 if re.fullmatch(r"(?:manifest|recovery)-[0-9a-f]{64}\.json", filename)
                              else MAX_JOURNAL)
                     if raw is None:
                         return _read(directory, filename, limit=limit)
