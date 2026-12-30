@@ -1175,3 +1175,29 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   activation, device changes, new branch, Cloud writes or production release.
 - Technical ACK, conditions, reproducible candidate and rollback:
   [R26-N23-E3-B-ACK-CLOUD.md](R26-N23-E3-B-ACK-CLOUD.md).
+
+### R27 SDK persistent / E3-B-FIX1 (development)
+
+- Persistent native SDK recovery, pinned source hashes, cross environment,
+  explicit fresh build and export scripts: see R27-SDK-PERSISTENT.md.
+- Cloud and LOCAL now use the same private internal native state variant;
+  USB keeps its own authenticated archive. Disconnection between sessions
+  falls back to internal storage without overwriting either copy.
+- Interrupted USB execution marks the RAM state before launch, retaining it
+  if saving fails; after verified stop, attempt a distinct internal recovery
+  ZIP under runtime/native-recovery. No automatic merging; if archival fails,
+  RAM is retained but is not power-loss durable. Recovery remains manual.
+- Ordinary ROM Cloud fallback retains its internal workspace; previous USB
+  ownership is a status, not a reason to forbid internal play.
+- New launcher requires R26_N23_INTERNAL_STATE_V1; old E3-B launcher is
+  rejected for Cloud launch. NG target compile, real mount noexec and
+  physical play pending. NE native graphics remains unqualified.
+- Cloud, signed catalogue activation, native downloads and production unchanged/HOLD.
+- Lab source regression: 665 tests, 16 skipped, 16 errors and 1 failure;
+  exact same failing test identifiers as the 660-test E3-B baseline
+  (missing pinned ES checkout and unsupported lab mount trust). No additional
+  failure identifiers. Directed R26-N23: 47 PASS; native USB: 10 PASS;
+  downloads: 154 executed / 2 skipped; R29: 38 PASS; SDK: 2 PASS.
+- Actual AArch64 link and full Ubuntu regression on FIX1 are pending; the
+  previous Ubuntu link evidence refers only to 9d4401f. FUSE and production
+  gates remain untouched.

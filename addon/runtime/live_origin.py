@@ -59,6 +59,10 @@ def origin_row(system, token, source, status=""):
 
 
 def require_external_route(entry, credential):
-    if (entry.source == "cloud" and credential is not None
-            and token(entry) in credential.get("external_state_required", ())):
-        raise PermissionError("EXTERNAL_STATE_REQUIRED: conecta el almacenamiento externo de las partidas")
+    """Report an unavailable prior USB owner, not a launch authority.
+
+    The caller already resolved verified aliases. A Cloud fallback uses its
+    own internal workspace and never writes to the former USB namespace.
+    """
+    return bool(entry.source == "cloud" and credential is not None
+                and token(entry) in credential.get("external_state_required", ()))

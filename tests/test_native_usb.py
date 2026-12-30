@@ -163,6 +163,30 @@ class USBFixture(unittest.TestCase):
             self.assertIn("SAVING_GAME", events)
             self.assertIn("FAILED", events)
 
+    def test_interrupted_usb_backup_never_overwrites_active_saves(self):
+        from zipfile import ZipFile
+        from contextlib import nullcontext
+        lane = self.root / "masqelec-native-1234567890abcdef"
+        lane.mkdir()
+        (lane/"state/saves").mkdir(parents=True)
+        (lane/"state/saves/progress").write_bytes(b"USB progress")
+        (lane/"unsaved-state").write_text(self.source.identity)
+        parent = self.root / "internal"
+        parent.mkdir(mode=0o700)
+        fake_tree = Mock()
+        fake_tree.open.side_effect = nullcontext
+        with patch("profile_storage.PROFILE_PARENT", parent), \
+             patch("profile_storage.private_parent"), patch.object(native, "TrustedTree", return_value=fake_tree):
+            path = native.backup_pending_state(lane, "RMGE01-r0-s1")
+            with ZipFile(path) as archive:
+                self.assertEqual(archive.read("saves/progress"), b"USB progress")
+            with self.assertRaises(FileExistsError):
+                native.backup_pending_state(lane, "RMGE01-r0-s1")
+            self.assertTrue((lane/"state/saves/progress").is_file())
+            with ZipFile(path) as archive:
+                self.assertEqual(archive.read("saves/progress"), b"USB progress")
+
+
 
 class StateArchive(unittest.TestCase):
     def test_native_roundtrip_and_legacy_shader_exclusion(self):

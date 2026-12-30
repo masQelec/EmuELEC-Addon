@@ -868,8 +868,8 @@ class Systemd:
 
             self.native_session = NativeSession.discover(self.root)
         if (self.native_session is not None and self.admitted_source == "USB"
-                and self.native_session.usb_credential is None
-                and self.native_session.external_owner is None):
+                and self.native_session.usb_source is not None
+                and self.native_session.usb_credential is None):
             self.native_session = None
         if self.native_session is not None and self.admitted_source in {"USB", "LOCAL"}:
             if self.mixed_session is not None:

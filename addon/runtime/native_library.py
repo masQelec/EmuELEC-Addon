@@ -98,10 +98,10 @@ def personal_entry(entry):
 
 
 def external_personal(credential, owner, port, variant):
-    """Explicit external owner; reuse the accredited archive, never internal fallback.
+    """USB execution uses the specific admitted USB archive.
 
-    Only a trusted caller can select the owner. Missing/unwritable owners
-    block future Cloud launch. Content transport plays no role in this key.
+    This is not a Cloud/LOCAL save owner; never redirect a live USB session
+    to another volume or overwrite its archive with internal state.
     """
     from usb_persistence import Personal
     from storage import IDENTITY

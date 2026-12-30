@@ -3,7 +3,9 @@
 Ubuntu reported GCC 13.2.0, private AArch64 GLIBC min Linux 4.9.0,
 static seccomp 2.6.2 and a successful private static link at 9d4401f.
 See tools/sdk/evidence.json; these are observations, not signatures or
-a guarantee of byte-identical rebuilds.
+a guarantee of byte-identical rebuilds. If a rebuilt seccomp differs,
+the validation gate stops until an independently reviewed candidate hash
+is explicitly supplied as EXPECTED_SECCOMP_SHA256.
 
 Keep /home/ubuntu/GitHub/EmuELEC-SDK independent of emuelec-lab/build.
 Sources under SDK_ROOT/sources, installed native prefixes under ng-native.

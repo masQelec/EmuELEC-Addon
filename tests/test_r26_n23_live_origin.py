@@ -51,14 +51,13 @@ class LiveOrigin(unittest.TestCase):
             self.assertEqual(resolve(entries, key_for(self.cloud), aliases), (None, None))
         self.assertEqual(select((self.cloud,), key_for(self.cloud), mixed=True), self.cloud)
 
-    def test_no_internal_save_fallback_for_completed_external_owner(self):
+    def test_internal_save_fallback_for_disconnected_external_owner(self):
         from live_origin import require_external_route
         credential = {"external_state_required": [key_for(self.cloud)]}
-        with self.assertRaisesRegex(PermissionError, "EXTERNAL_STATE_REQUIRED"):
-            require_external_route(self.cloud, credential)
-        require_external_route(self.usb, credential)
-        require_external_route(self.cloud, {})
-        require_external_route(self.cloud, None)
+        self.assertTrue(require_external_route(self.cloud, credential))
+        self.assertFalse(require_external_route(self.usb, credential))
+        self.assertFalse(require_external_route(self.cloud, {}))
+        self.assertFalse(require_external_route(self.cloud, None))
 
     def test_personal_adoption_never_overwrites_or_deletes(self):
         from cloud_personal import adopt_verified, load, store

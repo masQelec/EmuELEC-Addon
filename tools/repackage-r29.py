@@ -57,8 +57,8 @@ def replace_native_launcher(out, records, registry, arch, path, digest):
         raise ValueError("Invalid base native receipt")
     data = read_checked(path.absolute(), digest)
     static_arm64(data)
-    if not all(marker in data for marker in (b"R26_N23_NATIVE_ATTACH_V1", b"R26_N23_EXTERNAL_STATE_V1")):
-        raise ValueError("Launcher lacks the native attach and external-state gates")
+    if not all(marker in data for marker in (b"R26_N23_NATIVE_ATTACH_V1", b"R26_N23_INTERNAL_STATE_V1")):
+        raise ValueError("Launcher lacks the native attach and internal-state gates")
     pkg.install_data(out, records, LAUNCHER, data)
     (out / LAUNCHER).chmod(0o755)
     receipt["files"][LAUNCHER] = records[LAUNCHER]

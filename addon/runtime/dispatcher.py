@@ -963,7 +963,8 @@ def main():
     if logical is None:
         logical = entry
     token = key_for(entry)
-    require_external_route(entry, usb_credential)
+    if require_external_route(entry, usb_credential):
+        print("R26 SAVE_ORIGIN=INTERNAL_USB_ABSENT", flush=True)
     if usb_credential is not None and "download_pilot" in usb_credential:
         from download_runtime import launch_gate
         launch_gate(usb_credential,token)

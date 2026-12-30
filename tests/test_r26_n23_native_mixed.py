@@ -166,12 +166,11 @@ class Contract(unittest.TestCase):
             owner = SimpleNamespace(identity="usb-fixture",volume=root,mount_id=9)
             credential = {"secret":"secret","writable":{"usb-fixture":str(root)}}
             platform = SimpleNamespace(root=root,native_session=None,download_pilot=None)
-            self.assertFalse(session.admit_native(platform,(),credential))
             candidate = Mock(variant=VARIANT)
             with patch("usb_persistence.volume_path",return_value=contextmanager(lambda: iter([None]))()), \
                  patch.object(native_session.CloudNativeSession,"discover_candidate",return_value=candidate), \
                  patch.object(native_session.NativeSession,"discover",return_value=None):
-                self.assertTrue(session.admit_native(platform,(owner,),credential))
+                self.assertTrue(session.admit_native(platform,(),None))
             token = hashlib.sha256(self.selection.identity.encode()).hexdigest()
             self.assertEqual(session.tokens[token],("ports",self.game))
             document,_ = self.nav.document(root,can_resolve=True,remote=True,allowed=set(session.tokens),pinned=ordinary)
@@ -360,7 +359,7 @@ class Contract(unittest.TestCase):
             root=Path(work)
             launcher=root/native_session.LAUNCHER
             launcher.parent.mkdir(parents=True)
-            launcher.write_bytes(b"fixture R26_N23_NATIVE_ATTACH_V1 R26_N23_EXTERNAL_STATE_V1")
+            launcher.write_bytes(b"fixture R26_N23_NATIVE_ATTACH_V1 R26_N23_INTERNAL_STATE_V1")
             snapshot={root/native_session.ENGINE:None}
             tree=Mock(root=root)
 
@@ -378,14 +377,7 @@ class Contract(unittest.TestCase):
             platform.unit_status.side_effect=lambda unit: ("active","456") if unit == native_session.FRONTEND else ("inactive","0")
             platform.property.return_value="success"
             guard=Mock(return_value=True)
-            from native_library import external_personal
-            personal = external_personal({"secret":"a"*64,"writable":{"usb-fixture":"/fixture"}},
-                                         "usb-fixture", GALAXY_ID, VARIANT)
-            candidate=native_session.CloudNativeSession(client,j,self.selection,(tree,snapshot),admission_guard=guard,state_owner=personal)
-            missing=native_session.CloudNativeSession(client,j,self.selection,(tree,snapshot),admission_guard=guard)
-            with patch.object(missing,"enabled",True), self.assertRaises(PermissionError):
-                missing.play_candidate(platform)
-            client.call.assert_not_called()
+            candidate=native_session.CloudNativeSession(client,j,self.selection,(tree,snapshot),admission_guard=guard)
             self.assertFalse(candidate.play_candidate(platform))
             client.call.assert_not_called()
             lane=root/"lane"
@@ -407,15 +399,42 @@ class Contract(unittest.TestCase):
                  patch.object(Path,"chmod"), \
                  patch.object(candidate,"start_native") as start, \
                  patch.object(native_session,"frontend_identity",return_value=(1000,1000)), \
-                 patch.object(personal,"save") as save, \
                  patch("gaming_session.accept_attachment",side_effect=gate), \
                  patch.object(nm,"absent"),patch("gaming_session.clear_handoff"):
                 self.assertTrue(candidate.play_candidate(platform))
             start.assert_called_once_with(platform,lane,["fixture bind"],cloud_variant=VARIANT)
-            save.assert_called_once_with(lane/"state",roots=native_session.STATE_ROOTS)
             self.assertIsNone(j.state["mixed_reservation"])
             self.assertEqual([x.args[0] for x in client.call.call_args_list],
                              ["capabilities","prepare","handoff","attach","release"])
+
+    def test_cloud_projection_uses_same_internal_variant_as_local(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            @contextmanager
+            def pin(*args):
+                yield {"gamedata": root/"gamedata", "embedded": root/"embedded"}, Mock()
+            with patch.object(native_session, "RUN_ROOT", root), \
+                 patch.object(native_session, "ram_lane"), \
+                 patch.object(native_session, "galaxy_audio_profile"), \
+                 patch.object(native_session, "stage_packaged_engine"), \
+                 patch.object(native_session, "read_mounts", return_value=[]), \
+                 patch.object(nm, "pin", side_effect=pin):
+                with native_session.cloud_projection(None, self.selection, (None, None), Mock()) as (lane, _, _):
+                    self.assertFalse((lane/"state").exists())
+                    for name in native_session.STATE_ROOTS:
+                        self.assertEqual((lane/name).readlink(), native_session.DATA / VARIANT / name)
+
+    def test_cloud_unit_uses_internal_noexec_and_no_usb(self):
+        session = native_session.NativeSession((None, None), (None, None), VARIANT)
+        platform = Mock(root=Path("/fixture"))
+        platform.runtime_options.return_value = ["--property=InaccessiblePaths=-/storage/.mnt",
+                                                  "--property=ReadWritePaths=/run/masqelec-retro-runtime"]
+        lane = Path("/run/masqelec-native-1234567890abcdef")
+        session.start_native(platform, lane, [], cloud_variant=VARIANT)
+        args = platform.call.call_args.args
+        self.assertIn(f"--property=NoExecPaths={lane}/gamedata {lane}/embedded {native_session.DATA.parents[1]}", args)
+        self.assertIn("--property=ReadWritePaths=/run/masqelec-retro-runtime", args)
+        self.assertEqual(args[-3:], (str(lane), "cloud", VARIANT))
 
     def test_priority_and_separate_variants_without_mutating_owner(self):
         rows=[(GALAXY_ID,VARIANT,"CLOUD","gc"),(GALAXY_ID,VARIANT,"LOCAL","local"),

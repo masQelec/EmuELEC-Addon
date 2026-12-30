@@ -169,7 +169,7 @@ int main(int argc, char **argv)
         !strcmp(revision, "RMGP01 revision 0, setup 1") ? "RMGP01-r0-s1" : NULL;
     if (!variant || (cloud && strcmp(variant, argv[3])))
         return refuse("Native port: incompatible data");
-    if (usb || cloud) {
+    if (usb) {
         if (!usb_state(argv[1], saves, shader))
             return refuse("Native port: USB RAM state not accredited");
     } else {
@@ -186,7 +186,7 @@ int main(int argc, char **argv)
     if (cloud && (!noexec(saves) || !noexec(shader) || !native_cloud_spanish(saves)))
         return refuse("Native port: private Cloud state not accredited");
     if (cloud)
-        fprintf(stderr, "R26_N23_EXTERNAL_STATE_V1\n");
+        fprintf(stderr, "R26_N23_INTERNAL_STATE_V1\n");
     char *args[] = { LIB "/ld-linux-aarch64.so.1", "--inhibit-cache", "--library-path", LIB,
         "./galaxy.aarch64", "gamedata", "embedded", saves, shader, NULL };
     if (snprintf(xdg, sizeof(xdg), "XDG_DATA_HOME=%s", saves) >= (int)sizeof(xdg))

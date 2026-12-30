@@ -144,3 +144,15 @@ CATALOG_REVISION_17=SIGNED_READY_NOT_ACTIVATED
 NATIVE_TREE_DOWNLOAD=DEFERRED
 CLIENT_DEPLOYMENT=HOLD
 PRODUCTION=HOLD
+
+## E3-B-FIX1 — supersedes external-only consumer persistence
+
+Cloud admission no longer requires a USB save owner. The native Cloud and
+LOCAL adapter resolve the same existing private internal variant directories;
+the Cloud launcher requires the new INTERNAL_STATE_V1 marker and retains
+attach, RO content and noexec state checks. USB execution retains its own
+archive and mount fence. Same game identity across origins, no implicit
+overwrite or merge. Disconnect between sessions selects verified LOCAL or
+Cloud; pending interrupted USB RAM data is retained for manual recovery and
+archived separately in the private internal recovery directory when possible.
+Cloud IPC contracts are unchanged. Physical validation and production remain HOLD.

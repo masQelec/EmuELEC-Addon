@@ -20,4 +20,8 @@ if [[ "$hash" == e67670dd959bf58604543d84b6f411848e2b08629e8dfb208bb33eb59913eb4
 else
  echo "LIBSECCOMP_OBSERVED_MATCH=NEW_BUILD_REQUIRES_REVIEW"
 fi
+# An independently reviewed new build can be explicitly pinned. Never
+# silently accept the just-computed digest as the expected value.
+expected=${EXPECTED_SECCOMP_SHA256:-e67670dd959bf58604543d84b6f411848e2b08629e8dfb208bb33eb59913eb46}
+[[ "$expected" =~ ^[0-9a-f]{64}$ && "$hash" == "$expected" ]] || exit 1
 echo "SDK_NATIVE_ABI=PASS"

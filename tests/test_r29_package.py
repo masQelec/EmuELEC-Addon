@@ -84,7 +84,7 @@ class R29Package(unittest.TestCase):
             struct.pack_into("<Q",data,32,64)
             struct.pack_into("<HH",data,54,56,1)
             struct.pack_into("<I",data,64,1)
-            data.extend(b"R26_N23_NATIVE_ATTACH_V1 R26_N23_EXTERNAL_STATE_V1")
+            data.extend(b"R26_N23_NATIVE_ATTACH_V1 R26_N23_INTERNAL_STATE_V1")
             launcher.write_bytes(data)
             with self.assertRaises(ValueError):
                 r29.replace_native_launcher(folder,records,registry,"ne",launcher,pkg.sha(launcher))
