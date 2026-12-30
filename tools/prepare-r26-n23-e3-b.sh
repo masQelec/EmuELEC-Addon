@@ -1,18 +1,19 @@
 #!/bin/bash
 # Manual source candidate only. No installation, cloud marker or publication.
 set -euo pipefail
-R=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+R=$(cd -- "$(/usr/bin/dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$R"
+source tools/sdk/env.sh
+sdk_host_env
 test -z "$(git status --porcelain)"
 if [[ -z "${CC:-}" && -z "${R18_SECCOMP_PREFIX:-}" && -z "${NATIVE_PRIVATE_LIB:-}" ]]; then
-    source tools/sdk/env.sh
     sdk_env ng-native
-    bash tools/sdk/validate-native.sh
 fi
 : "${CC:?absolute accredited AArch64 GCC path}"
 : "${R18_SECCOMP_PREFIX:?accredited ARM64 static libseccomp prefix}"
 : "${NATIVE_PRIVATE_LIB:?accredited private AArch64 glibc usr/lib64}"
-test "$("$CC" -dumpmachine | cut -d- -f1)" = aarch64
+bash tools/sdk/validate-native.sh --selected
+sdk_require_packaging
 G="${GITHUB_ROOT:-$HOME/GitHub}"
 ES="${ES_SOURCE:-$G/emuelec-lab/build/r13-es}"
 FRONT="${FRONTEND_BUILD:-$G/emuelec-artifacts/r26-n23-e3-a2-20261230-151212/frontend}"
@@ -25,7 +26,8 @@ mkdir -p "$OUT"
 export PYTHONPATH="$R/addon:$R/addon/runtime:$R/tools:$R/tests"
 export PYTHONDONTWRITEBYTECODE=1
 git rev-parse HEAD | tee "$OUT/source-commit.txt"
-python3 -m unittest discover -s tests > "$OUT/regression.log" 2>&1 || {
+sdk_host_python | tee "$OUT/host-python.txt"
+sdk_run_host "$HOST_PYTHON" -m unittest discover -s tests > "$OUT/regression.log" 2>&1 || {
     tail -n 40 "$OUT/regression.log"; exit 1;
 }
 tail -n 5 "$OUT/regression.log"
@@ -35,7 +37,7 @@ printf '%s  %s\n' \
  6212a5870c194a47c42452c3963388b5e4e1201f6ee34fdf17bad8c2cc200967 "$FRONT/ng/emulationstation" | sha256sum -c -
 bash tools/build-native-launcher.sh "$OUT/native-galaxy-launch" | tee "$OUT/native-launcher-build.log"
 LSHA=$(sha256sum "$OUT/native-galaxy-launch" | cut -d' ' -f1)
-python3 tools/repackage-r29.py ng "$NG" "$OUT/ng" --frontend-build "$FRONT/ng" \
+sdk_run_host "$HOST_PYTHON" tools/repackage-r29.py ng "$NG" "$OUT/ng" --frontend-build "$FRONT/ng" \
  --es-source "$ES" --iconic-theme "$THEME" --native-launcher "$OUT/native-galaxy-launch" \
  --native-launcher-sha256 "$LSHA"
 unzip -tq "$OUT/ng/script.emuelec.masqelec-1.0.44.zip"
@@ -44,7 +46,7 @@ if [[ -n "${NE_BASE:-}" ]]; then
     printf '%s  %s\n' \
       191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc "$NE_BASE" \
       20175555bde3c99ad9b021ed20dc7cf42fd743856301ba32a2a20a10e4c363c9 "$FRONT/ne/emulationstation" | sha256sum -c -
-    python3 tools/repackage-r29.py ne "$NE_BASE" "$OUT/ne" --frontend-build "$FRONT/ne" \
+    sdk_run_host "$HOST_PYTHON" tools/repackage-r29.py ne "$NE_BASE" "$OUT/ne" --frontend-build "$FRONT/ne" \
      --es-source "$ES" --iconic-theme "$THEME"
     unzip -tq "$OUT/ne/script.emuelec.masqelec-1.0.44.zip"
     sha256sum "$OUT/ne/script.emuelec.masqelec-1.0.44.zip"

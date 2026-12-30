@@ -1201,3 +1201,19 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
 - Actual AArch64 link and full Ubuntu regression on FIX1 are pending; the
   previous Ubuntu link evidence refers only to 9d4401f. FUSE and production
   gates remain untouched.
+
+
+### R27-SDK-FIX1 — Ubuntu host environment
+
+- Ubuntu 7fd0b87 full regression: 667 tests, 16 skips, zero failures/errors
+  (Python 3.14.4, Pillow 12.1.1). Recovered SDK validation PASS.
+- Fixed SDK PATH contamination, explicitly selected host Python, preliminary
+  packaging dependency gate, selected SDK validation, and fresh-shell export.
+- No changes to addon runtime/saves, Cloud, firmware, or accredited dependency
+  binaries. Physical test and production remain HOLD.
+- Lab SDK regression: six directed tests PASS, including a poisoned inherited
+  PATH, NG/NE/NG-native selection, cross-variable isolation and synthetic SDK
+  export. Full lab run: 669 tests, 16 skips, same 16 errors and one failure
+  identifiers as the prior local baseline. Host Pillow probe PASS; local
+  packaging preflight correctly reports missing msgfmt. New Ubuntu full
+  regression and candidate link/ZIP required.

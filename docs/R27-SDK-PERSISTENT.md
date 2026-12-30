@@ -78,3 +78,44 @@ Restore into a new directory only. Verify SHA256SUMS against an independently
 retained trusted copy before extracting the trusted archive. Re-run
 validate-native.sh and inspect the new launcher link trace. No pilot marker,
 production update, or firmware rebuild is part of this procedure.
+
+## R27-SDK-FIX1 — host Python isolation
+
+Ubuntu evidence at 7fd0b87: native SDK ABI and pinned libseccomp PASS;
+667 regression tests, 16 skipped, zero failures/errors using Ubuntu
+/usr/bin/python3 3.14.4 and Pillow 12.1.1. Previously the prepended SDK
+bin selected KodiELEC Python 3.11 without Pillow.
+
+sdk_env resets PATH to /usr/bin:/bin:/usr/sbin:/sbin and clears inherited
+PYTHONHOME/PYTHONPATH (set the addon PYTHONPATH afterwards, if needed).
+Compiler and binutils are absolute crossed paths. Only the optional native
+dependency rebuild's configure/make subshell has the cross bin appended
+after host tools for legacy triplet lookup; no dependency rebuild is
+required for the recovered SDK. The historical recipes are unchanged.
+
+HOST_PYTHON defaults to /usr/bin/python3. An explicit absolute trusted
+host venv interpreter outside the SDK/KodiELEC may be supplied. Regression and packaging subprocesses also clear cross compiler and
+pkg-config variables without changing the parent link environment. The package
+preflight checks Python >=3.10, Pillow imports and host git, msgfmt,
+localedef, unzip, sha256sum, readelf before output creation. Install missing
+host packages only in Ubuntu, not inside the cross toolchain.
+
+Export-native now initializes its own compiler and prefixes; the child
+validator checks exactly those selected paths. The candidate preparation
+also validates the actual selected triple (CC, R18_SECCOMP_PREFIX,
+NATIVE_PRIVATE_LIB), not a different default SDK. To select the recovered
+NG-native environment explicitly, even after a previous NG/NE selection:
+
+```bash
+cd ~/GitHub/EmuELEC-Addon
+git pull --ff-only origin master
+source tools/sdk/env.sh
+sdk_env ng-native
+bash tools/sdk/validate-native.sh --selected
+bash tools/prepare-r26-n23-e3-b.sh
+```
+
+The candidate script runs its own full regression before linking the
+auxiliary launcher, checks pinned artifacts and emits the candidate ZIP
+and host-python.txt. No changes to Cloud, game engine, firmware or pilot.
+Real target build, physical trial and production remain HOLD.

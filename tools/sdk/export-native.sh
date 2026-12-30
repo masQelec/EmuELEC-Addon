@@ -1,9 +1,10 @@
 #!/bin/bash
 # Export only source + SDK installed prefixes. No credentials, port data or game saves.
 set -euo pipefail
-here=$(cd -- "$(dirname -- "$0")" && pwd)
+here=$(cd -- "$(/usr/bin/dirname -- "$0")" && pwd)
 source "$here/env.sh"
-bash "$here/validate-native.sh"
+sdk_env ng-native
+bash "$here/validate-native.sh" --selected
 out=${1:?new output directory}
 mkdir "$out"
 out=$(realpath "$out")

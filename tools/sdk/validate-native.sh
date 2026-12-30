@@ -1,12 +1,24 @@
 #!/bin/bash
 set -euo pipefail
-here=$(cd -- "$(dirname -- "$0")" && pwd)
+here=$(cd -- "$(/usr/bin/dirname -- "$0")" && pwd)
 source "$here/env.sh"
-sdk_env ng-native
+case "${1:-}" in
+  "") sdk_env ng-native ;;
+  --selected) sdk_host_env ;;
+  *) exit 2 ;;
+esac
+: "${CC:?selected ARM64 compiler}"
+: "${R18_SECCOMP_PREFIX:?selected static seccomp prefix}"
+: "${NATIVE_PRIVATE_LIB:?selected private glibc prefix}"
+for path in "$CC" "$R18_SECCOMP_PREFIX" "$NATIVE_PRIVATE_LIB"; do
+    [[ "$path" == /* ]] || exit 1
+done
+[[ "$("$CC" -dumpmachine)" == aarch64-libreelec-linux-gnu &&
+   "$("$CC" -dumpfullversion)" == 13.2.0 ]]
 (cd "$SDK_ROOT/sources" && sha256sum -c "$here/native-sources.sha256")
 test -f "$R18_SECCOMP_PREFIX/include/seccomp.h"
 for name in crt1.o crti.o crtn.o libc.a; do test -f "$NATIVE_PRIVATE_LIB/$name"; done
-lib="$SDK_ROOT/ng-native/glibc/sysroot/lib64/libc.so.6"
+lib="$NATIVE_PRIVATE_LIB/../../lib64/libc.so.6"
 LC_ALL=C readelf -h "$lib" | grep 'Machine:.*AArch64'
 LC_ALL=C readelf -n "$lib" | grep 'ABI: 4.9.0'
 for archive in "$R18_SECCOMP_PREFIX/lib/libseccomp.a" "$NATIVE_PRIVATE_LIB/libc.a"; do

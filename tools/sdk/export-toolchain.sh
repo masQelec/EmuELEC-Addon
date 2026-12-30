@@ -1,7 +1,7 @@
 #!/bin/bash
 # Optional large offline backup. Never modifies the original KodiELEC build.
 set -euo pipefail
-here=$(cd -- "$(dirname -- "$0")" && pwd)
+here=$(cd -- "$(/usr/bin/dirname -- "$0")" && pwd)
 source "$here/env.sh"
 target=${1:?ng or ne}
 [[ "$target" == ng || "$target" == ne ]]

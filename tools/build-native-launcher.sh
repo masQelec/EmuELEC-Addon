@@ -5,7 +5,9 @@ out=${1:?output path}
 : "${CC:?Path to accredited AArch64 cross GCC}"
 : "${R18_SECCOMP_PREFIX:?Verified AArch64 libseccomp prefix}"
 : "${NATIVE_PRIVATE_LIB:?R12 glibc private sysroot usr/lib64}"
-tools=$(cd -- "$(dirname -- "$0")" && pwd)
+tools=$(cd -- "$(/usr/bin/dirname -- "$0")" && pwd)
+source "$tools/sdk/env.sh"
+sdk_host_env
 test ! -e "$out"
 test -f "$R18_SECCOMP_PREFIX/lib/libseccomp.a"
 export LC_ALL=C CCACHE_DISABLE=1
