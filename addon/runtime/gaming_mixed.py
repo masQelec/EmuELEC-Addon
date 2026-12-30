@@ -118,7 +118,7 @@ class Mixed:
                        20 if operation in {"prepare", "handoff", "attach", "release",
                                            "cancel", "reconcile"} else 2)
         identity = {} if operation == "capabilities" else {"boot": self.boot, "session": self.session}
-        if operation in {"open", "view"} and self.direct_content:
+        if operation in {"open", "view"} and self.direct_content and "extensions" not in fields:
             fields["extensions"] = [EXTENSION, arcade_cache.EXTENSION] if self.arcade_cache else [EXTENSION]
         request = {"version": VERSION, "operation": operation, **identity, **fields}
         try:
@@ -134,7 +134,7 @@ class Mixed:
                 raise ValueError("Invalid mixed response")
         except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as error:
             raise ProtocolError("Controlador gaming-mixed sin verificar") from error
-        if operation in {"open", "view"} and self.arcade_cache and data.get("extensions") != [EXTENSION, arcade_cache.EXTENSION]:
+        if operation in {"open", "view"} and self.arcade_cache and fields.get("extensions") == [EXTENSION, arcade_cache.EXTENSION] and data.get("extensions") != [EXTENSION, arcade_cache.EXTENSION]:
             raise ProtocolError("La vista Cloud no conserva arcade-cache/1")
         return data
 

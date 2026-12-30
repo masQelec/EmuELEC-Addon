@@ -343,7 +343,7 @@ def combine(sources, cloud=None, *, identity_proofs=None, cloud_available=False)
                 strategy = game.get("strategy") or "CLOUD_RESOURCE_UNVERIFIED"
                 result[key] = Entry(key, system, game["title"], "cloud",
                                     cloud.directory / system / f"{game_id}.cloud",
-                                    strategy, cloud_available and native is None,
+                                    strategy, (cloud_available if native is None else strategy == "REMOTE_READ"),
                                     tuple(game.get("metadata", {}).items()),
                                     cloud_status=game.get("status", ""))
     return tuple(result.values())

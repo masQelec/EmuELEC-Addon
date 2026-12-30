@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""R26-N23-E2 native mixed-session contract candidate (not advertised).
+"""R26-N23 native mixed-session consumer; G8C experimental grant only.
 
 All callers must obtain an authenticated G2 Catalog and the current admitted
-navigation/mixed view. This module is deliberately not called by the production
-frontend: G3 has no operational native-tree/1 grant. It reuses Mixed and the
-supervisor's session journal, never a second controller or a raw Cloud mount.
+navigation/mixed view. E3-B calls this through the existing root mixed session only after the
+separately negotiated G10 grant. It reuses Mixed and the supervisor journal,
+never a second controller or a raw Cloud mount.
 """
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
@@ -12,6 +12,7 @@ import hashlib
 import os
 from pathlib import Path
 import stat
+import time
 from uuid import uuid4
 
 from gaming_v1 import ProtocolError, uuid_text
@@ -137,6 +138,30 @@ def negotiate(client):
             and all(type(caps[k]) is type(v) and caps[k] == v for k,v in LIMITS.items()),
             "Native-tree capability incompatible", "NATIVE_CAPABILITY_UNVERIFIED")
     return True
+
+
+def explicit_view(client, ordinary, catalog, navigation, target):
+    """G8C: separate grant, then extend the existing ROM pin, never reopen it."""
+    from gaming_mixed import parse_view
+    if not getattr(client, "direct_content", False) or not ordinary.direct:
+        return None
+    if not negotiate(client):
+        return None
+    response = client.call("view", extensions=[EXTENSION])
+    require(response.get("version") == VERSION and response.get("extensions") == [EXTENSION]
+            and response.get("boot") == client.boot and response.get("session") == client.session,
+            "Native view identity mismatch")
+    pinned = parse_view(response, client.clock(), extended=True)
+    require(pinned.library == ordinary.library and pinned.generation == ordinary.generation
+            and pinned.expires_at == ordinary.expires_at,
+            "Native view changed the existing ROM pin")
+    selection = Selection.bind(catalog, navigation, pinned, target, client.clock())
+    remaining = {system: dict(rows) for system, rows in pinned.platforms.items()}
+    del remaining["ports"][selection.game]
+    if not remaining["ports"] and "ports" not in ordinary.platforms:
+        del remaining["ports"]
+    require(remaining == ordinary.platforms, "Native view changed ordinary rows")
+    return pinned
 
 
 def projection_path(reservation):
@@ -308,7 +333,7 @@ class Reservation:
     def poll_preparation(self):
         require(self.phase == "PREPARING", "Native reservation not preparing")
         response = self._call("status")
-        self._identity(response, {"PREPARING", "PREPARED"})
+        self._identity(response, {"PREPARING", "PREPARED", "CANCELLED"})
         if response["result"] == "PREPARED":
             self._active(response, "PREPARED")
         self.phase = response["result"]
@@ -346,7 +371,7 @@ class Reservation:
     def retire(self, platform, *, operation="reconcile"):
         from gaming_session import exited, clear_handoff
         require((operation == "reconcile" or operation == "release" and self.phase == "RUNNING"
-                 or operation == "cancel" and self.phase in {"PREPARING", "PREPARED"}) and
+                 or operation == "cancel" and self.phase in {"PREPARING", "PREPARED", "CANCELLED"}) and
                 self.journal.state.get("mixed_native") == self.selection.fields
                 and self.journal.state.get("mixed_reservation") == self.selection.reservation
                 and self.journal.state.get("cloud_boot") == self.client.boot
@@ -354,6 +379,16 @@ class Reservation:
                 "Native reservation no longer owned")
         exited(platform)
         response = self._call(operation)
+        # G10 revokes an asynchronous PREPARING worker first. Wait only
+        # on its exact fenced response, never generate a second reservation.
+        deadline = time.monotonic() + 30
+        while (operation == "cancel" and response.get("result") == "BLOCKED"
+               and response.get("reason") == "NATIVE_RECOVERY_PENDING"):
+            self._identity(response, {"BLOCKED"})
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.25)
+            response = self._call(operation)
         self._identity(response, {"RELEASED", "CANCELLED"})
         absent(self.selection.reservation)
         clear_handoff(self.selection.reservation, historical=True)

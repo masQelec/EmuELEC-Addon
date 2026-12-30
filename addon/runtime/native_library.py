@@ -39,7 +39,7 @@ def native_cloud_key(library, system, game, row):
     if (system != "ports" or not isinstance(proof, list) or len(proof) != 2
             or not all(isinstance(part, str) for part in proof)
             or game != navigation_game(library, *proof)
-            or row.get("strategy") is not None):
+            or row.get("strategy") not in (None, "REMOTE_READ")):
         raise ValueError("Invalid native presentation identity")
     return native_identity(*proof)
 
@@ -64,15 +64,15 @@ def unify(entries):
     from library import ART_FIELDS, TEXT_FIELDS
     selected = {}
     ordinary = []
-    ranks = {"NATIVE_USB": 3, "NATIVE_LOCAL": 2, "CLOUD_RESOURCE_UNVERIFIED": 1}
+    ranks = {"NATIVE_USB": 3, "NATIVE_LOCAL": 2, "CLOUD_RESOURCE_UNVERIFIED": 1, "REMOTE_READ": 1}
     for entry in entries:
         if not entry.key.startswith("np-"):
             ordinary.append(entry)
             continue
         if entry.system != "ports" or entry.strategy not in ranks:
             raise ValueError("Invalid native library candidate")
-        if entry.source == "cloud" and (entry.available or entry.launch_key):
-            raise ValueError("Native Cloud must remain on HOLD")
+        if entry.source == "cloud" and (entry.available != (entry.strategy == "REMOTE_READ") or entry.launch_key):
+            raise ValueError("Native Cloud admission inconsistent")
         selected.setdefault(entry.key, []).append(entry)
     for candidates in selected.values():
         candidates.sort(key=lambda row: ranks[row.strategy], reverse=True)

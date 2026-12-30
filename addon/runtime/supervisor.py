@@ -855,6 +855,11 @@ class Systemd:
                 command.append(f"--property=TemporaryFileSystem={collections}:size=4M,mode=1777,nosuid,nodev,noexec")
         if self.source_preferences is not None:
             credentials[SOURCE_PREFERENCES.name] = self.source_preferences
+        if self.mixed_session is not None and self.admitted_source == "USB":
+            try:
+                self.mixed_session.admit_native(self, available, credentials.get("usb-persistence"))
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                print("EmuELEC: native Cloud pilot HOLD: " + type(error).__name__, flush=True)
         if self.mixed_session is not None:
             credentials["mixed-socket"] = self.usb_service.enter_context(self.mixed_session.socket())
         if (self.native_session is None and self.admitted_source == "LOCAL"
@@ -863,7 +868,8 @@ class Systemd:
 
             self.native_session = NativeSession.discover(self.root)
         if (self.native_session is not None and self.admitted_source == "USB"
-                and self.native_session.usb_credential is None):
+                and self.native_session.usb_credential is None
+                and self.native_session.external_owner is None):
             self.native_session = None
         if self.native_session is not None and self.admitted_source in {"USB", "LOCAL"}:
             if self.mixed_session is not None:

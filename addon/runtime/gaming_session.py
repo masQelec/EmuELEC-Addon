@@ -188,6 +188,97 @@ class Session:
         self.listener = None
         self.artwork_paused = Event()
 
+    def admit_native(self, platform, available, credential):
+        """Admit only the explicit G8C view and a single verified external owner."""
+        from native_mixed import explicit_view, Selection
+        from native_session import CloudNativeSession
+        from native_library import external_personal
+        from usb_persistence import volume_path
+        navigation = self.navigation
+        catalog = getattr(navigation, "authenticated_native", None)
+        if not self.remote or catalog is None or not credential:
+            return False
+        target = (platform.root / "platform.txt").read_text().strip()
+        if not catalog.supported_target(target):
+            return False
+        owners = [s for s in available if s.mount_id and s.volume is not None
+                  and credential.get("writable", {}).get(s.identity) == str(s.volume)]
+        if len(owners) != 1:
+            return False
+        owner = owners[0]
+        personal = external_personal(credential, owner.identity, catalog.port_id, catalog.variant)
+        with volume_path(owner.volume, owner.mount_id, ()):
+            pass
+
+        def owner_live():
+            try:
+                with volume_path(owner.volume, owner.mount_id, ()):
+                    return True
+            except (OSError, ValueError, RuntimeError):
+                return False
+
+        def guard():
+            pilot = getattr(platform, "download_pilot", None)
+            return owner_live() and (pilot is None or (not pilot.finished and pilot.bridge_used
+                                         and pilot.owner.admission.phase == "GAME"))
+
+        pinned = explicit_view(self.client, self.pinned, catalog, navigation, target)
+        if pinned is None:
+            return False
+        selection = Selection.bind(catalog, navigation, pinned, target, self.client.clock())
+        candidate = CloudNativeSession.discover_candidate(platform.root, self.client, self.journal,
+                         selection, admission_guard=guard, state_owner=personal, enabled=True)
+        if candidate is None:
+            return False
+        self.native_pinned = pinned
+        self.native_candidate = candidate
+        self.native_catalog = catalog
+        self.native_owner = personal
+        self.native_guard = guard
+        token = hashlib.sha256(selection.identity.encode()).hexdigest()
+        self.tokens[token] = ("ports", selection.game)
+        navigation.native_admitted = selection.game
+        navigation.native_owner_live = owner_live
+        # The existing USB admission still owns priority. A LOCAL copy can
+        # enter this mixed session only with the same external archive.
+        from native_session import NativeSession
+        if getattr(platform, "native_session", None) is None:
+            local = NativeSession.discover(platform.root)
+            if local is not None and local.variant == catalog.variant:
+                local.external_owner = personal
+                platform.native_session = local
+        return True
+
+    def play_native(self, platform, game, *, report, cancelled):
+        from native_mixed import Selection
+        from native_session import CloudNativeSession
+        if not hasattr(self, "native_candidate") or self.navigation.native_admitted != game:
+            return False
+        # The stable token cannot bypass a still-admitted higher priority copy.
+        local = getattr(platform, "native_session", None)
+        if local is not None and local.variant == self.native_candidate.variant:
+            try:
+                local.content.verify(local.content_snapshot)
+            except (OSError, ValueError, RuntimeError):
+                pass
+            else:
+                return local.play(platform, self.native_catalog.port_id, local.variant,
+                                  report=report, cancelled=cancelled)
+            if local.usb_source is not None and self.native_guard():
+                from native_session import NativeSession
+                fallback = NativeSession.discover(platform.root)
+                if fallback is not None and fallback.variant == local.variant:
+                    fallback.external_owner = self.native_owner
+                    return fallback.play(platform, self.native_catalog.port_id, fallback.variant,
+                                         report=report, cancelled=cancelled)
+        selection = Selection.bind(self.native_catalog, self.navigation, self.native_pinned,
+                    (platform.root / "platform.txt").read_text().strip(), self.client.clock())
+        candidate = CloudNativeSession.discover_candidate(platform.root, self.client, self.journal,
+                       selection, admission_guard=self.native_guard, state_owner=self.native_owner, enabled=True)
+        if candidate is None:
+            return False
+        return candidate.play_candidate(platform, report=report, cancelled=cancelled)
+
     @contextlib.contextmanager
     def projection(self):
         if self.navigation is not None:
@@ -400,6 +491,8 @@ class Session:
     def play(self, platform, system, game, *, report=lambda *_: None, cancelled=lambda: False):
         if self.journal.state.get("mixed_reservation"):
             raise ProtocolError("Hay una reserva Cloud pendiente")
+        if system == "ports":
+            return self.play_native(platform, game, report=report, cancelled=cancelled)
         if system not in (set(FORMATS) | set(self.pinned.platforms) if self.remote else {"gba"}):
             return False
         try:

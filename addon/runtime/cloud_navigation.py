@@ -26,6 +26,8 @@ class Navigation:
         self.command = command
         self.media_ro = False
         self.native_binding = None
+        self.authenticated_native = None
+        self.native_admitted = None
         if response.get("version") != VERSION or response.get("result") != "OK":
             raise ProtocolError("Vista de navegación Cloud no disponible")
         if response.get("storage") not in {"OFFLINE", "MOUNT_UNAVAILABLE", "UNVERIFIED"}:
@@ -82,7 +84,9 @@ class Navigation:
         from native_library import bind_catalog
         self.native_binding = None
         if any(row["platform"] == "ports" and row["format"] == "native" for row in self.games.values()):
-            self.native_binding = bind_catalog(self, self.native_catalog(gateway))
+            catalog = self.native_catalog(gateway)
+            self.native_binding = bind_catalog(self, catalog)
+            self.authenticated_native = catalog
         return self
 
     def resolve(self, client, pinned, system, game):
@@ -162,8 +166,8 @@ class Navigation:
                     reason = "juego no habilitado en esta sesión"
                 status = reason
             if system == "ports" and row["format"] == "native":
-                strategy = None
-                status = "Port nativo Cloud · pendiente de homologación"
+                strategy = ("REMOTE_READ" if can_resolve and self.native_admitted == game else None)
+                status = "" if strategy else "Port nativo Cloud · pendiente de homologación"
             systems.setdefault(system, {})[game] = {
                 "title": row["title"], "status": status,
                 "metadata": metadata, "availability": "UNVERIFIED",

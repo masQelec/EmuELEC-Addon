@@ -64,6 +64,39 @@ class R29Package(unittest.TestCase):
                 self.assertEqual(result.read(r29.ROOT+"/runtime/play_history.py"), b"history")
                 self.assertEqual(result.read(r29.ROOT+"/bin/resources/masqelec-menu/circle.svg"), b"<svg/>")
 
+    def test_native_launcher_overlay_only_changes_launcher_and_receipt(self):
+        import struct
+        from native_runtime import LAUNCHER, RECEIPT, ENGINE
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            records = {}
+            pkg.install_data(folder,records,LAUNCHER,b"old launcher")
+            pkg.install_data(folder,records,ENGINE,b"preserved engine")
+            receipt = {"schema":"emuelec-native-runtime/2","platform":"ng",
+                       "files":dict(records)}
+            pkg.install_data(folder,records,RECEIPT,json.dumps(receipt).encode())
+            registry = {"sha256":dict(records)}
+            before = dict(records)
+            launcher = folder/"new"
+            data = bytearray(120)
+            data[:7] = b"\x7fELF\x02\x01\x01"
+            struct.pack_into("<HH",data,16,2,183)
+            struct.pack_into("<Q",data,32,64)
+            struct.pack_into("<HH",data,54,56,1)
+            struct.pack_into("<I",data,64,1)
+            data.extend(b"R26_N23_NATIVE_ATTACH_V1 R26_N23_EXTERNAL_STATE_V1")
+            launcher.write_bytes(data)
+            with self.assertRaises(ValueError):
+                r29.replace_native_launcher(folder,records,registry,"ne",launcher,pkg.sha(launcher))
+            with self.assertRaises(ValueError):
+                r29.replace_native_launcher(folder,records,registry,"ng",launcher,"0"*64)
+            changed = r29.replace_native_launcher(folder,records,registry,"ng",launcher,pkg.sha(launcher))
+            self.assertEqual(changed,{LAUNCHER,RECEIPT})
+            self.assertEqual(records[ENGINE],before[ENGINE])
+            self.assertEqual((folder/ENGINE).read_bytes(),b"preserved engine")
+            self.assertEqual(registry["sha256"],records)
+            self.assertEqual(json.loads((folder/RECEIPT).read_bytes())["files"][LAUNCHER],records[LAUNCHER])
+
     def test_rejects_unknown_base_before_output(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)

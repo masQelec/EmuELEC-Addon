@@ -1151,3 +1151,27 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   builds still required. No package, installation or production change.
 - Details, limits, Ubuntu commands and Cloud ACK:
   docs/R26-N23-E3-A2-ACK-CLOUD.md.
+
+### R26-N23-E3-B (experimental G10 source candidate, 1.0.44)
+
+- Frozen Cloud 9b9244a inspected at the real Git tree. Root-owned mixed
+  consumer negotiates native-tree/1 and G8C explicit view without replacing
+  the ordinary extended pin. Same journal, game unit, attach and recovery
+  barriers; experimental route uses admitted external owner only.
+- Stable native token routes through root USB > LOCAL > Cloud verification
+  within the admitted mixed session. The existing A2 UI and personal overlay
+  are unchanged. Exactly one writable external save owner is required;
+  multiple owners or disconnected owner fail closed. No legacy save
+  migration or new in-place insertion; standalone LOCAL behavior unchanged.
+- Auxiliary launcher-only repackage opt-in, preserves accredited Galaxy
+  engine/private runtime and all unrelated base bytes. Ubuntu recipe:
+  `bash tools/prepare-r26-n23-e3-b.sh` (see required SDK variables).
+- Local full regression: 660 run, 627 pass, 16 skips, 1 failure, 16 errors;
+  fresh dcf3be4 baseline 655 run with the identical failing/error test names
+  and skips. All five added tests pass; no claim of full Ubuntu PASS.
+  Directed N23 45 (including exact async cancel), downloads 154 (2 skips),
+  R29 38, native USB 9. Real target launcher/ZIP and NG physical validation
+  remain pending. No new grants on NE; no native downloads, catalogue
+  activation, device changes, new branch, Cloud writes or production release.
+- Technical ACK, conditions, reproducible candidate and rollback:
+  [R26-N23-E3-B-ACK-CLOUD.md](R26-N23-E3-B-ACK-CLOUD.md).

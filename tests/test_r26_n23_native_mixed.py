@@ -97,6 +97,109 @@ class Contract(unittest.TestCase):
         j.write.side_effect = lambda phase, **values: j.state.update(phase=phase,**values)
         return j
 
+    def g8c_view(self):
+        programs = {"nes": {"gc-" + "a"*32: dict(metadata={"title":"ROM"},images={},
+                    format="nes",romset=None,content_set=False,strategy="REMOTE_READ",
+                    availability="UNVERIFIED")}}
+        ordinary = PinnedView(LIBRARY,self.nav.generation,1000,programs,"UNVERIFIED",True)
+        rows = deepcopy(programs)
+        rows["ports"] = {self.game:{**self.pinned.platforms["ports"][self.game],
+                                    "metadata":{"title":"Fixture"},"images":{}}}
+        body = dict(library=LIBRARY,generation=self.nav.generation,platforms=rows)
+        result = dict(version=VERSION,result="OK",boot=BOOT,session=SESSION,
+                      extensions=[nm.EXTENSION],**body,digest=sha(canonical(body)),
+                      expires_at=1000,storage="UNVERIFIED")
+        return ordinary, result
+
+    def test_g8c_wire_explicit_view_and_ordinary_pin(self):
+        from gaming_mixed import Mixed
+        import json
+        ordinary, reply = self.g8c_view()
+        calls = []
+        def exchange(raw, timeout):
+            request = json.loads(raw)
+            calls.append(request)
+            return canonical(self.caps() if request["operation"] == "capabilities" else reply)
+        mixed = Mixed(exchange, BOOT, SESSION, clock=lambda: 10)
+        mixed.direct_content = mixed.arcade_cache = True
+        pinned = nm.explicit_view(mixed,ordinary,self.catalog,self.nav,"Amlogic-ng.arm")
+        self.assertIn(self.game,pinned.platforms["ports"])
+        self.assertEqual(calls, [
+            {"version":VERSION,"operation":"capabilities","extensions":[nm.EXTENSION]},
+            {"version":VERSION,"operation":"view","extensions":[nm.EXTENSION],
+             "boot":BOOT,"session":SESSION}])
+        self.assertNotIn("ports",ordinary.platforms)
+        self.assertTrue(mixed.arcade_cache)
+
+    def test_g8c_reject_mutated_pin_and_no_grant(self):
+        ordinary, response = self.g8c_view()
+        for change in ({"boot":SESSION},{"expires_at":999},{"digest":"a"*64},
+                       {"extensions":[]},{"result":"BLOCKED"}):
+            client = self.client([self.caps(),dict(response,**change)])
+            client.direct_content = True
+            with self.assertRaises(ProtocolError):
+                nm.explicit_view(client,ordinary,self.catalog,self.nav,"Amlogic-ng.arm")
+        client = self.client([dict(result="BLOCKED")])
+        client.direct_content = True
+        self.assertIsNone(nm.explicit_view(client,ordinary,self.catalog,self.nav,"Amlogic-ng.arm"))
+        self.assertEqual(client.call.call_count,1)
+        client.direct_content = False
+        self.assertIsNone(nm.explicit_view(client,ordinary,self.catalog,self.nav,"Amlogic-ng.arm"))
+
+    def test_session_native_admission_routes_stable_token(self):
+        from gaming_session import Session
+        from dispatcher import select, key_for
+        from library import combine
+        from native_library import bind_catalog, unify
+        from types import SimpleNamespace
+        import hashlib
+        ordinary, response = self.g8c_view()
+        client = self.client([self.caps(),response])
+        client.direct_content = True
+        client.preparation = ("REMOTE_READ",)
+        self.nav.native_binding = bind_catalog(self.nav,self.catalog)
+        self.nav.authenticated_native = self.catalog
+        session = Session(client,ordinary,self.journal(),navigation=self.nav,engine_records={})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"platform.txt").write_text("Amlogic-ng.arm")
+            owner = SimpleNamespace(identity="usb-fixture",volume=root,mount_id=9)
+            credential = {"secret":"secret","writable":{"usb-fixture":str(root)}}
+            platform = SimpleNamespace(root=root,native_session=None,download_pilot=None)
+            self.assertFalse(session.admit_native(platform,(),credential))
+            candidate = Mock(variant=VARIANT)
+            with patch("usb_persistence.volume_path",return_value=contextmanager(lambda: iter([None]))()), \
+                 patch.object(native_session.CloudNativeSession,"discover_candidate",return_value=candidate), \
+                 patch.object(native_session.NativeSession,"discover",return_value=None):
+                self.assertTrue(session.admit_native(platform,(owner,),credential))
+            token = hashlib.sha256(self.selection.identity.encode()).hexdigest()
+            self.assertEqual(session.tokens[token],("ports",self.game))
+            document,_ = self.nav.document(root,can_resolve=True,remote=True,allowed=set(session.tokens),pinned=ordinary)
+            view = SimpleNamespace(library=LIBRARY,directory=root,systems={k:{"games":v} for k,v in document["systems"].items()})
+            entries = unify(combine((),cloud=view))
+            row = select(entries,token,mixed=True)
+            self.assertTrue(row.available)
+            self.assertEqual(key_for(row),token)
+            with patch.object(native_session.CloudNativeSession,"discover_candidate",return_value=candidate):
+                candidate.play_candidate.return_value = True
+                self.assertTrue(session.play(platform,"ports",self.game))
+                candidate.play_candidate.assert_called_once()
+
+    def test_g10_async_cancel_waits_for_exact_terminal(self):
+        j = self.journal()
+        client = self.client([self.caps(),self.reply("PREPARING"),
+                              self.reply("BLOCKED",reason="NATIVE_RECOVERY_PENDING"),
+                              self.reply("CANCELLED")])
+        r = nm.Reservation(client,j,self.selection)
+        self.assertEqual(r.prepare(),"PREPARING")
+        with patch("gaming_session.exited"),patch("gaming_session.clear_handoff"), \
+             patch.object(nm,"absent"),patch.object(nm.time,"sleep"):
+            r.retire(Mock(),operation="cancel")
+        self.assertEqual(r.phase,"RETIRED")
+        self.assertIsNone(j.state["mixed_reservation"])
+        self.assertEqual([x.args[0] for x in client.call.call_args_list],
+                         ["capabilities","prepare","cancel","cancel"])
+
     def test_exact_signed_selection_and_local_target(self):
         self.assertEqual(self.selection.identity,native_identity(GALAXY_ID,VARIANT))
         self.assertEqual(self.selection.game,self.game)
@@ -115,7 +218,8 @@ class Contract(unittest.TestCase):
         # Existing production ROM selector still explicitly refuses ports.
         with self.assertRaises(ProtocolError):
             self.pinned.selection("ports",self.game,10)
-        self.assertFalse(native_session.CLOUD_NATIVE_ENABLED)
+        self.assertIsNone(native_session.CloudNativeSession.discover_candidate(
+            None,None,None,self.selection,admission_guard=lambda: False))
 
     def test_no_grant_and_malformed_grant(self):
         for response in (dict(result="BLOCKED"),dict(result="OK",extensions=[])):
@@ -279,7 +383,7 @@ class Contract(unittest.TestCase):
                                          "usb-fixture", GALAXY_ID, VARIANT)
             candidate=native_session.CloudNativeSession(client,j,self.selection,(tree,snapshot),admission_guard=guard,state_owner=personal)
             missing=native_session.CloudNativeSession(client,j,self.selection,(tree,snapshot),admission_guard=guard)
-            with patch.object(native_session,"CLOUD_NATIVE_ENABLED",True), self.assertRaises(PermissionError):
+            with patch.object(missing,"enabled",True), self.assertRaises(PermissionError):
                 missing.play_candidate(platform)
             client.call.assert_not_called()
             self.assertFalse(candidate.play_candidate(platform))
@@ -297,7 +401,7 @@ class Contract(unittest.TestCase):
                 yield Mock()
 
             gate=lambda platform,listener,authorize:authorize()
-            with patch.object(native_session,"CLOUD_NATIVE_ENABLED",True), \
+            with patch.object(candidate,"enabled",True), \
                  patch.object(native_session,"cloud_projection",side_effect=projection), \
                  patch.object(native_session.socket,"socket",side_effect=lambda *_:listener()), \
                  patch.object(Path,"chmod"), \

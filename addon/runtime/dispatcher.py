@@ -89,7 +89,7 @@ def select(entries, token, *, mixed=False):
     for entry in entries:
         if key_for(entry) != token:
             continue
-        if entry.key.startswith("np-") and entry.source == "cloud":
+        if entry.key.startswith("np-") and entry.source == "cloud" and not cloud_launchable(entry):
             raise ValueError("NATIVE_CLOUD_HOLD")
         if entry.source == "cloud" and mixed:
             return entry
@@ -870,6 +870,10 @@ def main():
                            runtime_dir=run_dir if action == "prepare" else None, stable=True)
         if native is not None:
             entries = (*entries, native)
+    # Snapshot exact native grant before de-duplication, so the stable marker
+    # reaches the root route even if a previously preferred USB tree disappears.
+    native_routes = {key_for(row) for row in entries if row.key.startswith("np-")
+                     and row.source == "cloud" and row.strategy == "REMOTE_READ"}
     entries = unify(entries)
     if admitted == "USB" and not entries and action == "preflight":
         raise ValueError("No matching admitted library")
@@ -968,6 +972,9 @@ def main():
             confirm_route(usb_credential, key_for(logical), token)
     from ram_budget import require_space
     require_space(run_dir, 32 * 1024 * 1024)
+    if token in native_routes:
+        from gaming_catalog import launch_selection
+        return completed_game(home, logical, launch_selection(token))
     if entry.source == "cloud":
         if not cloud_launchable(entry):
             raise ValueError("Este juego Cloud aún no está disponible para ejecución")

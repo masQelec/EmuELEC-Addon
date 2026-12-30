@@ -44,7 +44,34 @@ def source_files(arch):
         yield name, data, int(mode, 8) & 0o777
 
 
-def repackage(base, output, arch, frontend_build, es_source, theme_zip):
+def replace_native_launcher(out, records, registry, arch, path, digest):
+    """Update only the auxiliary launcher and its existing authenticated receipt."""
+    from native_runtime_overlay import read_checked, static_arm64
+    from native_runtime import LAUNCHER, RECEIPT, ENGINE
+    if arch != "ng" or not all(n in records for n in (LAUNCHER, RECEIPT, ENGINE)):
+        raise ValueError("An accredited packaged NG native runtime is required")
+    receipt = json.loads((out / RECEIPT).read_bytes())
+    if (receipt.get("schema") != "emuelec-native-runtime/2" or receipt.get("platform") != "ng"
+            or any(records.get(n) != h for n,h in receipt["files"].items())
+            or not all(n in receipt["files"] for n in (LAUNCHER, ENGINE))):
+        raise ValueError("Invalid base native receipt")
+    data = read_checked(path.absolute(), digest)
+    static_arm64(data)
+    if not all(marker in data for marker in (b"R26_N23_NATIVE_ATTACH_V1", b"R26_N23_EXTERNAL_STATE_V1")):
+        raise ValueError("Launcher lacks the native attach and external-state gates")
+    pkg.install_data(out, records, LAUNCHER, data)
+    (out / LAUNCHER).chmod(0o755)
+    receipt["files"][LAUNCHER] = records[LAUNCHER]
+    pkg.install_data(out, records, RECEIPT, (json.dumps(receipt, sort_keys=True, indent=2) + "\n").encode())
+    for name in (LAUNCHER, RECEIPT):
+        if name in registry["sha256"]:
+            registry["sha256"][name] = records[name]
+    return {LAUNCHER, RECEIPT}
+
+
+def repackage(base, output, arch, frontend_build, es_source, theme_zip, *, native_launcher=None, native_launcher_sha256=None):
+    if (native_launcher is None) != (native_launcher_sha256 is None) or (native_launcher is not None and arch != "ng"):
+        raise ValueError("NG launcher and SHA256 must be supplied together")
     version, digest = BASES[arch]
     if pkg.sha(base) != digest:
         raise ValueError("Base ZIP does not match preserved build evidence")
@@ -110,6 +137,8 @@ def repackage(base, output, arch, frontend_build, es_source, theme_zip):
     (out / "bin/emulationstation").chmod(0o755)
     if "bin/emulationstation" in original_engines:
         registry["sha256"]["bin/emulationstation"] = records["bin/emulationstation"]
+    if native_launcher is not None:
+        changed.update(replace_native_launcher(out, records, registry, arch, native_launcher, native_launcher_sha256))
     pkg.install_data(out, records, "engines.json", (json.dumps(registry, sort_keys=True) + "\n").encode())
     for name, data in (*locales.items(), *theme.items()):
         if name in original_engines:
@@ -139,8 +168,11 @@ def main():
     parser.add_argument("--frontend-build", required=True, type=Path)
     parser.add_argument("--es-source", required=True, type=Path)
     parser.add_argument("--iconic-theme", required=True, type=Path)
+    parser.add_argument("--native-launcher", type=Path)
+    parser.add_argument("--native-launcher-sha256")
     args = parser.parse_args()
-    repackage(args.base, args.output, args.arch, args.frontend_build, args.es_source, args.iconic_theme)
+    repackage(args.base, args.output, args.arch, args.frontend_build, args.es_source, args.iconic_theme,
+              native_launcher=args.native_launcher, native_launcher_sha256=args.native_launcher_sha256)
 
 
 if __name__ == "__main__":
