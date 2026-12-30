@@ -1131,3 +1131,23 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
 - Source-only stage and Ubuntu commands/ACK: docs/R26-N23-E3-A1-ACK-CLOUD.md.
   No target binary, device, production publication, native execution grant
   or native download grant. Preserve existing base packages and NE policy.
+
+### R26-N23-E3-A2 (live identity candidate 1.0.44 / HOLD)
+
+- Reviewed Cloud G8B and latest G8C fca237c1; accept explicit native
+  view proposal for E3-B joint fixtures, no capability grant.
+- Existing FileData origin changes on UI thread via bounded root-owned
+  storage view; no automatic ES restart on completed ordinary download.
+  Real launch resolves fresh aliases and re-proves after writer drain.
+  Signed native fallback is metadata-only. Cursor, logical identity and
+  personal overlay retained; arbitrary live insertion and legacy
+  collection migration remain outstanding.
+- External-state requirement fences ordinary completed-alias Cloud
+  launches when the USB route cannot be used; no second internal save.
+  Independent owner selection/staging and legacy save migration pending.
+- Directed N23 41 PASS; downloads 154 run (2 skip); R29 37 PASS.
+  Full local 655 run, 16 skips, 1 failure, 16 errors; same failing
+  test names as A1 local baseline. Ubuntu full suite and NG/NE C++
+  builds still required. No package, installation or production change.
+- Details, limits, Ubuntu commands and Cloud ACK:
+  docs/R26-N23-E3-A2-ACK-CLOUD.md.

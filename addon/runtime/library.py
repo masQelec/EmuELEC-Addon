@@ -42,6 +42,7 @@ class Entry:
     cloud_status: str = ""
     launch_key: str = ""
     native_owner: str = ""
+    display_source: str = ""
 
 
 def replace_game(entries, previous, replacement):

@@ -1,0 +1,120 @@
+--- a/es-app/src/guis/R29StorageView.h
++++ b/es-app/src/guis/R29StorageView.h
+@@ -91,11 +91,17 @@
+ 
+     struct JobAction { std::string id; bool held; };
+ 
++    struct Origin
++    {
++        std::string system, token, source, status;
++    };
++
+     struct Indicators
+     {
+         std::map<std::string, int> games;
+         std::map<std::string, std::vector<JobAction>> controls;
+         int activity = 0;
++        std::vector<Origin> origins;
+     };
+ 
+     inline const Indicators& indicators()
+@@ -121,6 +127,19 @@
+         if (snapshot.attribute("version").as_int() != 1 || observed <= 0 ||
+             observed > wall || wall - observed > 30 ||
+             std::string(snapshot.attribute("status").as_string()) != "ok") return result;
++        static const std::regex platform("[a-z0-9_-]{1,32}");
++        static const std::regex marker("[0-9a-f]{64}");
++        for (auto origin : snapshot.children("origin"))
++        {
++            Origin row{origin.attribute("system").as_string(), origin.attribute("token").as_string(),
++                origin.attribute("source").as_string(), origin.attribute("status").as_string()};
++            if (result.origins.size() >= 129 || !std::regex_match(row.system, platform) ||
++                !std::regex_match(row.token, marker) ||
++                !((row.source == "usb" && row.status.empty()) ||
++                  (row.source == "cloud" && (row.status.empty() || row.status == "native-hold"))))
++                continue;
++            result.origins.push_back(row);
++        }
+         for (auto job : snapshot.children("job"))
+         {
+             const std::string phase = job.attribute("phase").as_string();
+@@ -140,6 +159,25 @@
+         return result;
+     }
+ 
++    inline bool applyOrigin(FileData* game, const Origin& row)
++    {
++        if (!game || game->getType() != GAME || token(game) != row.token)
++            return false;
++        auto* source = game->getSourceFileData();
++        if (!source || source->getPath() != std::string(std::getenv("MASQELEC_CATALOG")) +
++                "/" + row.system + "/" + row.token + ".game")
++            return false;
++        const auto previous = source->getMetadata(MetaDataId::MasqelecSource);
++        if (previous != "cloud" && previous != "usb") return false;
++        if (previous == row.source) return false;
++        // Never change the marker, name, collections, play history or cursor.
++        source->setMetadata(MetaDataId::MasqelecSource, row.source);
++        if (row.system == "ports")
++            source->setMetadata(MetaDataId::MasqelecStatus, row.status == "native-hold" ?
++                "Port nativo Cloud · pendiente de homologación" : "");
++        return true;
++    }
++
+     inline std::string rowIcon(FileData* game)
+     {
+         if (!cloud(game)) return "";
+--- a/es-app/src/views/ViewController.cpp
++++ b/es-app/src/views/ViewController.cpp
+@@ -1040,27 +1040,41 @@
+ 		playViewTransition(false); 
+ 	}
+ 
+-    // Only at an idle, top-level catalog view; no live gamelist mutation.
+-    if (std::getenv("MASQELEC_R29_GENERATION"))
++    // Existing source markers are stable across a verified USB/Cloud change.
++    // Apply the hint on the UI thread, not in the host's storage worker.
++    if (std::getenv("MASQELEC_CATALOG"))
+     {
+         static Uint32 checkedR29 = 0;
+         const auto nowR29 = SDL_GetTicks();
+-        if (nowR29 - checkedR29 >= 2000 && !mLockInput && !GuiComponent::isLaunchTransitionRunning
++        if (nowR29 - checkedR29 >= 1000 && !mLockInput && !GuiComponent::isLaunchTransitionRunning
+             && mWindow->peekGui() == this && !ThreadedScraper::isRunning() && !ThreadedHasher::isRunning())
+         {
+             checkedR29 = nowR29;
+-            if (R29StorageView::completionChanged())
++            for (const auto& origin : R29StorageView::indicators().origins)
+             {
+-                std::string selected;
+-                if (getViewMode() == GAME_LIST)
+-                    if (auto* system = getSelectedSystem())
+-                        selected = R29StorageView::token(getGameListView(system)->getCursor());
+-                R29StorageView::reload(mWindow, selected);
+-                return;
++                for (auto* system : SystemData::sSystemVector)
++                {
++                    if (system->getName() != origin.system) continue;
++                    auto* game = system->getRootFolder()->FindByPath(
++                        std::string(std::getenv("MASQELEC_CATALOG")) + "/" +
++                        origin.system + "/" + origin.token + ".game");
++                    if (!R29StorageView::applyOrigin(game, origin)) break;
++                    // Reacquire the view after notification: a view may switch
++                    // layout on FILE_METADATA_CHANGED. The FileData is retained.
++                    auto* selectedSystem = getViewMode() == GAME_LIST ? getSelectedSystem() : nullptr;
++                    auto* cursor = selectedSystem ? getGameListView(selectedSystem)->getCursor() : nullptr;
++                    const std::string cursorPath = cursor && !cursor->isPlaceHolder() ? cursor->getPath() : "";
++                    onFileChanged(game, FILE_METADATA_CHANGED);
++                    if (selectedSystem && !cursorPath.empty())
++                        if (auto* restored = selectedSystem->getRootFolder()->FindByPath(cursorPath))
++                            getGameListView(selectedSystem)->setCursor(restored);
++                    break;
++                }
+             }
+         }
+     }
+ 
++
+ 	if (C13Native::configuredPath("MASQELEC_C13_CLIENT_VIEW"))
+ 	{
+ 		static std::string loaded;

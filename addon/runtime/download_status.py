@@ -22,7 +22,7 @@ def completion_generation(downloads):
     return hashlib.sha256("\n".join(complete).encode("ascii")).hexdigest()
 
 
-def document(snapshot, *, observed, downloads=None, permitted=None, unavailable="unavailable"):
+def document(snapshot, *, observed, downloads=None, permitted=None, unavailable="unavailable", origins=()):
     """No mount paths, device nodes, credentials or installation authority."""
     if unavailable not in {"unavailable", "disabled", "usb-required"}:
         raise ValueError("Invalid conservative download state")
@@ -70,6 +70,13 @@ def document(snapshot, *, observed, downloads=None, permitted=None, unavailable=
                            phase=job["phase"],title=job.get("title", ""),total=str(job["total_bytes"]),done=str(job["done_bytes"]),
                            held="1" if job["held"] else "0",
                            cancel_requested="1" if job["cancel_requested"] else "0")
+    if snapshot is not None:
+        from live_origin import origin_row
+        rows = (*origins, *((downloads or {}).get("origins", ())))
+        if len(rows) > 129:
+            raise ValueError("Too many live origin hints")
+        for row in rows:
+            XML.SubElement(root, "origin", **origin_row(**row))
     raw = XML.tostring(root, encoding="utf-8")
     if len(raw) > MAX_DOCUMENT:
         raise ValueError("Storage status exceeds limit")
@@ -90,7 +97,7 @@ def publish(path, raw):
 
 
 def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, downloads=None, permitted=None,
-            unavailable="unavailable"):
+            unavailable="unavailable", origins=None):
     inventory, inventory_at = None, float("-inf")
     while not done.is_set():
         # Stamp at the START of observation, not after a slow device probe.
@@ -101,7 +108,7 @@ def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, download
                 inventory = observe()
             raw = document(inventory, observed=observed,
                            downloads=downloads() if downloads is not None else None, permitted=permitted,
-                           unavailable=unavailable)
+                           unavailable=unavailable, origins=origins() if origins else ())
         except (OSError, ValueError, RuntimeError):
             inventory = None
             raw = document(None, observed=observed)
@@ -117,7 +124,7 @@ def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, download
 
 @contextmanager
 def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=None, permitted=None,
-                   unavailable="unavailable"):
+                   unavailable="unavailable", origins=None):
     """Use a single existing supervisor thread; never mount or write USB.
 
     A slow/broken USB probe cannot delay frontend startup or session teardown.
@@ -131,7 +138,7 @@ def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=N
         publish(path, document(None, observed=int(time.time())))
         directory.chmod(0o755)
         done = Event()
-        worker = Thread(target=refresh, args=(path, observe, done), kwargs={"downloads":downloads,"permitted":permitted,"unavailable":unavailable}, daemon=True)
+        worker = Thread(target=refresh, args=(path, observe, done), kwargs={"downloads":downloads,"permitted":permitted,"unavailable":unavailable,"origins":origins}, daemon=True)
         worker.start()
         try:
             yield path

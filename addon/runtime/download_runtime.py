@@ -128,6 +128,10 @@ class Pilot:
         self.pending = None
         self.bridge_used = False
         self.finished = False
+        self.live_sources = None
+        self.live_cache = {}
+        self.live_cursor = 0
+        self.live_closed = False
         from gaming_session import token_for
         self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
                        for game, row in navigation.games.items()
@@ -142,7 +146,122 @@ class Pilot:
             title = row.get("title", "")
             token = token_for(job["library"], row["platform"], job["game"]) if row.get("platform") else ""
             rows.append(dict(job, token=token, title=title[:160] if isinstance(title, str) else ""))
-        return dict(snapshot, jobs=tuple(rows))
+        origins = self.live_origins() if self.live_sources is not None else ()
+        return dict(snapshot, jobs=tuple(rows), origins=origins)
+
+    def live_origins(self):
+        """Read-only proof of the affected completed job, on storage worker.
+
+        The cache is presentation only. The dispatcher repeats the proof
+        through the existing broker when the renderer has stopped.
+        """
+        from download_personal import token_for_key, prove
+        from download_transfer import Transfer
+        from download_host import Destination
+        from library import Entry, file_under
+        from live_origin import origin_row
+        def admitted():
+            return (not self.finished and not self.live_closed and self.renderer is not None
+                    and self.pending is None and self.claim is None
+                    and self.owner.admission.phase == "BROWSING")
+        if not admitted():
+            return ()
+        available = {source.identity: source for source in self.live_sources()}
+        jobs = tuple(reversed(self.owner.queue.snapshot()))
+        if jobs:
+            offset = self.live_cursor % len(jobs)
+            jobs = jobs[offset:] + jobs[:offset]
+            self.live_cursor += 1
+        result = {}
+        active = set()
+        budget = 1
+        deadline = time.monotonic() + 18
+        def guard():
+            if not admitted() or time.monotonic() >= deadline:
+                raise TimeoutError("Live origin proof interrupted")
+        def fingerprint(source, members):
+            # Cache only hints, not authority. Changes to any dependency
+            # invalidate the hint; no whole-library walk.
+            root = source.volume
+            stamps = []
+            for path in members:
+                guard()
+                info = file_under(root, path).lstat()
+                stamps.append((info.st_dev, info.st_ino, info.st_size,
+                               info.st_mtime_ns, info.st_ctime_ns))
+            return source, tuple(stamps)
+        for job in jobs:
+            row = self.navigation.games.get(job.game, {})
+            system = row.get("platform")
+            if (job.phase != "COMPLETE" or job.library != self.navigation.library
+                    or row.get("resource_revision") != job.revision
+                    or system is None or system == "ports"):
+                continue
+            remote = token_for_key(f"{job.library}:{system}:{job.game}")
+            active.add(job.transfer_id)
+            source = available.get("usb-" + job.usb_uuid)
+            current = self.live_cache.get(job.transfer_id)
+            if source is not None and not source.readonly:
+                try:
+                    if current is None or current[1] != fingerprint(source, current[0]):
+                        self.live_cache.pop(job.transfer_id, None)
+                        current = None
+                        if budget:
+                            budget -= 1
+                            access = self.owner.adapter.store.wire_access(job)
+                            transfer = Transfer(self.owner.adapter.client, job,
+                                                lambda kind: access(kind),
+                                                key_reader=self.owner.adapter.key_reader)
+                            plan = transfer.manifest.plan
+                            if plan.system != system:
+                                raise ValueError("Live origin platform mismatch")
+                            directory = source.system_directory(system) / plan.directory
+                            path = directory / plan.entrypoint
+                            members = tuple(directory / item.path for item in plan.files)
+                            before = fingerprint(source, members)
+                            entry = Entry(f"{source.identity}:{path.relative_to(source.roms).as_posix()}",
+                                          system, "", source.identity, path, "LOCAL", True)
+                            dest = Destination(self.observe, job.usb_uuid)
+                            try:
+                                proof = prove(transfer.manifest, entry, source, dest.fd,
+                                              revalidate=dest.inspect, key_reader=self.owner.adapter.key_reader,
+                                              checkpoint=guard)
+                                if (token_for_key(proof.remote_key) != remote
+                                        or before != fingerprint(source, members)):
+                                    raise ValueError("Live origin changed")
+                            finally:
+                                dest.close()
+                            current = members, before
+                            self.live_cache[job.transfer_id] = current
+                except (OSError, ValueError, RuntimeError, KeyError):
+                    self.live_cache.pop(job.transfer_id, None)
+                    current = None
+            else:
+                self.live_cache.pop(job.transfer_id, None)
+                current = None
+            if current is not None:
+                result[remote] = origin_row(system, remote, "usb")
+            else:
+                result.setdefault(remote, origin_row(system, remote, "cloud"))
+        self.live_cache = {key: value for key, value in self.live_cache.items() if key in active}
+        return tuple(result.values()) if admitted() else ()
+
+    def external_state_required(self, jobs):
+        """A completed matching download has an external state owner.
+
+        Do not silently fall back to a second internal Cloud save when its
+        external owner is absent. This is a conservative restriction, not a
+        USB content proof or a Cloud capability grant.
+        """
+        from gaming_session import token_for
+        result = set()
+        for job in jobs:
+            row = self.navigation.games.get(job.game, {})
+            if (job.phase == "COMPLETE" and job.library == self.navigation.library
+                    and row.get("resource_revision") == job.revision
+                    and row.get("platform") and row["platform"] != "ports"):
+                result.add(token_for(job.library, row["platform"], job.game))
+        return sorted(result)
 
     def tick(self):
         with self.lock:
@@ -248,6 +367,25 @@ class Pilot:
                 continue
         return result
 
+    def confirm_route(self, pid, remote, local, games, volumes):
+        """Re-prove just the selected redirect after the download drain."""
+        if (not isinstance(remote, str) or not TOKEN.fullmatch(remote)
+                or not isinstance(local, str) or not TOKEN.fullmatch(local)):
+            raise ValueError("Invalid live route identity")
+        with self.lock:
+            if (self.finished or self.bridge_used or self.owner.admission.phase != "GAME"
+                    or self.claim != (self.life.peer(pid, launch=True), local)
+                    or not self.life.game_exited() or not self.owner.adapter.quiet()):
+                raise PermissionError("Live route launch barrier missing")
+            from gaming_session import token_for
+            jobs = [job for job in self.owner.queue.snapshot()
+                    if job.library == self.navigation.library and job.game in self.navigation.games
+                    and token_for(job.library, self.navigation.games[job.game]["platform"], job.game) == remote]
+            entry = games.get(local)
+            if entry is None:
+                return False
+            return [remote, local] in self.catalog_aliases({local: entry}, volumes, jobs)
+
     def save_aliases(self, pid, token, games, volumes):
         from download_personal import verified_pairs
         with self.lock:
@@ -297,6 +435,7 @@ class Pilot:
             raise ValueError("Unknown download action")
 
     def finish(self):
+        self.live_closed = True
         with self.lock:
             if self.finished:
                 return
@@ -335,6 +474,8 @@ def session(platform, journal, protection):
                         folder=settings.get("usb_rom_root","roms"),
                         common_layout=settings.get("common_layout",False)) as owner:
             pilot = Pilot(owner,life,platform.navigation_view,observe)
+            from dispatcher import sources
+            pilot.live_sources = lambda: sources(settings, "USB", protection=protection)
             try:
                 yield pilot
             finally:
@@ -375,7 +516,7 @@ def library_capabilities(credential, *, refresh=False):
             frame(stream, {"op": "r29-library" if refresh else "r29-library-status",
                            "secret": credential["secret"]})
             reply = frame(stream, limit=32768)
-    if (set(reply) != {"writable", "completion", "aliases"} or not isinstance(reply["writable"], dict)
+    if (set(reply) != {"writable", "completion", "aliases", "external_state_required"} or not isinstance(reply["writable"], dict)
             or not isinstance(reply["completion"], str) or not TOKEN.fullmatch(reply["completion"])):
         raise PermissionError("USB library refresh rejected")
     aliases = reply["aliases"]
@@ -384,4 +525,23 @@ def library_capabilities(credential, *, refresh=False):
                    or not all(isinstance(value, str) and TOKEN.fullmatch(value) for value in pair)
                    for pair in aliases)):
         raise ValueError("Invalid catalog alias list")
-    return dict(credential, writable=reply["writable"], completion=reply["completion"], aliases=aliases)
+    external = reply["external_state_required"]
+    if (not isinstance(external, list) or len(external) > 128
+            or not all(isinstance(value, str) and TOKEN.fullmatch(value) for value in external)
+            or len(set(external)) != len(external)):
+        raise ValueError("Invalid external state owner list")
+    return dict(credential, writable=reply["writable"], completion=reply["completion"],
+                aliases=aliases, external_state_required=external)
+
+
+def confirm_route(credential, remote, local):
+    """Dispatcher-side confirmation cannot change the fenced launch token."""
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(30)
+        connection.connect(credential["socket"])
+        with connection.makefile("rwb") as stream:
+            frame(stream, {"op": "r29-route-confirm", "secret": credential["secret"],
+                           "remote": remote, "local": local})
+            reply = frame(stream)
+    if reply != {"ok": True}:
+        raise PermissionError("Verified USB game changed during launch")

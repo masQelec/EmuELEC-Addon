@@ -92,3 +92,28 @@ def persist(home, entries, runtime, key_for):
         if len(raw) > LIMIT or len(rows) > 85000:
             raise ValueError("Cloud personal metadata limit")
         durable_replace(store(home), raw)
+
+
+def adopt_verified(home, entries, aliases):
+    """Preserve existing USB personal fields under the proved stable marker.
+
+    No legacy data is removed. An existing Cloud record always wins; do
+    not guess conflict order from timestamps or rewrite the external disk.
+    """
+    from live_origin import pair, token
+    rows = load(home)
+    changed = False
+    for remote, local in aliases:
+        match = pair(entries, remote, local)
+        if not match or remote in rows:
+            continue
+        _, usb = match
+        fields = {k: v for k, v in usb.metadata if k in FIELDS and valid(k, v)}
+        if fields:
+            rows[token(match[0])] = fields
+            changed = True
+    if changed:
+        raw = json.dumps({"schema": 1, "games": rows}, separators=(",", ":")).encode()
+        if len(raw) > LIMIT or len(rows) > 85000:
+            raise ValueError("Cloud personal metadata limit")
+        durable_replace(store(home), raw)

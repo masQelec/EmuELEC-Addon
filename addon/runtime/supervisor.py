@@ -881,6 +881,8 @@ class Systemd:
                         storage_view = self.usb_service.enter_context(storage_status(
                             protection=protection,
                             downloads=self.download_pilot.snapshot if self.download_pilot is not None else None,
+                            origins=(lambda native=self.native_session: native.live_origin(self.navigation_view))
+                                if self.native_session is not None else None,
                             unavailable="disabled" if self.admitted_source == "USB" else "usb-required",
                             permitted=lambda uuid: not (self.source_preferences or {}).get("usb_uuids")
                                 or uuid in self.source_preferences["usb_uuids"]))
@@ -1112,7 +1114,7 @@ def verify_trusted_install(root, *, pilot=False):
             "download_install", "download_queue", "download_journal", "download_reservations",
             "download_recovery", "download_controller", "download_worker", "download_catalog",
             "download_protocol", "download_transfer", "download_task", "download_personal", "download_admission",
-            "download_host", "download_runtime", "cloud_signature", "native_cloud_catalog"))
+            "download_host", "download_runtime", "live_origin", "cloud_signature", "native_cloud_catalog"))
     for name in ("runtime/play_history.py", "runtime/graphics_policy.py", "runtime/vulkan_runtime.py", "runtime/pause_theme.py"):
         if (root / name).exists() or (root / name).is_symlink():
             paths.append(name)

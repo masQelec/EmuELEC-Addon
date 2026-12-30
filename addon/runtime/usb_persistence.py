@@ -231,6 +231,11 @@ class Broker:
         if isinstance(request.get("op"), str) and request["op"].startswith("r29-"):
             if self.download_pilot is None or peer_pid is None:
                 raise PermissionError("Download pilot unavailable")
+            if request["op"] == "r29-route-confirm":
+                if set(request) != {"op", "secret", "remote", "local"}:
+                    raise ValueError("Invalid live route request")
+                return frame(stream, {"ok": self.download_pilot.confirm_route(
+                    peer_pid, request["remote"], request["local"], self.games, self.volumes)})
             if request["op"] == "r29-save-aliases":
                 if set(request) != {"op", "secret", "token"}:
                     raise ValueError("Invalid save alias request")
@@ -252,7 +257,8 @@ class Broker:
                     from download_status import completion_generation
                     reply = {"writable": self.writable(),
                              "completion": completion_generation(download_snapshot),
-                             "aliases": getattr(self, "catalog_aliases", [])}
+                             "aliases": getattr(self, "catalog_aliases", []),
+                             "external_state_required": self.download_pilot.external_state_required(jobs)}
                     if len(json.dumps(reply).encode()) >= 32768:
                         raise ValueError("USB library exceeds credential limit")
                     return frame(stream, reply)

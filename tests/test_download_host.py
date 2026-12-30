@@ -109,10 +109,26 @@ class Host(unittest.TestCase):
             proof = pilot.catalog_aliases({key_for(entry):entry},{source.identity:(source,self.mount)}, host.queue.snapshot())
             self.assertEqual(len(proof),1)
             self.assertEqual(proof[0][1],key_for(entry))
+            pilot.renderer = (1, 1)
+            pilot.live_sources = lambda: (source,)
+            self.assertEqual(pilot.external_state_required(host.queue.snapshot()), [proof[0][0]])
+            live, = pilot.live_origins()
+            self.assertEqual(live["source"], "usb")
+            # An unchanged dependency closure is a display cache, not a
+            # second authorization or transfer.
+            with patch("download_personal.prove", side_effect=AssertionError("cache missed")):
+                self.assertEqual(pilot.live_origins(), (live,))
+            pilot.live_sources = lambda: ()
+            self.assertEqual(pilot.live_origins()[0]["source"], "cloud")
+            pilot.live_sources = lambda: (source,)
+            self.assertEqual(pilot.live_origins()[0]["source"], "usb")
             rom.write_bytes(b"x"*len(self.data))
             self.assertEqual(pilot.catalog_aliases({key_for(entry):entry},{source.identity:(source,self.mount)},host.queue.snapshot()),[])
+            self.assertEqual(pilot.live_origins()[0]["source"], "cloud")
             rom.write_bytes(self.data)
+            self.assertEqual(pilot.live_origins()[0]["source"], "usb")
             self.assertTrue(host.pause_for_launch())
+            self.assertEqual(pilot.live_origins(), ())
             self.assertIsNone(host.controller.step(ready_ids=[ident]))
             self.exited = False
             with self.assertRaises(PermissionError):

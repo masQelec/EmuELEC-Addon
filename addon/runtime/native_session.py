@@ -665,6 +665,20 @@ class NativeSession(Session):
         self.content.check_live()
         self.usb_credential = credential
 
+    def live_origin(self, navigation):
+        """Native UI hint only for an exact authenticated fallback identity."""
+        from live_origin import origin_row
+        from native_registry import native_identity
+        binding = getattr(navigation, "native_binding", None)
+        if self.usb_source is None or binding is None or binding[1] != (GALAXY_ID, self.variant):
+            return ()
+        marker = hashlib.sha256(native_identity(GALAXY_ID, self.variant).encode()).hexdigest()
+        try:
+            self.content.check_live()
+            return (origin_row("ports", marker, "usb"),)
+        except (OSError, ValueError, RuntimeError):
+            return (origin_row("ports", marker, "cloud", "native-hold"),)
+
     def personal(self):
         if self.usb_credential is None:
             raise PermissionError("Native USB persistence not admitted")

@@ -775,7 +775,7 @@ def projection(entries, run_dir, home, *, only=None):
                     metadata = {k: v for k, v in metadata.items() if k not in FIELDS}
                     metadata.update(personal.get(key_for(entry), {}))
                 if entry.source == "cloud":
-                    metadata["masqelecSource"] = "cloud"
+                    metadata["masqelecSource"] = entry.display_source or "cloud"
                     if entry.cloud_status:
                         metadata["masqelecStatus"] = entry.cloud_status
                 elif entry.source.startswith("usb-") or entry.strategy == "NATIVE_USB":
@@ -845,7 +845,9 @@ def main():
             usb_credential = read_profile(CREDS, CREDS.parent)
             if action in {"prepare", "commit", "run"} and usb_credential.get("download_pilot") is True:
                 from download_runtime import library_capabilities
-                usb_credential = library_capabilities(usb_credential, refresh=action == "prepare")
+                usb_credential = library_capabilities(usb_credential, refresh=action in {"prepare", "run"})
+                if action == "run":
+                    available = sources(settings, admitted, protection=protection)
                 if action == "prepare":
                     from download_runtime import TOKEN as DOWNLOAD_TOKEN
                     completion = usb_credential["completion"]
@@ -895,11 +897,18 @@ def main():
             print("EmuELEC: historial anterior conservado", flush=True)
         aliases = usb_credential.get("aliases", []) if usb_credential else []
         if aliases:
-            from download_catalog import prefer_local, persist_titles
+            from download_catalog import persist_titles
+            from live_origin import projection as live_projection
+            try:
+                from cloud_personal import adopt_verified
+                adopt_verified(home, entries, aliases)
+                adopt(home, aliases)
+            except (OSError, ValueError):
+                print("EmuELEC: datos personales anteriores conservados", flush=True)
             persist_titles(entries, aliases, available, usb_credential, key_for)
-            entries = prefer_local(entries, aliases, key_for)
+            entries = live_projection(entries, aliases)
         durable_replace(run_dir / "r29-focus-aliases",
-                        "".join(f"{remote} {local}\n" for remote, local in aliases).encode("ascii"))
+                        "".join(f"{local} {remote}\n" for remote, local in aliases).encode("ascii"))
         from ram_budget import require_space
         require_space(run_dir, 16 * 1024 * 1024)
         from presentation import defaults
@@ -920,8 +929,8 @@ def main():
                 print("EmuELEC: datos personales nativos conservados", flush=True)
         if admitted == "USB":
             if usb_credential and usb_credential.get("aliases"):
-                from download_catalog import prefer_local
-                entries = prefer_local(entries, usb_credential["aliases"], key_for)
+                from live_origin import projection as live_projection
+                entries = live_projection(entries, usb_credential["aliases"])
             from usb_collections import native_directory, persist
             from usb_gamelist import reconcile
             from cloud_personal import persist as persist_cloud
@@ -943,10 +952,20 @@ def main():
     if Path(options[0]) != run_dir / "r09-a6-pilot-handoff":
         raise ValueError("Unexpected R09 marker path")
     token = consume_marker(Path(options[0]))
-    entry = select(entries, token, mixed=mixed is not None)
+    from live_origin import resolve, require_external_route
+    entry, logical = resolve(entries, token, usb_credential.get("aliases", []) if usb_credential else [])
+    if entry is None:
+        entry = select(entries, token, mixed=mixed is not None)
+    if logical is None:
+        logical = entry
+    token = key_for(entry)
+    require_external_route(entry, usb_credential)
     if usb_credential is not None and "download_pilot" in usb_credential:
         from download_runtime import launch_gate
         launch_gate(usb_credential,token)
+        if logical is not entry:
+            from download_runtime import confirm_route
+            confirm_route(usb_credential, key_for(logical), token)
     from ram_budget import require_space
     require_space(run_dir, 32 * 1024 * 1024)
     if entry.source == "cloud":
@@ -983,7 +1002,7 @@ def main():
     status = local_game(entry, source, home, root, engine_plan, game_profile,
                         native=native_launcher(root, home, source, engine_plan), runtime_dir=run_dir,
                         usb_credential=usb_credential)
-    status = completed_game(home, entry, status)
+    status = completed_game(home, logical, status)
     local_phase("RESTORING_CATALOG" if status == 0 else "FAILED")
     return status
 
