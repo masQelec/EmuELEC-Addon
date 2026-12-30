@@ -17,7 +17,7 @@ import time
 from threading import Event, Thread
 
 from gaming_mixed import Mixed
-from gaming_v1 import ProtocolError, uuid_text
+from gaming_v1 import ProtocolError, reason_code, uuid_text
 from path_trust import TrustedTree
 from usb_persistence import frame
 from cloud_pilot import CACHE_OBJECT
@@ -217,7 +217,10 @@ class Session:
             candidate = CloudNativeSession.discover_candidate(platform.root, self.client, self.journal,
                              selection, admission_guard=guard, enabled=True)
         except (OSError, ValueError, RuntimeError) as error:
-            print("R26 NATIVE_RUNTIME=HOLD reason=" + type(error).__name__, flush=True)
+            from native_session import NativeCloudEngineDenied
+            code = reason_code({"reason": getattr(error, "code", None)}, type(error).__name__)
+            suffix = " sha256=" + error.digest if isinstance(error, NativeCloudEngineDenied) else ""
+            print("R26 NATIVE_RUNTIME=HOLD reason=" + code + suffix, flush=True)
             raise
         if candidate is None:
             print("R26 NATIVE_ADMISSION=HOLD reason=NATIVE_RUNTIME_UNAVAILABLE", flush=True)

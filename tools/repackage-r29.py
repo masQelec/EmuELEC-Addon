@@ -12,7 +12,7 @@ import package as pkg
 import iconic_theme_final
 
 ROOT = "script.emuelec.masqelec"
-VERSION = "1.0.45"
+VERSION = "1.0.46"
 BASES = {
     "ng": ("1.0.36", "f2ef98d6670490338bb69c952be3accddd816392379001b091fa10f84399babc"),
     "ne": ("1.0.31", "191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc"),
@@ -55,6 +55,13 @@ def replace_native_launcher(out, records, registry, arch, path, digest):
             or any(records.get(n) != h for n,h in receipt["files"].items())
             or not all(n in receipt["files"] for n in (LAUNCHER, ENGINE))):
         raise ValueError("Invalid base native receipt")
+    from native_registry import R26_PACKAGED_SHA256
+    # Called only after the fixed input ZIP and its full manifest are checked.
+    # Require the exact R26-pause engine in that historical base, not merely
+    # a receipt whose digest agrees with a newly supplied executable.
+    if (records[ENGINE] != R26_PACKAGED_SHA256 or pkg.sha(out / ENGINE) != R26_PACKAGED_SHA256):
+        raise ValueError("NATIVE_ENGINE_PROVENANCE_MISMATCH: pinned R28-FIX engine differs from R26 observation")
+    print("NATIVE_ENGINE_PROVENANCE=PASS release=R26_PAUSE sha256=" + R26_PACKAGED_SHA256, flush=True)
     data = read_checked(path.absolute(), digest)
     static_arm64(data)
     if not all(marker in data for marker in (b"R26_N23_NATIVE_ATTACH_V1", b"R26_N23_INTERNAL_STATE_V1")):
@@ -150,6 +157,11 @@ def repackage(base, output, arch, frontend_build, es_source, theme_zip, *, nativ
         raise ValueError("Unrelated base content changed")
     if any(records.get(name) != h for name, h in registry["sha256"].items()):
         raise ValueError("Final engine registry mismatch")
+    if native_launcher is not None:
+        from native_runtime import ENGINE
+        from native_registry import R26_PACKAGED_SHA256
+        if original.get(ENGINE) != R26_PACKAGED_SHA256 or records.get(ENGINE) != original[ENGINE]:
+            raise ValueError("Native engine changed during repack")
     if XML.parse(out / "addon.xml").getroot().get("version") != VERSION:
         raise ValueError("Wrong candidate version")
     iconic_theme_final.verify_records(records, theme)

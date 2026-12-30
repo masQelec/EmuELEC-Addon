@@ -50,6 +50,25 @@ GAMES = {
 }
 
 
+# R26 relinked the R25 engine for pause. Its bytes survive the authenticated
+# R26 -> R27-B -> R28 -> R28-FIX NG package chain. FIX3 packaging MUST confirm
+# the observed identity inside the independently pinned R28-FIX archive.
+# Do not change GAMES: that registry authenticates original user content.
+R25_PACKAGED_SHA256 = "9292636c9e9a77dfc0e842bc4297d13cba062559e0efb042c69c858edaca65f8"
+R26_PACKAGED_SHA256 = "c596953b7bf64caf2ca7e12edd38e670ea2107d9507b7f8cae524db91fe60ad2"
+
+
+def cloud_engine_release(game_id, target, abi, digest):
+    """Fixed local execution identities, not an authority from a receipt/catalog."""
+    if (game_id, target, abi) != (GALAXY_ID, "Amlogic-ng.arm", "aarch64"):
+        return None
+    return {
+        GAMES[GALAXY_ID].variants["aarch64"].sha256: "ORIGINAL",
+        R25_PACKAGED_SHA256: "R25",
+        R26_PACKAGED_SHA256: "R26_PAUSE",
+    }.get(digest)
+
+
 @dataclass(frozen=True)
 class ContentProfile:
     """Local adapter policy; Cloud cannot supply or extend these values."""

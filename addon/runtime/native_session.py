@@ -26,7 +26,7 @@ from editorial import durable_replace
 from gaming_session import Session, UNIT, bind_property, exited, stop_game
 from gaming_v1 import ProtocolError
 from library import Entry
-from native_registry import GALAXY_ID, GAMES, CLOUD_PROFILES, elf_abi
+from native_registry import GALAXY_ID, GAMES, CLOUD_PROFILES, elf_abi, cloud_engine_release
 from native_runtime import ALIASES, LAUNCHER, LIB, RECEIPT, ENGINE, bundle, parse_manifest
 from path_trust import TrustedTree, descriptor_mount, read_mounts, check_node
 from storage import IDENTITY
@@ -904,6 +904,15 @@ def cloud_projection(offer, selection, runtime, verify_retired):
             shutil.rmtree(lane)
 
 
+class NativeCloudEngineDenied(PermissionError):
+    code = "NATIVE_ENGINE_NOT_ACCREDITED"
+
+    def __init__(self, digest):
+        super().__init__("Native Cloud engine is not an accredited build")
+        # Only a verified digest may be emitted; never paths or payloads.
+        self.digest = digest if isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest) else "MISSING"
+
+
 class CloudNativeSession(NativeSession):
     """Experimental G8C consumer using the existing ROM gate and native adapter.
 
@@ -928,17 +937,19 @@ class CloudNativeSession(NativeSession):
         candidate = cls(client, journal, selection, bundle(root, restore_modes=True),
                         admission_guard=admission_guard, enabled=True)
         candidate.verify_launcher()
-        # The signed catalogue refers to the original 0.1.15 engine. The
-        # accredited R25 packaged build adds local pause/controller support.
-        # Both are explicit local identities; a new arbitrary ELF is not.
+        # The signed catalogue identifies the original adapter, not the
+        # locally relinked engine. Check the fixed local release identities
+        # after bundle() authenticated the actual ELF and the receipt.
         with candidate.runtime.open() as (fd, current):
             if current != candidate.runtime_snapshot:
                 raise PermissionError("Native runtime changed")
             with os.fdopen(os.open("SHA256SUMS", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd), "rb") as stream:
                 engine_digest = parse_manifest(stream.read(262145)).get(ENGINE)
-        if engine_digest not in {GAMES[selection.port_id].variants["aarch64"].sha256,
-                                 "9292636c9e9a77dfc0e842bc4297d13cba062559e0efb042c69c858edaca65f8"}:
-            raise PermissionError("Native Cloud engine is not an accredited build")
+        candidate.runtime.verify(candidate.runtime_snapshot)
+        release = cloud_engine_release(selection.port_id, "Amlogic-ng.arm", "aarch64", engine_digest)
+        if release is None:
+            raise NativeCloudEngineDenied(engine_digest)
+        print(f"R26 NATIVE_ENGINE=PASS release={release} sha256={engine_digest}", flush=True)
         return candidate
 
     def verify_launcher(self):

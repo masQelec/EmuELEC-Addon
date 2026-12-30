@@ -242,6 +242,64 @@ class Contract(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "NATIVE_CLOUD_HOLD"):
                 select(entries(set(session.tokens)), token, mixed=True)
 
+    def test_fix3_engine_gate_controls_remote_read_after_real_view(self):
+        import hashlib
+        from dispatcher import select
+        from library import combine
+        from native_library import bind_catalog, unify
+        from gaming_session import Session
+        from native_registry import R26_PACKAGED_SHA256
+        from native_runtime import ENGINE, LAUNCHER
+        for digest in ("a"*64, R26_PACKAGED_SHA256):
+            with self.subTest(digest=digest), tempfile.TemporaryDirectory() as tmp:
+                ordinary, response = self.g8c_view()
+                client = self.client([self.caps(), response])
+                client.direct_content = True
+                client.preparation = ("REMOTE_READ",)
+                self.nav.native_binding = bind_catalog(self.nav, self.catalog)
+                self.nav.authenticated_native = self.catalog
+                self.nav.native_admitted = None
+                session = Session(client, ordinary, self.journal(), navigation=self.nav, engine_records={})
+                root = Path(tmp)
+                (root/"platform.txt").write_text("Amlogic-ng.arm")
+                (root/LAUNCHER).parent.mkdir()
+                (root/LAUNCHER).write_bytes(b"R26_N23_NATIVE_ATTACH_V1 R26_N23_INTERNAL_STATE_V1")
+                (root/"SHA256SUMS").write_text(f"{digest}  {ENGINE}\n")
+                snapshot = {root/ENGINE: object()}
+                tree = Mock(root=root)
+                @contextmanager
+                def opened():
+                    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+                    try:
+                        yield fd, snapshot
+                    finally:
+                        os.close(fd)
+                tree.open.side_effect = opened
+                platform = SimpleNamespace(root=root, native_session=None, download_pilot=None)
+                token = hashlib.sha256(self.selection.identity.encode()).hexdigest()
+                with patch.object(native_session, "bundle", return_value=(tree, snapshot)), \
+                     patch.object(native_session.NativeSession, "discover", return_value=None), \
+                     patch("builtins.print") as log:
+                    if digest == R26_PACKAGED_SHA256:
+                        self.assertTrue(session.admit_native(platform, (), None))
+                        self.assertEqual(session.tokens[token], ("ports", self.game))
+                    else:
+                        with self.assertRaises(native_session.NativeCloudEngineDenied):
+                            session.admit_native(platform, (), None)
+                        log.assert_any_call("R26 NATIVE_RUNTIME=HOLD reason=NATIVE_ENGINE_NOT_ACCREDITED sha256=" + digest, flush=True)
+                        self.assertNotIn(token, session.tokens)
+                doc, _ = self.nav.document(root, can_resolve=True, remote=True,
+                                           allowed=set(session.tokens), pinned=ordinary)
+                view = SimpleNamespace(library=LIBRARY, directory=root,
+                    systems={k: {"games": v} for k,v in doc["systems"].items()})
+                entries = unify(combine((), cloud=view))
+                if digest == R26_PACKAGED_SHA256:
+                    self.assertTrue(select(entries, token, mixed=True).available)
+                else:
+                    with self.assertRaisesRegex(ValueError, "NATIVE_CLOUD_HOLD"):
+                        select(entries, token, mixed=True)
+                self.assertEqual(client.call.call_count, 2)
+
     def test_fix2_denial_keeps_ordinary_view_and_no_native_token(self):
         from gaming_session import Session
         from native_library import bind_catalog

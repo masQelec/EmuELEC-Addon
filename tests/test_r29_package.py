@@ -44,7 +44,7 @@ class R29Package(unittest.TestCase):
             output = folder / "result"
             theme = {"bin/themes/iconic-es/theme.xml":b"<theme/>"}
             native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION DOWNLOAD PILOT NOT ENABLED masqelec-menu/ KodiELEC Gaming"
-            sources = [("addon.xml",b'<addon version="1.0.45"/>',0o644),
+            sources = [("addon.xml",b'<addon version="1.0.46"/>',0o644),
                        ("runtime/download_runtime.py",b"fixture",0o644),
                        ("runtime/play_history.py",b"history",0o644),
                        ("bin/resources/masqelec-menu/circle.svg",b"<svg/>",0o644)]
@@ -59,7 +59,7 @@ class R29Package(unittest.TestCase):
             self.assertEqual((out/pkg.ES_MESSAGES).read_bytes(),original[pkg.ES_MESSAGES])
             self.assertFalse((out/"bin/themes/iconic-es/stale.xml").exists())
             self.assertEqual((out/"bin/themes/iconic-es/theme.xml").read_bytes(),theme["bin/themes/iconic-es/theme.xml"])
-            with ZipFile(output/(r29.ROOT+"-1.0.45.zip")) as result:
+            with ZipFile(output/(r29.ROOT+"-1.0.46.zip")) as result:
                 self.assertIsNone(result.testzip())
                 self.assertEqual(result.read(r29.ROOT+"/runtime/play_history.py"), b"history")
                 self.assertEqual(result.read(r29.ROOT+"/bin/resources/masqelec-menu/circle.svg"), b"<svg/>")
@@ -88,9 +88,13 @@ class R29Package(unittest.TestCase):
             launcher.write_bytes(data)
             with self.assertRaises(ValueError):
                 r29.replace_native_launcher(folder,records,registry,"ne",launcher,pkg.sha(launcher))
-            with self.assertRaises(ValueError):
-                r29.replace_native_launcher(folder,records,registry,"ng",launcher,"0"*64)
-            changed = r29.replace_native_launcher(folder,records,registry,"ng",launcher,pkg.sha(launcher))
+            with self.assertRaisesRegex(ValueError, "NATIVE_ENGINE_PROVENANCE_MISMATCH"):
+                r29.replace_native_launcher(folder,records,registry,"ng",launcher,pkg.sha(launcher))
+            self.assertEqual(records, before)
+            with patch("native_registry.R26_PACKAGED_SHA256", before[ENGINE]):
+                with self.assertRaises(ValueError):
+                    r29.replace_native_launcher(folder,records,registry,"ng",launcher,"0"*64)
+                changed = r29.replace_native_launcher(folder,records,registry,"ng",launcher,pkg.sha(launcher))
             self.assertEqual(changed,{LAUNCHER,RECEIPT})
             self.assertEqual(records[ENGINE],before[ENGINE])
             self.assertEqual((folder/ENGINE).read_bytes(),b"preserved engine")

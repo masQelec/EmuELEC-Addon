@@ -1233,3 +1233,20 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   as 669-test baseline. Ubuntu full suite/package and physical G11-C pending.
 - No Cloud changes; launcher can reuse exact accredited FIX1 ELF.
   [FIX2 evidence and commands](R26-N23-E3-B-FIX2.md).
+
+### R26-N23-E3-B-FIX3 (1.0.46, MASTER NG source candidate)
+
+- FIX2 physical grant/view PASS; trusted bundle and launcher markers PASS;
+  engine c596953b... is absent from the original/R25 Cloud allowlist.
+  R26 pause relink and immutable R27/R28 package chain audited in source.
+- Fixed per-target executable registry without changing GAMES content identity.
+  Mandatory pinned historical ZIP/receipt/actual ELF check and exact hash
+  preservation; abort packaging if observed bytes do not match. Real archive
+  audit pending on Ubuntu; no local digest from a receipt alone is authority.
+- Explicit engine release/hash and denial logs. No new Cloud permission,
+  firmware, engine or launcher compilation required. USB/LOCAL and NE
+  unchanged; physical G11-C, client and production HOLD.
+- See [FIX3 evidence and commands](R26-N23-E3-B-FIX3.md).
+- Lab: 53 N23 PASS, 38 R29 PASS, 154 download tests (152 PASS, 2 skipped).
+  Full 676 tests: same 16 error and one failure identifiers as FIX2's
+  baseline, 16 skipped; real Ubuntu full suite required before ZIP.
