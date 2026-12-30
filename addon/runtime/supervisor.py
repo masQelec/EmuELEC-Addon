@@ -187,12 +187,20 @@ class Supervisor:
         self.journal.write("HISTORICAL_RECOVERY", historical_recovery_attempts=attempts + 1)
         try:
             kodi = self.platform.verify_boot_recovery(state.get("kodi_before"))
+            if state.get("mixed_native") is not None:
+                from native_mixed import validate_fields
+                fields = validate_fields(state["mixed_native"])
+                if fields["reservation"] != reservation:
+                    raise RuntimeError("Native historical reservation mismatch")
             client = self.historical_mixed(self.journal.boot_id, session)
             client.reconcile_historical(historical_boot, reservation)
             if self.platform.verify_boot_recovery(state.get("kodi_before")) != kodi:
                 raise RuntimeError("Kodi cambió durante la reconciliación histórica")
             # No intermediate journal write: keep both identifiers until local
             # cleanup and verification succeed, including after a lost response.
+            if state.get("mixed_native") is not None:
+                from native_mixed import absent
+                absent(reservation)
             clear_handoff(reservation, historical=True)
             if self.platform.verify_boot_recovery(state.get("kodi_before")) != kodi:
                 raise RuntimeError("Kodi cambió durante la limpieza histórica")
@@ -203,7 +211,8 @@ class Supervisor:
                            restore_pending=False, frontend_pending=False,
                            cloud_retirement="historical_recovered", cloud_exit_failed=True,
                            error="Previous boot interrupted Gaming",
-                           **({"mixed_cache": False} if state.get("mixed_cache") is True else {}))
+                           **({"mixed_cache": False} if state.get("mixed_cache") is True else {}),
+                           **({"mixed_native": None} if state.get("mixed_native") is not None else {}))
 
     def retire_cloud(self):
         state = self.journal.state
@@ -1093,7 +1102,8 @@ def verify_trusted_install(root, *, pilot=False):
             paths.extend(("runtime/gaming_mixed.py",
                           "runtime/gaming_catalog.py", "runtime/cloud_game.py", "runtime/gaming_session.py",
                           "runtime/cloud_pilot.py", "runtime/cloud_navigation.py", "runtime/remote_content.py",
-                          "runtime/direct_content.py", "runtime/arcade_cache.py"))
+                          "runtime/direct_content.py", "runtime/arcade_cache.py",
+                          "runtime/native_mixed.py"))
     # The current storage snapshot imports part of this family already.
     # Require the full packaged set before a privileged import/activation.
     if os.path.lexists(root / "runtime/download_status.py"):
@@ -1357,7 +1367,8 @@ def main():
             return HISTORICAL_RETRY_EXIT
     if args.action == "recover":
         if (supervisor.historical_mixed_pending() or
-                journal.state.get("mixed_cache") is True and journal.state.get("mixed_reservation")):
+                (journal.state.get("mixed_cache") is True or journal.state.get("mixed_native") is not None)
+                and journal.state.get("mixed_reservation")):
             return HISTORICAL_RETRY_EXIT
         if not (journal.state["restore_pending"] or journal.state.get("cloud_session")
                 or journal.state.get("mixed_reservation")):

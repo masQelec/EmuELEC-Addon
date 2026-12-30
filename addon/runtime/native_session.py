@@ -686,7 +686,9 @@ class NativeSession(Session):
         if self.usb_source is not None:
             self.content.check_live()
 
-    def start_native(self, platform, lane, binds):
+    def start_native(self, platform, lane, binds, *, cloud_variant=None):
+        if cloud_variant is not None and (cloud_variant not in VARIANTS.values() or self.usb_source is not None):
+            raise PermissionError("Invalid native Cloud adapter variant")
         from native_pause_skin import NAME, RUNTIME, key, stage
         try:
             if (RUNTIME / key(self.secret)).is_file():
@@ -714,6 +716,11 @@ class NativeSession(Session):
             options = [opt + f" {lane / 'state'}" if opt.startswith("--property=ReadWritePaths=") else opt
                        for opt in options]
             state = f" {lane / 'state'}"
+        if cloud_variant is not None:
+            options = [opt + " -/var/media -/media -/run/masqelec-cloud-quiesce"
+                       if opt.startswith("--property=InaccessiblePaths=") else opt for opt in options]
+            # StateDirectory is writable, never an executable source.
+            state += f" {DATA.parents[1]}"
         if (lane / NAME).is_file():
             state += f" {lane / NAME}"
         platform.call("/usr/bin/systemd-run", f"--unit={UNIT}", *options,
@@ -723,7 +730,9 @@ class NativeSession(Session):
                       "--property=StandardOutput=journal", "--property=StandardError=journal",
                       f"--property=NoExecPaths={lane / 'gamedata'} {lane / 'embedded'}{state}",
                       *binds, *aliases,
-                      str(root / LAUNCHER), str(lane), *(("usb",) if self.usb_source is not None else ()))
+                      str(root / LAUNCHER), str(lane),
+                      *(("cloud", cloud_variant) if cloud_variant is not None else
+                        ("usb",) if self.usb_source is not None else ()))
 
     def play(self, platform, game, variant, *, report=lambda *_: None, cancelled=lambda: False):
         if game != GALAXY_ID or variant != self.variant:
@@ -788,3 +797,145 @@ class NativeSession(Session):
             successful = False
         self.return_phase(platform, report, "RESTORING_CATALOG" if successful else "FAILED")
         return successful
+
+# No frontend/dispatcher path calls this candidate. This is intentionally a
+# source gate, not a settings/pilot switch: both projects need to agree and
+# physically qualify the new launcher before adding a live selection.
+CLOUD_NATIVE_ENABLED = False
+
+
+@contextmanager
+def cloud_projection(offer, selection, runtime, verify_retired):
+    """Reuse the local adapter, only bind the reservation's two RO data roots.
+
+    No recursive hash/read of Cloud gamedata; the provider verifies each file
+    on open. The staged executable is always the authenticated packaged engine.
+    """
+    from native_mixed import pin
+    tree, snapshot = runtime
+    profile = CLOUD_PROFILES[selection.port_id]
+    lane = RUN_ROOT / ("masqelec-native-" + secrets.token_hex(8))
+    lane.mkdir(mode=0o755)
+    lane.chmod(0o755)
+    try:
+        ram_lane(lane)
+        galaxy_audio_profile(lane)
+        stage_packaged_engine(tree, snapshot, lane / GAMES[selection.port_id].variants["aarch64"].binary)
+        for name in profile.roots:
+            (lane / name).mkdir(mode=0o755)
+            (lane / name).chmod(0o755)
+        for name in STATE_ROOTS:
+            (lane / name).symlink_to(DATA / selection.variant / name)
+        with pin(offer, profile.roots) as (sources, revalidate):
+            yield lane, [bind_property(source, lane / name) for name, source in sources.items()], revalidate
+    finally:
+        verify_retired()
+        if any(m.target == lane or m.target.is_relative_to(lane) for m in read_mounts()):
+            raise PermissionError("Native Cloud lane is still mounted")
+        shutil.rmtree(lane)
+
+
+class CloudNativeSession(NativeSession):
+    """Candidate orchestration using the ROM attach gate and native adapter.
+
+    Not instantiated by the supervisor or ES yet. The future caller must
+    acquire the existing download/renderer bridge before passing its guard.
+    """
+    def __init__(self, client, journal, selection, runtime, *, admission_guard):
+        from native_mixed import Reservation
+        # The existing adapter is the only one physically registered.
+        if selection.port_id != GALAXY_ID:
+            raise ValueError("No native launch adapter registered")
+        super().__init__(runtime, (None, None), selection.variant)
+        self.selection = selection
+        self.reservation = Reservation(client, journal, selection)
+        self.admission_guard = admission_guard
+
+    @classmethod
+    def discover_candidate(cls, root, client, journal, selection, *, admission_guard):
+        if not CLOUD_NATIVE_ENABLED:
+            return None
+        return cls(client, journal, selection, bundle(root, restore_modes=True),
+                   admission_guard=admission_guard)
+
+    def check_preparing(self, platform):
+        super().check_preparing(platform)
+        if Path(platform.root) != self.runtime.root or self.admission_guard() is not True:
+            raise PermissionError("Native Cloud download/admission barrier revoked")
+
+    def play_candidate(self, platform, *, report=lambda *_: None, cancelled=lambda: False):
+        if not CLOUD_NATIVE_ENABLED:
+            return False
+        from gaming_session import accept_attachment
+        # A previous runtime may have the same accredited engine but not the
+        # new attach-capable launcher. Never use it against a Cloud projection.
+        self.check_preparing(platform)
+        self.runtime.verify(self.runtime_snapshot)
+        if self.runtime.root / ENGINE not in self.runtime_snapshot:
+            raise PermissionError("Native Cloud requires the packaged engine")
+        with self.runtime.open() as (fd, current):
+            if current != self.runtime_snapshot:
+                raise PermissionError("Native runtime changed")
+            with os.fdopen(os.open(LAUNCHER, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd), "rb") as launcher:
+                data = launcher.read(8 * 1024**2 + 1)
+            if len(data) > 8 * 1024**2 or b"R26_N23_NATIVE_ATTACH_V1" not in data:
+                raise PermissionError("Native Cloud attach launcher is not built")
+        platform.retire_game_unit()
+        attempted = False
+        try:
+            report("PREPARING_CLOUD")
+            phase = self.reservation.prepare()
+            deadline = time.monotonic() + 90
+            while phase == "PREPARING":
+                self.check_preparing(platform)
+                if cancelled() or time.monotonic() >= deadline:
+                    self.reservation.retire(platform, operation="cancel")
+                    return False
+                time.sleep(0.25)
+                phase = self.reservation.poll_preparation()
+            if cancelled():
+                self.reservation.retire(platform, operation="cancel")
+                return False
+            report("HANDOFF")
+            self.check_preparing(platform)
+            platform.verify_graphics_released()
+            offer = self.reservation.handoff()
+            if cancelled():
+                self.reservation.retire(platform, operation="reconcile")
+                return False
+            with cloud_projection(offer, self.selection, (self.runtime, self.runtime_snapshot),
+                                  lambda: exited(platform)) as (lane, binds, revalidate):
+                try:
+                    self.check_preparing(platform)
+                    revalidate()
+                    report("LAUNCHING")
+                    platform.verify_graphics_released()
+                    with socket.socket(socket.AF_UNIX) as listener:
+                        endpoint = lane / "attachment"
+                        listener.bind(str(endpoint))
+                        endpoint.chmod(0o666)
+                        listener.listen(1)
+                        attempted = True
+                        self.start_native(platform, lane, binds, cloud_variant=self.selection.variant)
+                        accept_attachment(platform, listener, lambda: self.reservation.attach(revalidate))
+                    while platform.unit_status(UNIT)[0] in {"active", "activating", "deactivating"}:
+                        self.check_preparing(platform)
+                        self.reservation.check_running(revalidate)
+                        time.sleep(1)
+                    exited(platform)
+                    success = platform.property(UNIT, "Result") == "success"
+                finally:
+                    if attempted:
+                        stop_game(platform)
+            self.reservation.retire(platform, operation="release")
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            if attempted:
+                stop_game(platform)
+            # Do not silently downgrade to a generic ROM/USB reconciliation or
+            # clear the journal when Cloud may still own the reservation.
+            if self.reservation.journal.state.get("mixed_reservation"):
+                raise ProtocolError("Native reservation pending reconciliation",
+                                    code="NATIVE_RECOVERY_PENDING") from error
+            return False
+        self.return_phase(platform, report, "RESTORING_CATALOG" if success else "FAILED")
+        return success

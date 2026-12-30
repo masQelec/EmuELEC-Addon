@@ -1,0 +1,345 @@
+"""E2/G3 synthetic cross-project contract fixtures; no active Cloud or device."""
+from base64 import b64encode
+from copy import deepcopy
+from contextlib import contextmanager
+from pathlib import Path
+import os
+import shutil
+import stat
+import struct
+import subprocess
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, Mock, patch
+from uuid import uuid4
+
+import test_r26_n23_native_catalog as fixture
+from cloud_navigation import Navigation
+from gaming_mixed import PinnedView, canonical, VERSION
+from gaming_session import accept_attachment
+from gaming_v1 import ProtocolError
+from native_cloud_catalog import authenticate, canonical as native_canonical, DOMAIN, LIBRARY, sha
+from native_registry import GALAXY_ID, native_identity
+import native_mixed as nm
+import native_session
+
+VARIANT = fixture.VARIANT
+BOOT = "11111111-2222-4333-8444-555555555555"
+SESSION = "22222222-3333-4444-8555-666666666666"
+
+
+class Contract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.folder = Path(cls.tmp.name)
+        cls.private, cls.public = cls.folder/"private.pem", cls.folder/"public.pem"
+        subprocess.run(["/usr/bin/openssl","genpkey","-algorithm","ED25519","-out",str(cls.private)],
+                       check=True,capture_output=True)
+        subprocess.run(["/usr/bin/openssl","pkey","-in",str(cls.private),"-pubout","-out",str(cls.public)],
+                       check=True,capture_output=True)
+
+    def setUp(self):
+        files = {"gamedata/.prepared":fixture.MARKER,"embedded/empty":b""}
+        self.port = fixture.port(fixture.inventory(files, ("gamedata","embedded","embedded/empty-dir")))
+        self.game = nm.navigation_id(LIBRARY, GALAXY_ID, VARIANT)
+        row = dict(platform="ports",format="native",title="Fixture",description="",images={},
+                   availability="UNVERIFIED",resource_revision=self.port["revision"])
+        index = dict(schema="gaming-navigation/1",library=LIBRARY,games={self.game:row})
+        raw = canonical(index)
+        binding = dict(schema=index["schema"],library=LIBRARY,revision=3,bytes=len(raw),generation=sha(raw))
+        self.nav = Navigation(None,dict(version=index["schema"],result="OK",storage="UNVERIFIED",
+                                        view=dict(manifest=binding,index=index)))
+        body = dict(schema="gaming-native-catalog/1",navigation=binding,port=self.port)
+        msg = self.folder/"message"
+        msg.write_bytes(DOMAIN + sha(native_canonical(body)).encode("ascii"))
+        sig = subprocess.run(["/usr/bin/openssl","pkeyutl","-sign","-inkey",str(self.private),
+                              "-rawin","-in",str(msg)],check=True,capture_output=True).stdout
+        self.catalog = authenticate(dict(body=body,signature=b64encode(sig).decode()),binding,
+                                    key_reader=self.public.read_bytes)
+        self.pinned = PinnedView(LIBRARY,binding["generation"],1000,{"ports":{self.game:
+            dict(format="native",romset=None,content_set=False,
+                 strategy="REMOTE_READ",availability="UNVERIFIED")}}, "UNVERIFIED",True)
+        self.selection = nm.Selection.bind(self.catalog,self.nav,self.pinned,"Amlogic-ng.arm",10)
+
+    def caps(self):
+        return dict(version=VERSION,result="OK",extensions=[nm.EXTENSION],capabilities=[VERSION],
+                    gaming=1,preparation=["REMOTE_READ"],native_limits=deepcopy(nm.LIMITS))
+
+    def reply(self, result, **extra):
+        return dict(version=VERSION,result=result,boot=BOOT,session=SESSION,extensions=[nm.EXTENSION],
+                    **self.selection.fields, **extra)
+
+    def active(self, result, **extra):
+        return self.reply(result,strategy="REMOTE_READ",bytes=self.selection.total_bytes,expires_at=100,**extra)
+
+    def projection(self):
+        return dict(root=str(nm.projection_path(self.selection.reservation)),mount_id=42,
+                    integrity="FILE_SHA256",readonly=True,noexec=True,nosuid=True,nodev=True,
+                    resource_revision=self.selection.revision,manifest_digest=self.selection.manifest_digest)
+
+    def mountinfo(self, *, flags="ro,nosuid,nodev,noexec", source=None, fs="fuse.pyfuse3"):
+        path = nm.projection_path(self.selection.reservation)
+        return ("1 0 0:1 / / rw - ext4 root rw\n"
+                f"42 1 0:42 / {path} {flags} - {fs} {source or nm.projection_source(self.selection.reservation)} ro\n")
+
+    def client(self, replies):
+        client = Mock(boot=BOOT,session=SESSION)
+        client.clock.return_value = 10
+        client.call.side_effect = replies
+        return client
+
+    def journal(self):
+        j = Mock()
+        j.state = dict(phase="RUNNING",cloud_boot=BOOT,cloud_session=SESSION,mixed_reservation=None)
+        j.write.side_effect = lambda phase, **values: j.state.update(phase=phase,**values)
+        return j
+
+    def test_exact_signed_selection_and_local_target(self):
+        self.assertEqual(self.selection.identity,native_identity(GALAXY_ID,VARIANT))
+        self.assertEqual(self.selection.game,self.game)
+        self.assertEqual(self.game,"gc-ad2a618c077dfc0c78e4b189167d1b50")
+        self.assertEqual(self.selection.identity,"np-ef033478f04ee2656decc40cd2d52a50")
+        self.assertNotEqual(self.selection.game,self.selection.identity)
+        self.assertEqual(nm.validate_fields(self.selection.fields),self.selection.fields)
+        for target in ("Amlogic-ne.aarch64","unknown"):
+            with self.assertRaises(ProtocolError):
+                nm.Selection.bind(self.catalog,self.nav,self.pinned,target,10)
+        with self.assertRaises(ProtocolError):
+            nm.Selection.bind(self.catalog,self.nav,self.pinned,"Amlogic-ng.arm",1001)
+        self.nav.games[self.game]["resource_revision"]="f"*64
+        with self.assertRaises(ProtocolError):
+            nm.Selection.bind(self.catalog,self.nav,self.pinned,"Amlogic-ng.arm",10)
+        # Existing production ROM selector still explicitly refuses ports.
+        with self.assertRaises(ProtocolError):
+            self.pinned.selection("ports",self.game,10)
+        self.assertFalse(native_session.CLOUD_NATIVE_ENABLED)
+
+    def test_no_grant_and_malformed_grant(self):
+        for response in (dict(result="BLOCKED"),dict(result="OK",extensions=[])):
+            j=self.journal()
+            client=self.client([response])
+            with self.assertRaises(ProtocolError):
+                nm.Reservation(client,j,self.selection).prepare()
+            j.write.assert_not_called()
+            self.assertEqual(client.call.call_count,1)
+        malformed=self.caps()
+        malformed["native_limits"]["readonly"]=1
+        with self.assertRaises(ProtocolError):
+            nm.negotiate(self.client([malformed]))
+
+    def test_mount_receipt_source_flags_submount_alias_and_exact_root(self):
+        offer=nm.Offer.validate(self.projection(),self.selection)
+        self.assertEqual(offer.verify_mount(nm.parse_mounts(self.mountinfo())).mount_id,42)
+        for raw in (self.mountinfo(flags="ro,nosuid,nodev"),self.mountinfo(fs="ext4"),
+                    self.mountinfo(source="foreign"),self.mountinfo().replace("42 1","43 1"),
+                    self.mountinfo()+f"43 42 0:43 / {nm.projection_path(self.selection.reservation)}/gamedata ro - ext4 test ro\n",
+                    self.mountinfo()+f"43 1 0:42 / /foreign ro - fuse {nm.projection_source(self.selection.reservation)} ro\n"):
+            with self.subTest(raw=raw),self.assertRaises(ProtocolError):
+                offer.verify_mount(nm.parse_mounts(raw))
+        for change in (dict(root="/storage/.mnt/cloud"),dict(nodev=False),dict(mount_id=True),
+                       dict(manifest_digest="a"*64),dict(noexec=1)):
+            with self.assertRaises(ProtocolError):
+                nm.Offer.validate(dict(self.projection(),**change),self.selection)
+
+    def test_pin_only_directories_and_detect_replacement(self):
+        offer=nm.Offer.validate(self.projection(),self.selection)
+        rows=nm.parse_mounts(self.mountinfo())
+        reader=Mock(return_value=rows)
+        info=SimpleNamespace(st_mode=stat.S_IFDIR|0o555,st_uid=0)
+        private=SimpleNamespace(st_mode=stat.S_IFDIR|0o700,st_uid=0)
+        with patch.object(nm.os,"open",side_effect=[11,12,13,14]) as op, \
+             patch.object(nm.os,"fstat",side_effect=lambda fd: private if fd==11 else info), \
+             patch.object(nm.os,"close") as closed, \
+             patch.object(nm,"descriptor_mount",return_value=42):
+            with nm.pin(offer,("gamedata","embedded"),reader=reader) as (paths,check):
+                self.assertEqual(set(paths),{"gamedata","embedded"})
+                self.assertEqual([x.args[0] for x in op.call_args_list],
+                                 [nm.ROOT,nm.projection_path(self.selection.reservation).name,"gamedata","embedded"])
+                self.assertTrue(all(x.args[1] & os.O_PATH for x in op.call_args_list))
+                reader.return_value=nm.parse_mounts(self.mountinfo().replace("42 1","43 1"))
+                with self.assertRaises(ProtocolError):
+                    check()
+            self.assertEqual(closed.call_count,4)
+
+    def test_reserve_prepare_attach_release_order_and_existing_journal(self):
+        client=self.client([self.caps(),self.reply("PREPARING"),self.active("PREPARED"),
+                            self.active("OFFERED",native_projection=self.projection()),
+                            self.active("RUNNING",native_projection=self.projection()),self.reply("RELEASED")])
+        j=self.journal()
+        r=nm.Reservation(client,j,self.selection)
+        self.assertEqual(r.prepare(),"PREPARING")
+        self.assertEqual(j.state["mixed_native"],self.selection.fields)
+        self.assertEqual(r.poll_preparation(),"PREPARED")
+        offer=r.handoff()
+        self.assertEqual(offer.mount_id,42)
+        revalidate=Mock()
+        r.attach(revalidate)
+        self.assertEqual(revalidate.call_count,2)
+        platform=Mock()
+        platform.unit_status.return_value=("inactive","0")
+        with patch.object(nm,"absent") as absent,patch("gaming_session.clear_handoff") as clear:
+            r.retire(platform,operation="release")
+        absent.assert_called_once_with(self.selection.reservation)
+        clear.assert_called_once_with(self.selection.reservation,historical=True)
+        self.assertIsNone(j.state["mixed_native"])
+        self.assertEqual([x.args[0] for x in client.call.call_args_list],
+                         ["capabilities","prepare","status","handoff","attach","release"])
+
+    def test_running_status_fault_retains_journal(self):
+        client=self.client([self.caps(),self.active("PREPARED"),
+                            self.active("OFFERED",native_projection=self.projection()),
+                            self.active("RUNNING",native_projection=self.projection()),
+                            self.active("RUNNING",native_projection=dict(self.projection(),mount_id=43))])
+        j=self.journal()
+        r=nm.Reservation(client,j,self.selection)
+        r.prepare()
+        r.handoff()
+        r.attach(lambda:None)
+        with self.assertRaises(ProtocolError):
+            r.check_running(lambda:None)
+        self.assertEqual(j.state["mixed_native"],self.selection.fields)
+
+    def test_lost_prepare_and_unknown_recovery_preserve_reservation(self):
+        j=self.journal()
+        client=self.client([self.caps(),OSError("lost response")])
+        with self.assertRaises(OSError):
+            nm.Reservation(client,j,self.selection).prepare()
+        self.assertEqual(j.state["mixed_reservation"],self.selection.reservation)
+        platform=Mock()
+        platform.unit_status.return_value=("inactive","0")
+        client=self.client([dict(result="BLOCKED",reason="RESERVATION_UNKNOWN")])
+        with self.assertRaises(ProtocolError):
+            nm.recover(client,j,platform)
+        self.assertEqual(j.state["mixed_native"],self.selection.fields)
+        client=self.client([self.reply("RELEASED")])
+        with patch.object(nm,"absent",side_effect=ProtocolError("mounted")):
+            with self.assertRaises(ProtocolError):
+                nm.recover(client,j,platform)
+        self.assertEqual(j.state["mixed_native"],self.selection.fields)
+        client=self.client([self.reply("RELEASED")])
+        with patch.object(nm,"absent"),patch("gaming_session.clear_handoff"):
+            nm.recover(client,j,platform)
+        self.assertIsNone(j.state["mixed_native"])
+
+    def test_worker_gate_denies_wrong_pid_and_does_not_send_R_before_attach(self):
+        peer=MagicMock()
+        peer.getsockopt.return_value=struct.pack("3i",123,1000,1000)
+        peer.recv.return_value=b"V"
+        listener=Mock()
+        listener.accept.return_value=(peer,None)
+        platform=Mock()
+        platform.unit_status.return_value=("active","123")
+        platform.cgroup_pids.return_value=[999]
+        authorize=Mock()
+        with self.assertRaises(ProtocolError):
+            accept_attachment(platform,listener,authorize)
+        authorize.assert_not_called()
+        peer.sendall.assert_not_called()
+        platform.cgroup_pids.return_value=[123]
+        authorize.side_effect=ProtocolError("attach rejected")
+        with self.assertRaises(ProtocolError):
+            accept_attachment(platform,listener,authorize)
+        peer.sendall.assert_not_called()
+        authorize.side_effect=None
+        accept_attachment(platform,listener,authorize)
+        peer.sendall.assert_called_once_with(b"R")
+
+    def test_source_candidate_orchestration_and_dormant_gate(self):
+        client=self.client([self.caps(),self.active("PREPARED"),
+                            self.active("OFFERED",native_projection=self.projection()),
+                            self.active("RUNNING",native_projection=self.projection()),self.reply("RELEASED")])
+        j=self.journal()
+        with tempfile.TemporaryDirectory() as work:
+            root=Path(work)
+            launcher=root/native_session.LAUNCHER
+            launcher.parent.mkdir(parents=True)
+            launcher.write_bytes(b"fixture R26_N23_NATIVE_ATTACH_V1")
+            snapshot={root/native_session.ENGINE:None}
+            tree=Mock(root=root)
+
+            @contextmanager
+            def opened():
+                fd=os.open(root,os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    yield fd,snapshot
+                finally:
+                    os.close(fd)
+
+            tree.open.side_effect=opened
+            platform=Mock(root=root)
+            platform.kodi_state.return_value="stopped"
+            platform.unit_status.side_effect=lambda unit: ("active","456") if unit == native_session.FRONTEND else ("inactive","0")
+            platform.property.return_value="success"
+            guard=Mock(return_value=True)
+            candidate=native_session.CloudNativeSession(client,j,self.selection,(tree,snapshot),admission_guard=guard)
+            self.assertFalse(candidate.play_candidate(platform))
+            client.call.assert_not_called()
+            lane=root/"lane"
+            lane.mkdir()
+            revalidate=Mock()
+
+            @contextmanager
+            def projection(*args):
+                yield lane,["fixture bind"],revalidate
+
+            @contextmanager
+            def listener():
+                yield Mock()
+
+            gate=lambda platform,listener,authorize:authorize()
+            with patch.object(native_session,"CLOUD_NATIVE_ENABLED",True), \
+                 patch.object(native_session,"cloud_projection",side_effect=projection), \
+                 patch.object(native_session.socket,"socket",side_effect=lambda *_:listener()), \
+                 patch.object(Path,"chmod"), \
+                 patch.object(candidate,"start_native") as start, \
+                 patch("gaming_session.accept_attachment",side_effect=gate), \
+                 patch.object(nm,"absent"),patch("gaming_session.clear_handoff"):
+                self.assertTrue(candidate.play_candidate(platform))
+            start.assert_called_once_with(platform,lane,["fixture bind"],cloud_variant=VARIANT)
+            self.assertIsNone(j.state["mixed_reservation"])
+            self.assertEqual([x.args[0] for x in client.call.call_args_list],
+                             ["capabilities","prepare","handoff","attach","release"])
+
+    def test_priority_and_separate_variants_without_mutating_owner(self):
+        rows=[(GALAXY_ID,VARIANT,"CLOUD","gc"),(GALAXY_ID,VARIANT,"LOCAL","local"),
+              (GALAXY_ID,VARIANT,"USB","usb-owner"),(GALAXY_ID,"RMGP01-r0-s1","CLOUD","other")]
+        key=self.selection.identity
+        self.assertEqual(nm.preferred(rows)[key],("USB","usb-owner"))
+        self.assertEqual(len(nm.preferred(rows)),2)
+        self.assertEqual(nm.preferred([rows[0],rows[3]])[key],("CLOUD","gc"))
+        with self.assertRaises(ProtocolError):
+            nm.preferred(rows+[rows[2]])
+
+
+class LauncherProbe(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("cc"),"host C compiler unavailable")
+    def test_spanish_seed_preserves_existing_and_denies_symlink(self):
+        include=Path(__file__).resolve().parents[1]/"tools/src"
+        with tempfile.TemporaryDirectory() as work:
+            folder=Path(work)
+            source=folder/"probe.c"
+            source.write_text('#define _GNU_SOURCE\n#include "native-cloud-gate.h"\n'
+                              'int main(int argc,char **argv){if(argc!=3)return 2;'
+                              'return (strcmp(argv[1],"seed")==0?native_cloud_spanish(argv[2]):'
+                              'native_cloud_attach(argv[2]))?0:1;}\n')
+            binary=folder/"probe"
+            subprocess.run(["cc","-Wall","-Wextra","-Werror","-std=c11","-I",str(include),str(source),"-o",str(binary)],
+                           check=True,capture_output=True)
+            saves=folder/"saves"
+            saves.mkdir()
+            command=[str(binary),"seed",str(saves)]
+            subprocess.run(command,check=True)
+            settings=saves/"settings.txt"
+            self.assertEqual(settings.read_text(),"language=1\n")
+            settings.write_text("language=2\ncustom=1\n")
+            subprocess.run(command,check=True)
+            self.assertEqual(settings.read_text(),"language=2\ncustom=1\n")
+            settings.unlink()
+            target=folder/"outside"
+            target.write_text("untouched")
+            settings.symlink_to(target)
+            self.assertEqual(subprocess.run(command).returncode,1)
+            self.assertEqual(target.read_text(),"untouched")

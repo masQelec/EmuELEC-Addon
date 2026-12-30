@@ -47,6 +47,20 @@ def bind_property(source, target):
     return '--property=BindReadOnlyPaths=' + pair.replace(' ', r'\x20')
 
 
+def accept_attachment(platform, listener, authorize, *, timeout=10):
+    """Same worker gate for both ROM and candidate native attachments."""
+    listener.settimeout(timeout)
+    worker, _ = listener.accept()
+    with worker:
+        worker.settimeout(2)
+        pid, _, _ = struct.unpack("3i", worker.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        if (platform.unit_status(UNIT) != ("active", str(pid))
+                or pid not in platform.cgroup_pids(GAME_GROUP) or worker.recv(1) != b"V"):
+            raise ProtocolError("El consumidor del recurso no pertenece a la unidad de juego")
+        authorize()
+        worker.sendall(b"R")
+
+
 def token_for(library, system, game):
     return hashlib.sha256(f"{library}:{system}:{game}".encode()).hexdigest()
 
@@ -70,6 +84,9 @@ def stop_game(platform):
 
 
 def recover(client, journal, platform):
+    if journal.state.get("mixed_native") is not None:
+        from native_mixed import recover as recover_native
+        return recover_native(client, journal, platform)
     reservation = journal.state["mixed_reservation"]
     if not uuid_text(reservation):
         raise ProtocolError("El diario contiene una reserva Cloud inválida")
@@ -590,18 +607,11 @@ class Session:
             listener.listen(1)
             self.start(platform, lane, source, target, selection, expected,
                        identity=identity, direct=direct, binds=binds)
-            listener.settimeout(10)
-            worker, _ = listener.accept()
-            with worker:
-                worker.settimeout(2)
-                pid, _, _ = struct.unpack("3i", worker.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-                if (platform.unit_status(UNIT) != ("active", str(pid))
-                        or pid not in platform.cgroup_pids(GAME_GROUP) or worker.recv(1) != b"V"):
-                    raise ProtocolError("El consumidor del recurso no pertenece a la unidad de juego")
+            def authorize():
                 running = self.client.call("attach", reservation=selection["reservation"])
                 if self.client.prepared(running, selection, "RUNNING") != expected:
                     raise ProtocolError("Cloud acreditó una unidad con otro recurso")
-                worker.sendall(b"R")
+            accept_attachment(platform, listener, authorize)
 
     def start(self, platform, lane, source, target, selection, expected, *, identity=None,
               direct=None, binds=None):

@@ -7,6 +7,7 @@
 #include "seccomp-launch.c"
 #undef main
 #include <sys/vfs.h>
+#include "native-cloud-gate.h"
 
 #define LIB "/storage/.kodi/addons/script.emuelec.masqelec/native-runtime/lib"
 #define SELF "/storage/.kodi/addons/script.emuelec.masqelec/runtime/native-galaxy-launch"
@@ -115,7 +116,8 @@ int main(int argc, char **argv)
     char self[PATH_MAX], revision[64], saves[PATH_MAX], shader[PATH_MAX], xdg[PATH_MAX + 32];
     ssize_t length = readlink("/proc/self/exe", self, sizeof(self) - 1);
     bool usb = argc == 3 && !strcmp(argv[2], "usb");
-    if ((argc != 2 && !usb) || !lane_name(argv[1]) || length <= 0 ||
+    bool cloud = argc == 4 && !strcmp(argv[2], "cloud");
+    if ((argc != 2 && !usb && !cloud) || !lane_name(argv[1]) || length <= 0 ||
         (size_t)length == sizeof(self) - 1)
         return refuse("Native port: invalid launch request");
     self[length] = '\0';
@@ -144,6 +146,17 @@ int main(int argc, char **argv)
                 || (unsigned long)content_fs.f_type != 0x01021994UL))
         return refuse("Native port: USB executable not staged in RAM");
 
+    if (cloud) {
+        /* No content file may be opened before the root mixed-session gate. */
+        const char *const hidden[] = {"/run/masqelec-cloud-quiesce", "/storage/roms", "/var/media", "/media"};
+        for (size_t i = 0; i < sizeof(hidden) / sizeof(*hidden); ++i) {
+            if (access(hidden[i], R_OK) == 0 || (errno != EACCES && errno != ENOENT))
+                return refuse("Native port: original Cloud/USB path not isolated");
+        }
+        if (!native_cloud_attach(argv[1]))
+            return refuse("Native port: Cloud attach unconfirmed");
+        fprintf(stderr, "R26_N23_NATIVE_ATTACH_V1\n");
+    }
     FILE *marker = fopen("gamedata/.prepared", "re");
     if (!marker)
         return refuse("Native port: no prepared revision");
@@ -154,7 +167,7 @@ int main(int argc, char **argv)
     revision[strcspn(revision, "\r\n")] = '\0';
     const char *variant = !strcmp(revision, "RMGE01 revision 0, setup 1") ? "RMGE01-r0-s1" :
         !strcmp(revision, "RMGP01 revision 0, setup 1") ? "RMGP01-r0-s1" : NULL;
-    if (!variant)
+    if (!variant || (cloud && strcmp(variant, argv[3])))
         return refuse("Native port: incompatible data");
     if (usb) {
         if (!usb_state(argv[1], saves, shader))
@@ -170,6 +183,8 @@ int main(int argc, char **argv)
     if (!same_node("saves", saves) || !same_node("shadercache", shader)
         || read_only(saves) || read_only(shader))
         return refuse("Native port: writable state not isolated");
+    if (cloud && (!noexec(saves) || !noexec(shader) || !native_cloud_spanish(saves)))
+        return refuse("Native port: private Cloud state not accredited");
     char *args[] = { LIB "/ld-linux-aarch64.so.1", "--inhibit-cache", "--library-path", LIB,
         "./galaxy.aarch64", "gamedata", "embedded", saves, shader, NULL };
     if (snprintf(xdg, sizeof(xdg), "XDG_DATA_HOME=%s", saves) >= (int)sizeof(xdg))

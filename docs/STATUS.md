@@ -1087,3 +1087,30 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   input validator, pinned base and manifests remain unchanged.
 - Four directed package tests pass under all three umasks; malicious
   group-writable input remains rejected. No target build/deploy.
+
+### R26-N23-E2 (consumer candidate, 1.0.44 source HOLD)
+
+- Reviewed Cloud G3 FIX1 606ff83 and accepted the existing
+  projection-<reservation> mount/source convention. Contract delta and
+  exact proposed navigation ID, IPC grants, replies and recovery:
+  docs/R26-N23-E2-ACK-CLOUD.md.
+- Add native mixed selection binding, negotiated native-tree/1 grant,
+  bounded reservation lifecycle, mount descriptor verification, existing
+  PID/cgroup attach gate and strict original-journal reconciliation.
+  Candidate adapter stages only authenticated local engine, exposes just
+  RO/noexec data roots, private LOCAL saves and shadercache with Spanish
+  seed. New ARM64 launcher source supports attach; no engine rebuild.
+- Logical priority selector tested USB > LOCAL > CLOUD, separate variants
+  and ambiguous owners rejected. Actual ES/dispatcher mapping, favorites,
+  history and USB save-owner migration are not wired; no fake game entry.
+  CLOUD_NATIVE_ENABLED module gate is False and no
+  frontend invokes it; old mixed selector still rejects ports.
+- Native-tree-download/1 awaits signed ranges and owner integration.
+  Cloud G4 must implement/agree the operational reservation and real
+  projection; G2 remains launch=false/download=false. NG launcher binary,
+  real FUSE, NG/NE packages and hardware validation remain HOLD.
+- 11 new E2 directed tests (24 total N23) PASS; host C helper compiled
+  with -Wall -Wextra -Werror, Spanish test PASS. Full local regression
+  637 tests, 16 skipped, 1 failure, 16 errors, same error/failure names as
+  the 626-test E1-FIX1 run. No target binary or package generated.
+  Do not equate synthetic protocol/host C evidence with physical PASS.

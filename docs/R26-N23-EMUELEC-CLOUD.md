@@ -2,6 +2,10 @@
 
 Estado: **BASE CONSUMIDOR + INSTALADOR LOCAL / CLOUD EXECUTION HOLD**.
 Candidato de fuente, no distribución ni nueva versión instalable.
+**Actualización:** para la respuesta al candidato G3, la ruta de proyección
+y el wire E2 propuesto, ver [R26-N23-E2-ACK-CLOUD.md](R26-N23-E2-ACK-CLOUD.md).
+El contrato operativo sigue HOLD.
+
 Fecha: 2026-12-30. Base EmuELEC: `578f96ea2281d5b5b207c1a9642a4eee0000232a`.
 Cloud inspeccionado: `r26-n22-fix1` (e0a0858) y entrega G2
 `r26-n23g2.zip` (sumas internas verificadas). G2 es un candidato
