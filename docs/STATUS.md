@@ -1217,3 +1217,19 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
   identifiers as the prior local baseline. Host Pillow probe PASS; local
   packaging preflight correctly reports missing msgfmt. New Ubuntu full
   regression and candidate link/ZIP required.
+
+### R26-N23-E3-B-FIX2 (1.0.45, MASTER NG candidate)
+
+- Physical FIX1 shows native catalogue row but NATIVE_CLOUD_HOLD; no
+  native selection in the sampled mixed pin. The native capability
+  inherited an ordinary 2s deadline despite Cloud G10's full signed
+  index/resolver verification. Reproduced simulated slow grant against
+  original code, corrected native-specific 30s budget and logged denial
+  reasons. Exact physical IPC rejection remains to be measured.
+- G8C view is a pin mutation, not automatically replayed after lost reply.
+  REMOTE_READ requires live authorization and the exact bridge token.
+- 49 N23 tests pass; IPC 13 (8 root-only skipped), R29 38 pass. Full lab
+  regression 672, same 16 errors and 1 failure identifiers and 16 skips
+  as 669-test baseline. Ubuntu full suite/package and physical G11-C pending.
+- No Cloud changes; launcher can reuse exact accredited FIX1 ELF.
+  [FIX2 evidence and commands](R26-N23-E3-B-FIX2.md).

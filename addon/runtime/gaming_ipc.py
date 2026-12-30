@@ -175,7 +175,9 @@ class Lane:
             raise ProtocolError('Unsupported Cloud IPC operation', code='PROTOCOL_UNAVAILABLE')
         # A long-lived bulk transfer cannot delay CONTROL. Each lane is serialized.
         with self.lock:
-            readonly = operation in READ_ONLY[protocol]
+            readonly = (operation in READ_ONLY[protocol] and not
+                        (protocol == "gaming-mixed/1" and operation == "view"
+                         and request.get("extensions") == ["native-tree/1"]))
             for attempt in range(2 if readonly else 1):
                 if self.socket is None or time.monotonic() - self.last >= 50:
                     self._connect()  # No mutation sent: connecting is safe.

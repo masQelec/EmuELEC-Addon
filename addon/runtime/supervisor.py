@@ -859,7 +859,9 @@ class Systemd:
             try:
                 self.mixed_session.admit_native(self, available, credentials.get("usb-persistence"))
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-                print("EmuELEC: native Cloud pilot HOLD: " + type(error).__name__, flush=True)
+                from gaming_v1 import reason_code
+                code = reason_code({"reason": getattr(error, "code", None)}, type(error).__name__)
+                print("R26 NATIVE_ADMISSION=HOLD reason=" + code, flush=True)
         if self.mixed_session is not None:
             credentials["mixed-socket"] = self.usb_service.enter_context(self.mixed_session.socket())
         if (self.native_session is None and self.admitted_source == "LOCAL"

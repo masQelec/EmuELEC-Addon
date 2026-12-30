@@ -119,6 +119,20 @@ class ProtocolUtilities(unittest.TestCase):
             lane._roundtrip("gaming-mixed/1", {"operation": "prepare", "x": "z" * 9000}, 1)
         self.assertEqual(error.exception.code, "REQUEST_LIMIT")
 
+    def test_native_view_lost_reply_is_not_replayed(self):
+        # G8C view adds native_selection to the existing journal. No connection
+        # or real device is required to exercise the Lane retry boundary.
+        for extension, attempts, code in ((["native-tree/1"], 1, "IPC_UNCERTAIN"),
+                                          (["direct-content/1"], 2, "CONTROLLER_UNAVAILABLE")):
+            lane = Lane(SOCKET)
+            with patch.object(lane,"_connect"), patch.object(lane,"_roundtrip",
+                    side_effect=TimeoutError) as send:
+                with self.assertRaises(ProtocolError) as error:
+                    lane.request("gaming-mixed/1",
+                                 {"operation":"view","extensions":extension},30)
+                self.assertEqual(error.exception.code,code)
+                self.assertEqual(send.call_count,attempts)
+
     def test_nonroot_cannot_use_root_socket(self):
         with patch("gaming_ipc.os.geteuid", return_value=1000):
             with self.assertRaises(PermissionError):

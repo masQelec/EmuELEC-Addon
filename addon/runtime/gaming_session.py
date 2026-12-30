@@ -195,9 +195,13 @@ class Session:
         navigation = self.navigation
         catalog = getattr(navigation, "authenticated_native", None)
         if not self.remote or catalog is None:
+            print("R26 NATIVE_ADMISSION=HOLD reason=" +
+                  ("ORDINARY_REMOTE_NOT_ADMITTED" if not self.remote else "NATIVE_CATALOG_UNAVAILABLE"),
+                  flush=True)
             return False
         target = (platform.root / "platform.txt").read_text().strip()
         if not catalog.supported_target(target):
+            print("R26 NATIVE_ADMISSION=HOLD reason=TARGET_NOT_REGISTERED", flush=True)
             return False
 
         def guard():
@@ -209,9 +213,14 @@ class Session:
         if pinned is None:
             return False
         selection = Selection.bind(catalog, navigation, pinned, target, self.client.clock())
-        candidate = CloudNativeSession.discover_candidate(platform.root, self.client, self.journal,
-                         selection, admission_guard=guard, enabled=True)
+        try:
+            candidate = CloudNativeSession.discover_candidate(platform.root, self.client, self.journal,
+                             selection, admission_guard=guard, enabled=True)
+        except (OSError, ValueError, RuntimeError) as error:
+            print("R26 NATIVE_RUNTIME=HOLD reason=" + type(error).__name__, flush=True)
+            raise
         if candidate is None:
+            print("R26 NATIVE_ADMISSION=HOLD reason=NATIVE_RUNTIME_UNAVAILABLE", flush=True)
             return False
         self.native_pinned = pinned
         self.native_candidate = candidate
@@ -227,6 +236,7 @@ class Session:
             local = NativeSession.discover(platform.root)
             if local is not None and local.variant == catalog.variant:
                 platform.native_session = local
+        print("R26 NATIVE_ADMISSION=PASS game=" + selection.game, flush=True)
         return True
 
     def play_native(self, platform, game, *, report, cancelled):

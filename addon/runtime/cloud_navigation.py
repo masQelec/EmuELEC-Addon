@@ -28,6 +28,7 @@ class Navigation:
         self.native_binding = None
         self.authenticated_native = None
         self.native_admitted = None
+        self.native_owner_live = lambda: False
         if response.get("version") != VERSION or response.get("result") != "OK":
             raise ProtocolError("Vista de navegación Cloud no disponible")
         if response.get("storage") not in {"OFFLINE", "MOUNT_UNAVAILABLE", "UNVERIFIED"}:
@@ -166,7 +167,13 @@ class Navigation:
                     reason = "juego no habilitado en esta sesión"
                 status = reason
             if system == "ports" and row["format"] == "native":
-                strategy = ("REMOTE_READ" if can_resolve and self.native_admitted == game else None)
+                from native_registry import native_identity
+                proof = self.native_binding[1]
+                native_token = (hashlib.sha256(native_identity(*proof).encode()).hexdigest()
+                                if proof is not None else None)
+                strategy = ("REMOTE_READ" if can_resolve and remote
+                            and self.native_admitted == game and self.native_owner_live()
+                            and allowed is not None and native_token in allowed else None)
                 status = "" if strategy else "Port nativo Cloud · pendiente de homologación"
             systems.setdefault(system, {})[game] = {
                 "title": row["title"], "status": status,

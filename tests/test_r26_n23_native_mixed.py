@@ -184,6 +184,90 @@ class Contract(unittest.TestCase):
                 self.assertTrue(session.play(platform,"ports",self.game))
                 candidate.play_candidate.assert_called_once()
 
+    def test_fix2_slow_grant_to_dispatcher_with_real_mixed_wire(self):
+        # G10 authenticates the complete signed index. Model a response that
+        # needs 3 seconds, without introducing wall-clock sleeps in regression.
+        from gaming_mixed import Mixed
+        from gaming_session import Session
+        from dispatcher import select, key_for
+        from library import combine
+        from native_library import unify
+        import hashlib
+        import json
+        ordinary, reply = self.g8c_view()
+        calls = []
+        def exchange(raw, timeout):
+            request = json.loads(raw)
+            calls.append((request, timeout))
+            if request["operation"] == "capabilities":
+                if timeout < 3:
+                    raise TimeoutError("signed navigation authentication exceeds deadline")
+                return canonical(self.caps())
+            self.assertEqual(request["extensions"], [nm.EXTENSION])
+            return canonical(reply)
+        client = Mixed(exchange, BOOT, SESSION, clock=lambda: 10)
+        client.direct_content = client.arcade_cache = True
+        client.preparation = ("REMOTE_READ",)
+        gateway = Mock()
+        gateway.native_catalog.return_value = self.catalog
+        self.nav.bind_native(gateway)
+        session = Session(client, ordinary, self.journal(), navigation=self.nav, engine_records={})
+        token = hashlib.sha256(self.selection.identity.encode()).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"platform.txt").write_text("Amlogic-ng.arm")
+            platform = SimpleNamespace(root=root, native_session=None, download_pilot=None)
+            candidate = Mock(variant=VARIANT)
+            def entries(allowed):
+                doc, _ = self.nav.document(root, can_resolve=True, remote=True,
+                                           allowed=allowed, pinned=ordinary)
+                view = SimpleNamespace(library=LIBRARY,directory=root,
+                    systems={k:{"games":v} for k,v in doc["systems"].items()})
+                return unify(combine((),cloud=view))
+            with self.assertRaisesRegex(ValueError, "NATIVE_CLOUD_HOLD"):
+                select(entries(set(session.tokens)), token, mixed=True)
+            with patch.object(native_session.CloudNativeSession,"discover_candidate",return_value=candidate), \
+                 patch.object(native_session.NativeSession,"discover",return_value=None):
+                self.assertTrue(session.admit_native(platform, (), None))
+                self.assertEqual(session.tokens[token], ("ports", self.game))
+                self.assertEqual(key_for(select(entries(set(session.tokens)), token, mixed=True)), token)
+                self.assertTrue(session.play(platform,"ports",self.game))
+                candidate.play_candidate.assert_called_once()
+            self.assertEqual([(r["operation"], t) for r,t in calls],
+                             [("capabilities", nm.GRANT_TIMEOUT), ("view", nm.GRANT_TIMEOUT)])
+            # A row, grant, or metadata alone cannot publish launch authority.
+            with self.assertRaisesRegex(ValueError, "NATIVE_CLOUD_HOLD"):
+                select(entries(set(session.tokens)-{token}), token, mixed=True)
+            client.clock = lambda: ordinary.expires_at
+            with self.assertRaisesRegex(ValueError, "NATIVE_CLOUD_HOLD"):
+                select(entries(set(session.tokens)), token, mixed=True)
+
+    def test_fix2_denial_keeps_ordinary_view_and_no_native_token(self):
+        from gaming_session import Session
+        from native_library import bind_catalog
+        ordinary, _ = self.g8c_view()
+        client = self.client([dict(version=VERSION,result="BLOCKED",
+                                   reason="NATIVE_CAPABILITY_UNAVAILABLE")])
+        client.direct_content = True
+        client.preparation = ("REMOTE_READ",)
+        self.nav.native_binding = bind_catalog(self.nav,self.catalog)
+        self.nav.authenticated_native = self.catalog
+        session = Session(client,ordinary,self.journal(),navigation=self.nav,engine_records={})
+        before = dict(session.tokens)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"platform.txt").write_text("Amlogic-ng.arm")
+            with patch.object(native_session.CloudNativeSession,"discover_candidate") as discover, \
+                 patch("builtins.print") as log:
+                self.assertFalse(session.admit_native(SimpleNamespace(root=root),(),None))
+                discover.assert_not_called()
+                log.assert_any_call("R26 NATIVE_GRANT=HOLD reason=NATIVE_CAPABILITY_UNAVAILABLE",flush=True)
+            self.assertEqual(session.tokens,before)
+            doc,_ = self.nav.document(root,can_resolve=True,remote=True,
+                                       allowed=set(session.tokens),pinned=ordinary)
+            self.assertIsNone(doc["systems"]["ports"][self.game]["strategy"])
+            self.assertIsNone(self.nav.native_admitted)
+
     def test_g10_async_cancel_waits_for_exact_terminal(self):
         j = self.journal()
         client = self.client([self.caps(),self.reply("PREPARING"),

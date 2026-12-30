@@ -35,21 +35,29 @@ printf '%s  %s\n' \
  f2ef98d6670490338bb69c952be3accddd816392379001b091fa10f84399babc "$NG" \
  1981933f1233fee71a9e3e3bbbf164f5455ef6f9742e2d0e34953126cb97eebb "$THEME" \
  6212a5870c194a47c42452c3963388b5e4e1201f6ee34fdf17bad8c2cc200967 "$FRONT/ng/emulationstation" | sha256sum -c -
-bash tools/build-native-launcher.sh "$OUT/native-galaxy-launch" | tee "$OUT/native-launcher-build.log"
+if [[ -n "${NATIVE_LAUNCHER_REUSE:-}" ]]; then
+    # FIX2 only changes Python and version metadata. No C/ELF changes.
+    printf '%s  %s\n' 164f17f8884dd0280e48b51352e72abff6cfe95af02fa69f1d7e726d938193cc \
+        "$NATIVE_LAUNCHER_REUSE" | sha256sum -c -
+    install -m755 "$NATIVE_LAUNCHER_REUSE" "$OUT/native-galaxy-launch"
+    echo "NATIVE_LAUNCHER_REUSED=PASS" | tee "$OUT/native-launcher-build.log"
+else
+    bash tools/build-native-launcher.sh "$OUT/native-galaxy-launch" | tee "$OUT/native-launcher-build.log"
+fi
 LSHA=$(sha256sum "$OUT/native-galaxy-launch" | cut -d' ' -f1)
 sdk_run_host "$HOST_PYTHON" tools/repackage-r29.py ng "$NG" "$OUT/ng" --frontend-build "$FRONT/ng" \
  --es-source "$ES" --iconic-theme "$THEME" --native-launcher "$OUT/native-galaxy-launch" \
  --native-launcher-sha256 "$LSHA"
-unzip -tq "$OUT/ng/script.emuelec.masqelec-1.0.44.zip"
-sha256sum "$OUT/ng/script.emuelec.masqelec-1.0.44.zip"
+unzip -tq "$OUT/ng/script.emuelec.masqelec-1.0.45.zip"
+sha256sum "$OUT/ng/script.emuelec.masqelec-1.0.45.zip"
 if [[ -n "${NE_BASE:-}" ]]; then
     printf '%s  %s\n' \
       191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc "$NE_BASE" \
       20175555bde3c99ad9b021ed20dc7cf42fd743856301ba32a2a20a10e4c363c9 "$FRONT/ne/emulationstation" | sha256sum -c -
     sdk_run_host "$HOST_PYTHON" tools/repackage-r29.py ne "$NE_BASE" "$OUT/ne" --frontend-build "$FRONT/ne" \
      --es-source "$ES" --iconic-theme "$THEME"
-    unzip -tq "$OUT/ne/script.emuelec.masqelec-1.0.44.zip"
-    sha256sum "$OUT/ne/script.emuelec.masqelec-1.0.44.zip"
+    unzip -tq "$OUT/ne/script.emuelec.masqelec-1.0.45.zip"
+    sha256sum "$OUT/ne/script.emuelec.masqelec-1.0.45.zip"
 else
     echo "E3B_NE_PACKAGE=PENDING_EXPLICIT_BASE"
 fi

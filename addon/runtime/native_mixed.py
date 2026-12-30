@@ -15,7 +15,7 @@ import stat
 import time
 from uuid import uuid4
 
-from gaming_v1 import ProtocolError, uuid_text
+from gaming_v1 import ProtocolError, uuid_text, reason_code
 from gaming_mixed import VERSION, expires
 from native_cloud_catalog import Catalog, LIBRARY
 from native_registry import native_identity, CLOUD_PROFILES
@@ -26,6 +26,9 @@ EXTENSION = "native-tree/1"
 ROOT = Path("/run/masqelec-cloud-quiesce")
 REQUIRED_FLAGS = frozenset({"ro", "noexec", "nosuid", "nodev"})
 CACHE_BYTES = 512 * 1024**2
+# G10 authenticates the complete signed index/resolver and native envelope
+# on every native grant. This is not a cheap ordinary capability probe.
+GRANT_TIMEOUT = 30
 LIMITS = {"entries": 10000, "manifest_bytes": 2 * 1024**2,
           "max_file_bytes": 2**34, "integrity": ["FILE_SHA256"],
           "readonly": True, "cache_bytes": CACHE_BYTES}
@@ -118,15 +121,23 @@ def validate_fields(fields):
 
 def negotiate(client):
     """Explicit draft capability; never infer a grant from G2 or base mixed."""
-    response = client.call("capabilities", extensions=[EXTENSION])
+    try:
+        response = client.call("capabilities", timeout=GRANT_TIMEOUT, extensions=[EXTENSION])
+    except ProtocolError as error:
+        print("R26 NATIVE_GRANT=HOLD reason=" +
+              reason_code({"reason": error.code}, "NATIVE_GRANT_IPC_FAILED"), flush=True)
+        raise
     require(isinstance(response, dict), "Native capability response malformed",
             "NATIVE_CAPABILITY_UNVERIFIED")
     if response.get("result") == "BLOCKED":
+        print("R26 NATIVE_GRANT=HOLD reason=" +
+              reason_code(response, "NATIVE_CAPABILITY_UNAVAILABLE"), flush=True)
         return False
     advertised = response.get("extensions", [])
     require(isinstance(advertised, list), "Native capability echo malformed",
             "NATIVE_CAPABILITY_UNVERIFIED")
     if response.get("result") == "OK" and EXTENSION not in advertised:
+        print("R26 NATIVE_GRANT=HOLD reason=EXTENSION_NOT_GRANTED", flush=True)
         return False
     caps = response.get("native_limits")
     require(response.get("version") == VERSION and response.get("result") == "OK"
@@ -137,6 +148,7 @@ def negotiate(client):
             and isinstance(caps, dict) and set(caps) == set(LIMITS)
             and all(type(caps[k]) is type(v) and caps[k] == v for k,v in LIMITS.items()),
             "Native-tree capability incompatible", "NATIVE_CAPABILITY_UNVERIFIED")
+    print("R26 NATIVE_GRANT=PASS", flush=True)
     return True
 
 
@@ -144,10 +156,14 @@ def explicit_view(client, ordinary, catalog, navigation, target):
     """G8C: separate grant, then extend the existing ROM pin, never reopen it."""
     from gaming_mixed import parse_view
     if not getattr(client, "direct_content", False) or not ordinary.direct:
+        print("R26 NATIVE_VIEW=HOLD reason=ORDINARY_PIN_NOT_EXTENDED", flush=True)
         return None
     if not negotiate(client):
         return None
-    response = client.call("view", extensions=[EXTENSION])
+    response = client.call("view", timeout=GRANT_TIMEOUT, extensions=[EXTENSION])
+    if response.get("result") == "BLOCKED":
+        raise ProtocolError("Cloud native view refused",
+                            code=reason_code(response, "NATIVE_VIEW_UNAVAILABLE"))
     require(response.get("version") == VERSION and response.get("extensions") == [EXTENSION]
             and response.get("boot") == client.boot and response.get("session") == client.session,
             "Native view identity mismatch")
@@ -161,6 +177,7 @@ def explicit_view(client, ordinary, catalog, navigation, target):
     if not remaining["ports"] and "ports" not in ordinary.platforms:
         del remaining["ports"]
     require(remaining == ordinary.platforms, "Native view changed ordinary rows")
+    print("R26 NATIVE_VIEW=PASS generation=" + pinned.generation, flush=True)
     return pinned
 
 
