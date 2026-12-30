@@ -4,6 +4,11 @@ set -euo pipefail
 R=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$R"
 test -z "$(git status --porcelain)"
+if [[ -z "${CC:-}" && -z "${R18_SECCOMP_PREFIX:-}" && -z "${NATIVE_PRIVATE_LIB:-}" ]]; then
+    source tools/sdk/env.sh
+    sdk_env ng-native
+    bash tools/sdk/validate-native.sh
+fi
 : "${CC:?absolute accredited AArch64 GCC path}"
 : "${R18_SECCOMP_PREFIX:?accredited ARM64 static libseccomp prefix}"
 : "${NATIVE_PRIVATE_LIB:?accredited private AArch64 glibc usr/lib64}"

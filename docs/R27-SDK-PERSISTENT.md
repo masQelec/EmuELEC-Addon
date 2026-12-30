@@ -1,0 +1,63 @@
+# R27 — persistent SDK (development; no deployment)
+
+Ubuntu reported GCC 13.2.0, private AArch64 GLIBC min Linux 4.9.0,
+static seccomp 2.6.2 and a successful private static link at 9d4401f.
+See tools/sdk/evidence.json; these are observations, not signatures or
+a guarantee of byte-identical rebuilds.
+
+Keep /home/ubuntu/GitHub/EmuELEC-SDK independent of emuelec-lab/build.
+Sources under SDK_ROOT/sources, installed native prefixes under ng-native.
+The NG ARM32 and NE ARM64 GCC toolchains remain in the pinned KodiELEC
+build tree; SDK_TOOLCHAIN can point at an independently recovered matching
+toolchain. The NG Native launcher uses NE's compiler, never NG's ARM32 GCC.
+This increment does not yet make either frontend SDK independently rebuildable.
+Preserve the complete KodiELEC toolchains, exact KodiELEC revision, source
+archives, and historical frontend dependency prefixes separately; validate
+their relocation before qualifying a standalone NG/NE SDK.
+
+```bash
+cd ~/GitHub/EmuELEC-Addon
+source tools/sdk/env.sh
+sdk_env ng-native
+bash tools/sdk/validate-native.sh
+# Only if rebuilding in a NEW SDK_ROOT with verified sources:
+# bash tools/sdk/build-native.sh
+OUT="$HOME/GitHub/emuelec-artifacts/sdk-native-$(date +%Y%m%d-%H%M%S)"
+bash tools/sdk/export-native.sh "$OUT"
+(cd "$OUT" && sha256sum -c SHA256SUMS)
+```
+
+Distribution: private masQelec/EmuELEC-SDK repository, versioned development
+Releases, immutable archive + SHA256SUMS. Source archives and installed
+prefixes are separate from binary game runtimes. Review licensing and include
+corresponding source before broader redistribution. Do not upload credentials,
+tokens, games, saves, or firmware images. Release creation is manual:
+
+```bash
+gh repo create masQelec/EmuELEC-SDK --private
+META="$HOME/GitHub/EmuELEC-SDK-distribution"
+git clone https://github.com/masQelec/EmuELEC-SDK.git "$META"
+cp docs/R27-SDK-PERSISTENT.md "$META/README.md"
+mkdir "$META/recipes"
+cp tools/sdk/* "$META/recipes/"
+git -C "$META" add README.md recipes
+git -C "$META" commit -m 'R27 persistent native SDK recipes'
+git -C "$META" push -u origin HEAD
+# After pushing that initial source commit:
+gh release create r27-native-20261230 --repo masQelec/EmuELEC-SDK \
+  --draft --title 'R27 native SDK candidate' "$OUT/"*
+```
+
+Independent OneDrive backup: use a configured private backup remote, outside
+GamingCloud/Cloud catalog, not a sync or move. Example (replace SDKBackup
+with the actual remote; no credentials in Git):
+
+```bash
+rclone copy "$OUT" "SDKBackup:EmuELEC-SDK/$(basename "$OUT")" --immutable
+rclone check "$OUT" "SDKBackup:EmuELEC-SDK/$(basename "$OUT")" --download
+```
+
+Restore into a new directory only. Verify SHA256SUMS against an independently
+retained trusted copy before extracting the trusted archive. Re-run
+validate-native.sh and inspect the new launcher link trace. No pilot marker,
+production update, or firmware rebuild is part of this procedure.

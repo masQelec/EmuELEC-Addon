@@ -1,0 +1,11 @@
+{
+  "schema": "emuelec-sdk-evidence/1",
+  "qualification": "Ubuntu supplied static link evidence; no physical qualification",
+  "targets": {"ng": "armv8a-libreelec-linux-gnueabihf", "ne": "aarch64-libreelec-linux-gnu", "ng-native": "aarch64-libreelec-linux-gnu"},
+  "gcc": "13.2.0",
+  "native_minimum_kernel": "4.9.0",
+  "libseccomp_version": "2.6.2",
+  "observed_libseccomp_a_sha256": "e67670dd959bf58604543d84b6f411848e2b08629e8dfb208bb33eb59913eb46",
+  "observed_launcher_commit": "9d4401f698dfdbce7ea59c4272fcc27a43756c78",
+  "observed_launcher_sha256": "28819ccdbb0253133df541fdab2db5cb337bc3dcfe3865055da332646c367b49"
+}
