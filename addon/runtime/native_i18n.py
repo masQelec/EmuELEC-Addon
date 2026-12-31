@@ -88,10 +88,23 @@ def video_labels(language):
     return "|".join(labels)
 
 
+def frontend_labels(language):
+    """One locale/config read and translator for the frontend labels."""
+    translate = translator(language)
+    originals = ("Preparing game...", "Returning to Kodi...", *VIDEO_LABELS)
+    labels = [translate(label) for label in originals]
+    if any(not label or any(char in label for char in "|\r\n") for label in labels):
+        labels = originals
+    return "|".join((language, *labels))
+
+
 if __name__ == "__main__":
     import sys
     sys.path.insert(0, str(Path(__file__).absolute().parent))
     labels = {"prepare": "Preparing game...", "return": "Returning to Kodi..."}
+    if sys.argv[1:] == ["frontend"]:
+        print(frontend_labels(profile_language()))
+        sys.exit(0)
     if sys.argv[1:] == ["video"]:
         print(video_labels(profile_language()))
         sys.exit(0)

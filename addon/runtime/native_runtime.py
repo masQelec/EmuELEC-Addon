@@ -120,3 +120,15 @@ def bundle(root, *, restore_modes=False):
     if any(not os.access(root / name, os.X_OK) for name in executables):
         raise ValueError("Native launcher or interpreter is not executable")
     return tree, expected
+
+def reuse_bundle(root, verified):
+    """Reuse same-supervisor authentication only while the whole snapshot matches.
+
+    Mode, inode, mount identity, size, mtime and ctime are rechecked. Never
+    persist a cache on disk or accept a stale proof after a package change.
+    """
+    tree, expected = verified
+    if tree.root != root:
+        raise PermissionError("Verified native runtime belongs to another root")
+    tree.verify(expected)
+    return verified

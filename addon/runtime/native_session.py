@@ -27,7 +27,7 @@ from gaming_session import Session, UNIT, bind_property, exited, stop_game, game
 from gaming_v1 import ProtocolError
 from library import Entry
 from native_registry import GALAXY_ID, GAMES, CLOUD_PROFILES, elf_abi, cloud_engine_release
-from native_runtime import ALIASES, LAUNCHER, LIB, RECEIPT, ENGINE, bundle, parse_manifest
+from native_runtime import ALIASES, LAUNCHER, LIB, RECEIPT, ENGINE, bundle, reuse_bundle, parse_manifest
 from path_trust import TrustedTree, descriptor_mount, read_mounts, check_node
 from storage import IDENTITY
 from profiles import directory
@@ -688,11 +688,12 @@ class NativeSession(Session):
         self.tokens = {key: (GALAXY_ID, variant), ui_key: (GALAXY_ID, variant)}
 
     @classmethod
-    def discover(cls, root, *, content=LOCAL_PORT, artwork_paused=None):
-        if not os.path.lexists(root / RECEIPT):
+    def discover(cls, root, *, content=LOCAL_PORT, artwork_paused=None, verified_runtime=None):
+        if not os.path.lexists(root / RECEIPT) or not Path(content).exists():
             return None
         try:
-            runtime = bundle(root, restore_modes=True)
+            runtime = (reuse_bundle(root, verified_runtime) if verified_runtime is not None
+                       else bundle(root, restore_modes=True))
             tree, expected, variant = content_tree(content, packaged=root / ENGINE in runtime[1])
             mount = expected[tree.root][0]
             if mount.fs == "squashfs" and mount.target == tree.root:
@@ -710,7 +711,7 @@ class NativeSession(Session):
         return cls(runtime, (tree, expected), variant, artwork_paused=artwork_paused)
 
     @classmethod
-    def discover_usb(cls, root, available, *, artwork_paused=None):
+    def discover_usb(cls, root, available, *, artwork_paused=None, verified_runtime=None):
         if not os.path.lexists(root / RECEIPT):
             return None
         candidates = [s for s in available if (s.roms / "ports/smg").is_dir()]
@@ -720,7 +721,8 @@ class NativeSession(Session):
             return None
         source = candidates[0]
         try:
-            runtime = bundle(root, restore_modes=True)
+            runtime = (reuse_bundle(root, verified_runtime) if verified_runtime is not None
+                       else bundle(root, restore_modes=True))
             tree, expected, variant = usb_content(source, packaged=root / ENGINE in runtime[1])
         except (OSError, ValueError, RuntimeError) as error:
             print("EmuELEC: native USB unavailable: " + str(error), flush=True)
@@ -747,8 +749,10 @@ class NativeSession(Session):
             self.content.check_live()
             return (origin_row("ports", marker, "usb"),)
         except (OSError, ValueError, RuntimeError):
-            active = (getattr(navigation, "native_admitted", None) == binding[0]
-                      and getattr(navigation, "native_owner_live", lambda: False)())
+            active = ((getattr(navigation, "native_admitted", None) == binding[0]
+                       and getattr(navigation, "native_owner_live", lambda: False)())
+                      or (getattr(navigation, "native_pending", None) == binding[0]
+                          and getattr(navigation, "native_request_live", lambda: False)()))
             return (origin_row("ports", marker, "cloud", "" if active else "native-hold"),)
 
     def personal(self):
@@ -963,10 +967,13 @@ class CloudNativeSession(NativeSession):
         self.enabled = enabled
 
     @classmethod
-    def discover_candidate(cls, root, client, journal, selection, *, admission_guard, enabled=False):
+    def discover_candidate(cls, root, client, journal, selection, *, admission_guard, enabled=False,
+                           verified_runtime=None):
         if not enabled:
             return None
-        candidate = cls(client, journal, selection, bundle(root, restore_modes=True),
+        runtime = (reuse_bundle(root, verified_runtime) if verified_runtime is not None
+                   else bundle(root, restore_modes=True))
+        candidate = cls(client, journal, selection, runtime,
                         admission_guard=admission_guard, enabled=True)
         candidate.verify_launcher()
         # The signed catalogue identifies the original adapter, not the

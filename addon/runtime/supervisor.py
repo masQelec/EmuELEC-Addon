@@ -446,6 +446,7 @@ class Systemd:
         self.usb_service = contextlib.ExitStack()
         self.mixed_session = None
         self.native_session = None
+        self.native_runtime_snapshot = None
         self.navigation_view = None
         self.media_gateway = None
         self.download_pilot = None
@@ -740,7 +741,7 @@ class Systemd:
             # whether the user also owns native ports.
             verify_trusted_install(self.root)
             from native_runtime import bundle
-            bundle(self.root, restore_modes=True)
+            self.native_runtime_snapshot = bundle(self.root, restore_modes=True)
         self.probe_isolation()
 
     def prepare_usb_library(self, gate):
@@ -764,7 +765,9 @@ class Systemd:
         if (self.root / "native-runtime/receipt.json").is_file():
             from native_session import NativeSession
 
-            self.native_session = NativeSession.discover_usb(self.root, available)
+            runtime = self.native_runtime_snapshot
+            options = {"verified_runtime": runtime} if runtime is not None else {}
+            self.native_session = NativeSession.discover_usb(self.root, available, **options)
             has_usb = has_usb or self.native_session is not None
         if not has_usb and self.offline_usb:
             gate.publish("EMPTY_USB")
@@ -788,7 +791,8 @@ class Systemd:
         if self.kodi_state() != "active":
             raise RuntimeError("Kodi cambió antes de la parada")
         print(f"R26 VISUAL KODI_STOP_BEGIN mono={time.monotonic():.3f}", flush=True)
-        self.call("systemctl", "stop", KODI, timeout=40)
+        with perf_phase("kodi_stop_command"):
+            self.call("systemctl", "stop", KODI, timeout=40)
         deadline = time.monotonic() + 8
         while self.kodi_state() != "stopped":
             if time.monotonic() >= deadline:
@@ -937,11 +941,13 @@ class Systemd:
             from native_session import NativeSession
 
             with perf_phase("native_discover"):
-                self.native_session = NativeSession.discover(self.root)
+                runtime = self.native_runtime_snapshot
+                options = {"verified_runtime": runtime} if runtime is not None else {}
+                self.native_session = NativeSession.discover(self.root, **options)
         if self.mixed_session is not None and self.admitted_source == "USB":
             try:
                 with perf_phase("native_admission"):
-                    self.mixed_session.admit_native(self, available, credentials.get("usb-persistence"))
+                    self.mixed_session.stage_native(self)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 from gaming_v1 import reason_code
                 code = reason_code({"reason": getattr(error, "code", None)}, type(error).__name__)
@@ -1370,9 +1376,11 @@ def main():
             from cloud_navigation import Navigation
 
             def navigation():
-                view = Navigation.open(args.gaming_cloud_addon, command=gateway.navigation)
+                with perf_phase("navigation_index"):
+                    view = Navigation(gateway.navigation, gateway.navigation_view())
                 try:
-                    view.bind_native(gateway)
+                    with perf_phase("navigation_sidecar"):
+                        view.bind_native(gateway)
                 except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
                     # Optional native sidecar cannot break ordinary navigation.
                     print("EmuELEC: native catalog HOLD: " + type(error).__name__, flush=True)

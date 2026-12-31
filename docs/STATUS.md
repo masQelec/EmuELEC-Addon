@@ -1270,3 +1270,13 @@ remove redundant immutable scans while preserving pinned descriptors,
 and suspend display-only status work during admitted play. New phase
 timings and read-only MASTER CPU sampler provided. Physical comparison,
 Ubuntu packaging, NE physical qualification and production remain HOLD.
+
+## R32-FIX2 (1.0.49) — shorter startup path
+See [R32-FIX2-STARTUP.md](R32-FIX2-STARTUP.md). MASTER 1.0.48 stabilizes
+Galaxy supervisor at 4.645% mean (two reported game samples); all 27
+engine threads allowed CPUs 0–3. Startup was ~86 s. Defer native Cloud
+view/grant to a remote-only selection; local priority bypasses this wait.
+Use already decoded IPC bulk views, reuse unchanged same-session native
+runtime proof, and combine frontend locale/label imports. New timings
+separate index/sidecar, Kodi stop command, and frontend dispatcher.
+Physical R32-FIX2, package NG/NE and production remain HOLD.

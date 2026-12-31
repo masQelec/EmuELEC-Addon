@@ -326,6 +326,88 @@ class Contract(unittest.TestCase):
             self.assertIsNone(doc["systems"]["ports"][self.game]["strategy"])
             self.assertIsNone(self.nav.native_admitted)
 
+    def _deferred_fixture(self, root, client):
+        from gaming_session import Session
+        from native_library import bind_catalog
+        from native_runtime import RECEIPT
+        ordinary, _ = self.g8c_view()
+        client.direct_content = True
+        client.preparation = ("REMOTE_READ",)
+        self.nav.native_binding = bind_catalog(self.nav, self.catalog)
+        self.nav.authenticated_native = self.catalog
+        (root / "platform.txt").write_text("Amlogic-ng.arm")
+        (root / RECEIPT).parent.mkdir()
+        (root / RECEIPT).write_text("{}")
+        platform = SimpleNamespace(root=root, native_session=None, download_pilot=None)
+        return Session(client, ordinary, self.journal(), navigation=self.nav, engine_records={}), platform
+
+    def test_r32_deferred_local_route_without_cloud_grant(self):
+        from hashlib import sha256
+        from library import combine
+        from native_library import unify
+        from dispatcher import select, key_for
+        client = self.client([])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session, platform = self._deferred_fixture(root, client)
+            self.assertTrue(session.stage_native(platform))
+            self.assertIsNone(self.nav.native_admitted)
+            client.call.assert_not_called()
+            self.assertEqual(self.nav.native_pending, self.game)
+            token = sha256(self.selection.identity.encode()).hexdigest()
+            document, _ = self.nav.document(root, can_resolve=True, remote=True,
+                                             allowed=set(session.tokens), pinned=session.pinned)
+            row = document["systems"]["ports"][self.game]
+            self.assertEqual(row["status"], "Se comprobará al iniciar")
+            view = SimpleNamespace(library=LIBRARY, directory=root,
+                systems={k: {"games": v} for k, v in document["systems"].items()})
+            entry = select(unify(combine((), cloud=view)), token, mixed=True)
+            self.assertEqual(key_for(entry), token)
+            local = Mock(variant=VARIANT, usb_source=None)
+            local.play.return_value = True
+            platform.native_session = local
+            self.assertTrue(session.play(platform, *session.tokens[token]))
+            local.play.assert_called_once()
+            client.call.assert_not_called()
+
+    def test_r32_deferred_remote_grant_at_selection_once(self):
+        _, reply = self.g8c_view()
+        client = self.client([self.caps(), reply])
+        with tempfile.TemporaryDirectory() as tmp:
+            session, platform = self._deferred_fixture(Path(tmp), client)
+            self.assertTrue(session.stage_native(platform))
+            candidate = Mock(variant=VARIANT)
+            candidate.play_candidate.return_value = True
+            with patch.object(native_session.CloudNativeSession, "discover_candidate", return_value=candidate) as discover, \
+                 patch.object(native_session.NativeSession, "discover", return_value=None):
+                self.assertTrue(session.play(platform, "ports", self.game))
+                discover.assert_called_once()
+            self.assertEqual(client.call.call_count, 2)
+            self.assertEqual(self.nav.native_admitted, self.game)
+            self.assertIsNone(self.nav.native_pending)
+            candidate.play_candidate.assert_called_once()
+
+    def test_r32_deferred_denial_leaves_no_reservation(self):
+        client = self.client([dict(version=VERSION, result="BLOCKED",
+                                   reason="NATIVE_CAPABILITY_UNAVAILABLE")])
+        with tempfile.TemporaryDirectory() as tmp:
+            session, platform = self._deferred_fixture(Path(tmp), client)
+            self.assertTrue(session.stage_native(platform))
+            with patch.object(native_session.CloudNativeSession, "discover_candidate") as discover:
+                self.assertFalse(session.play(platform, "ports", self.game))
+                discover.assert_not_called()
+            self.assertIsNone(self.nav.native_admitted)
+            self.assertIsNone(session.journal.state["mixed_reservation"])
+            self.assertEqual(client.call.call_count, 1)
+
+    def test_r32_deferred_cancel_before_grant(self):
+        client = self.client([])
+        with tempfile.TemporaryDirectory() as tmp:
+            session, platform = self._deferred_fixture(Path(tmp), client)
+            self.assertTrue(session.stage_native(platform))
+            self.assertFalse(session.play(platform, "ports", self.game, cancelled=lambda: True))
+            client.call.assert_not_called()
+
     def test_g10_async_cancel_waits_for_exact_terminal(self):
         j = self.journal()
         client = self.client([self.caps(),self.reply("PREPARING"),

@@ -28,6 +28,8 @@ class Navigation:
         self.native_binding = None
         self.authenticated_native = None
         self.native_admitted = None
+        self.native_pending = None
+        self.native_request_live = lambda: False
         self.native_owner_live = lambda: False
         if response.get("version") != VERSION or response.get("result") != "OK":
             raise ProtocolError("Vista de navegación Cloud no disponible")
@@ -171,10 +173,15 @@ class Navigation:
                 proof = self.native_binding[1]
                 native_token = (hashlib.sha256(native_identity(*proof).encode()).hexdigest()
                                 if proof is not None else None)
+                granted = self.native_admitted == game and self.native_owner_live()
+                pending = self.native_pending == game and self.native_request_live()
+                # REMOTE_READ here is the existing frontend request route,
+                # not authority to reserve or open content.
                 strategy = ("REMOTE_READ" if can_resolve and remote
-                            and self.native_admitted == game and self.native_owner_live()
+                            and (granted or pending)
                             and allowed is not None and native_token in allowed else None)
-                status = "" if strategy else "Port nativo Cloud · pendiente de homologación"
+                status = ("" if granted and strategy else "Se comprobará al iniciar" if strategy
+                          else "Port nativo Cloud · pendiente de homologación")
             systems.setdefault(system, {})[game] = {
                 "title": row["title"], "status": status,
                 "metadata": metadata, "availability": "UNVERIFIED",

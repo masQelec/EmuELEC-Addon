@@ -43,7 +43,8 @@ def game_running(platform, guard):
 
 
 def connection(gateway, boot, session):
-    client = Mixed(gateway.mixed, boot, session)
+    view_exchange = gateway.mixed_view if getattr(type(gateway), "mixed_view", None) else None
+    client = Mixed(gateway.mixed, boot, session, view_exchange=view_exchange)
     client.direct_prepare = "prepare-resolves-direct" in gateway.features
     return client
 
@@ -171,10 +172,17 @@ class Session:
                        and navigation.generation == pinned.generation)
         if "REMOTE_READ" in client.preparation and not self.remote:
             raise ProtocolError("Generación de navegación y admisión Cloud distinta")
-        self.tokens = {token_for(pinned.library, system, game): (system, game)
-                       for system, games in frontend_view(pinned)["systems"].items()
-                       for game, row in games.items()
-                       if system == "gba" and row["strategy"] == "LOCAL_PREPARATION"}
+        self.tokens = {}
+        if navigation is None:
+            # Only GBA uses the legacy local-preparation bridge. Avoid
+            # constructing metadata for every unrelated system.
+            from gaming_catalog import xml_text
+            from library import IDENTITY
+            self.tokens = {token_for(pinned.library, "gba", game): ("gba", game)
+                           for game, row in pinned.platforms.get("gba", {}).items()
+                           if row["strategy"] == "LOCAL_PREPARATION"
+                           and IDENTITY.fullmatch(game)
+                           and xml_text(row["metadata"]["title"], 256)}
         if navigation is not None and getattr(client, "direct_content", False) is True:
             self.tokens = {token_for(navigation.library, row["platform"], game): (row["platform"], game)
                            for game, row in navigation.games.items()
@@ -198,6 +206,40 @@ class Session:
         self.listener = None
         self.artwork_paused = Event()
 
+    @staticmethod
+    def native_launch_guard(platform):
+        pilot = getattr(platform, "download_pilot", None)
+        return pilot is None or (not pilot.finished and pilot.bridge_used
+                                 and pilot.owner.admission.phase == "GAME")
+
+    def stage_native(self, platform):
+        """Publish a selection request, not a Cloud grant or reservation.
+
+        The signed metadata and ordinary view already exist. Obtain the
+        expensive explicit native view only if no preferred local copy works.
+        """
+        from native_registry import native_identity
+        from native_runtime import RECEIPT
+        navigation = self.navigation
+        catalog = getattr(navigation, "authenticated_native", None)
+        binding = getattr(navigation, "native_binding", None)
+        if (not self.remote or not self.pinned.direct
+                or not getattr(self.client, "direct_content", False)
+                or catalog is None or binding is None
+                or binding[1] != (catalog.port_id, catalog.variant)
+                or self.client.clock() >= self.pinned.expires_at
+                or not (platform.root / RECEIPT).is_file()
+                or not catalog.supported_target((platform.root / "platform.txt").read_text().strip())):
+            return False
+        token = hashlib.sha256(native_identity(*binding[1]).encode()).hexdigest()
+        self.tokens[token] = ("ports", binding[0])
+        self.native_catalog = catalog
+        self.native_guard = lambda: self.native_launch_guard(platform)
+        navigation.native_pending = binding[0]
+        navigation.native_request_live = lambda: self.client.clock() < self.pinned.expires_at
+        print("R32 NATIVE_ADMISSION=DEFERRED", flush=True)
+        return True
+
     def admit_native(self, platform, available, credential):
         """Admit explicit G8C independently of removable save storage."""
         from native_mixed import explicit_view, Selection
@@ -215,17 +257,17 @@ class Session:
             return False
 
         def guard():
-            pilot = getattr(platform, "download_pilot", None)
-            return pilot is None or (not pilot.finished and pilot.bridge_used
-                                     and pilot.owner.admission.phase == "GAME")
+            return self.native_launch_guard(platform)
 
         pinned = explicit_view(self.client, self.pinned, catalog, navigation, target)
         if pinned is None:
             return False
         selection = Selection.bind(catalog, navigation, pinned, target, self.client.clock())
         try:
+            runtime = getattr(platform, "native_runtime_snapshot", None)
+            options = {"verified_runtime": runtime} if runtime is not None else {}
             candidate = CloudNativeSession.discover_candidate(platform.root, self.client, self.journal,
-                             selection, admission_guard=guard, enabled=True)
+                             selection, admission_guard=guard, enabled=True, **options)
         except (OSError, ValueError, RuntimeError) as error:
             from native_session import NativeCloudEngineDenied
             code = reason_code({"reason": getattr(error, "code", None)}, type(error).__name__)
@@ -242,41 +284,79 @@ class Session:
         token = hashlib.sha256(selection.identity.encode()).hexdigest()
         self.tokens[token] = ("ports", selection.game)
         navigation.native_admitted = selection.game
+        navigation.native_pending = None
         navigation.native_owner_live = lambda: self.client.clock() < pinned.expires_at
         # USB priority remains with the admitted content. LOCAL uses internal state.
         from native_session import NativeSession
         if getattr(platform, "native_session", None) is None:
-            local = NativeSession.discover(platform.root)
+            local = NativeSession.discover(platform.root, **options)
             if local is not None and local.variant == catalog.variant:
                 platform.native_session = local
         print("R26 NATIVE_ADMISSION=PASS game=" + selection.game, flush=True)
         return True
 
-    def play_native(self, platform, game, *, report, cancelled):
-        from native_mixed import Selection
-        from native_session import CloudNativeSession
-        if not hasattr(self, "native_candidate") or self.navigation.native_admitted != game:
-            return False
-        # The stable token cannot bypass a still-admitted higher priority copy.
+    def _play_preferred_native(self, platform, *, report, cancelled):
+        from native_session import NativeSession
+        from path_trust import TrustedTree
         local = getattr(platform, "native_session", None)
-        if local is not None and local.variant == self.native_candidate.variant:
+        if local is not None and local.variant == self.native_catalog.variant:
             try:
-                local.content.verify(local.content_snapshot)
+                if isinstance(local.content, TrustedTree) and local.content.immutable_content(local.content_snapshot):
+                    # Full validation remains in the projection before motor start.
+                    local.content.verify_content_root(local.content_snapshot)
+                else:
+                    local.content.verify(local.content_snapshot)
             except (OSError, ValueError, RuntimeError):
                 pass
             else:
                 return local.play(platform, self.native_catalog.port_id, local.variant,
                                   report=report, cancelled=cancelled)
             if local.usb_source is not None and self.native_guard():
-                from native_session import NativeSession
-                fallback = NativeSession.discover(platform.root)
+                runtime = getattr(platform, "native_runtime_snapshot", None)
+                options = {"verified_runtime": runtime} if runtime is not None else {}
+                fallback = NativeSession.discover(platform.root, **options)
                 if fallback is not None and fallback.variant == local.variant:
                     return fallback.play(platform, self.native_catalog.port_id, fallback.variant,
                                          report=report, cancelled=cancelled)
+        return None
+
+    def play_native(self, platform, game, *, report, cancelled):
+        from native_mixed import Selection
+        from native_session import CloudNativeSession
+        pending = getattr(self.navigation, "native_pending", None) == game
+        if not pending and (not hasattr(self, "native_candidate") or self.navigation.native_admitted != game):
+            return False
+        # Always prefer a usable USB/LOCAL copy without waiting for Cloud.
+        local_result = self._play_preferred_native(platform, report=report, cancelled=cancelled)
+        if local_result is not None:
+            return local_result
+        if pending:
+            if cancelled() or not self.native_guard():
+                return False
+            report("PREPARING_CLOUD")
+            try:
+                if not self.admit_native(platform, (), None):
+                    report("FAILED")
+                    return False
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                print("R32 NATIVE_ADMISSION=HOLD reason=" + type(error).__name__, flush=True)
+                report("FAILED")
+                return False
+            if cancelled():
+                report("CANCELLING")
+                return False
+            # The first candidate has a fresh reservation identity; use once,
+            # then construct fresh identities on subsequent selections.
+            local_result = self._play_preferred_native(platform, report=report, cancelled=cancelled)
+            if local_result is not None:
+                return local_result
+            return self.native_candidate.play_candidate(platform, report=report, cancelled=cancelled)
         selection = Selection.bind(self.native_catalog, self.navigation, self.native_pinned,
                     (platform.root / "platform.txt").read_text().strip(), self.client.clock())
+        runtime = getattr(platform, "native_runtime_snapshot", None)
+        options = {"verified_runtime": runtime} if runtime is not None else {}
         candidate = CloudNativeSession.discover_candidate(platform.root, self.client, self.journal,
-                       selection, admission_guard=self.native_guard, enabled=True)
+                       selection, admission_guard=self.native_guard, enabled=True, **options)
         if candidate is None:
             return False
         return candidate.play_candidate(platform, report=report, cancelled=cancelled)

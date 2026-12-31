@@ -146,14 +146,14 @@ run_es() {
     elif [ -n "${MASQELEC_CATALOG_RESUME:-}" ]; then
         export MASQELEC_VISUAL_HANDOFF=resume
     fi
-    MASQELEC_PREPARE_LABEL=$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" prepare)
-    MASQELEC_RETURN_LABEL=$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" return)
-    export MASQELEC_PREPARE_LABEL MASQELEC_RETURN_LABEL
-    IFS='|' read -r MASQELEC_VIDEO_GROUP MASQELEC_VIDEO_AUTO MASQELEC_VIDEO_AUTO_FULL \
+    frontend_labels=$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" frontend)
+    IFS='|' read -r frontend_language MASQELEC_PREPARE_LABEL MASQELEC_RETURN_LABEL \
+        MASQELEC_VIDEO_GROUP MASQELEC_VIDEO_AUTO MASQELEC_VIDEO_AUTO_FULL \
         MASQELEC_VIDEO_INHERIT MASQELEC_VIDEO_FULL MASQELEC_VIDEO_CORE MASQELEC_VIDEO_VSYNC \
         MASQELEC_VIDEO_RENDERER MASQELEC_VIDEO_VULKAN <<EOF
-$(/usr/bin/python3 -IB "$root/runtime/native_i18n.py" video)
+$frontend_labels
 EOF
+    export MASQELEC_PREPARE_LABEL MASQELEC_RETURN_LABEL
     export MASQELEC_VIDEO_GROUP MASQELEC_VIDEO_AUTO MASQELEC_VIDEO_AUTO_FULL MASQELEC_VIDEO_INHERIT
     export MASQELEC_VIDEO_FULL MASQELEC_VIDEO_CORE MASQELEC_VIDEO_VSYNC MASQELEC_VIDEO_RENDERER MASQELEC_VIDEO_VULKAN
     unset MASQELEC_VULKAN_EXPERIMENT
@@ -166,7 +166,7 @@ EOF
     # locale changes in this child only and preserve the user's language choice.
     if [ -r "$root/bin/locale/lang/es_ES/LC_MESSAGES/emulationstation2.mo" ] &&
        [ -r "$root/bin/locale/runtime/en_US.utf8/LC_MESSAGES/SYS_LC_MESSAGES" ]; then
-        LANGUAGE=$(/usr/bin/python3 -IB "$root/runtime/presentation.py" "$state")
+        LANGUAGE=$frontend_language
         unset LC_ALL
         export LANGUAGE LANG=C.UTF-8 LC_MESSAGES=en_US.UTF-8
         export LOCPATH="$root/bin/locale/runtime"
@@ -195,7 +195,9 @@ if [ "$mode" != --diagnostic ]; then
     export MASQELEC_CATALOG="$XDG_RUNTIME_DIR/catalog"
     dispatch="$root/runtime/dispatcher.py"
     /usr/bin/python3 -IB "$root/runtime/arcade_progress.py" STARTING || :
+    printf 'R32 FRONTEND phase=dispatcher_prepare_begin monotonic=%s\n' "$(cut -d' ' -f1 /proc/uptime)"
     /usr/bin/python3 -IB "$dispatch" prepare
+    printf 'R32 FRONTEND phase=dispatcher_prepare_end monotonic=%s\n' "$(cut -d' ' -f1 /proc/uptime)"
 fi
 splash=
 if { [ "$mode" = USB ] || [ "$mode" = LOCAL ]; } && [ -f "$root/resources/startup.png" ]; then

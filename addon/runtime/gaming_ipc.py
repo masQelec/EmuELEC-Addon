@@ -235,6 +235,16 @@ class Gateway:
     def mixed(self, payload, timeout):
         return self.call('gaming-mixed/1', payload, timeout)
 
+    def mixed_view(self, payload, timeout):
+        """Already decoded, bounded and peer-authenticated bulk response."""
+        request = _json(payload)
+        if not isinstance(request, dict) or request.get("operation") not in {"open", "view"}:
+            raise ValueError("Invalid mixed bulk view operation")
+        return self.bulk.request("gaming-mixed/1", request, timeout)
+
+    def navigation_view(self):
+        return self.bulk.request("gaming-navigation/1", {"operation": "view"}, 30)
+
     def navigation(self, operation, *args):
         if operation in ('view', 'editorial-capabilities') and not args:
             request = {'operation': operation}

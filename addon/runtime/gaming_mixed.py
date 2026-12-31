@@ -100,10 +100,11 @@ class PinnedView:
 
 
 class Mixed:
-    def __init__(self, exchange, boot, session, *, clock=time.monotonic):
+    def __init__(self, exchange, boot, session, *, clock=time.monotonic, view_exchange=None):
         if not uuid_text(boot) or not uuid_text(session):
             raise ValueError("Identidad de sesión gaming-mixed inválida")
         self.exchange = exchange
+        self.view_exchange = view_exchange
         self.boot = boot
         self.session = session
         self.clock = clock
@@ -122,13 +123,18 @@ class Mixed:
             fields["extensions"] = [EXTENSION, arcade_cache.EXTENSION] if self.arcade_cache else [EXTENSION]
         request = {"version": VERSION, "operation": operation, **identity, **fields}
         try:
-            raw = self.exchange(canonical(request), timeout)
-            limit = {"open": MAX_VIEW, "view": MAX_VIEW,
-                     "image": (MAX_IMAGE + 2) // 3 * 4 + 16384}.get(operation, 65536 if self.direct_content and operation == "handoff" else 16384)
-            if not isinstance(raw, bytes) or not 0 < len(raw) <= limit:
-                raise ValueError("Invalid mixed response size")
-            data = json.loads(raw, object_pairs_hook=unique_object,
-                              parse_constant=lambda _: (_ for _ in ()).throw(ValueError("Nonfinite JSON")))
+            if self.view_exchange is not None and operation in {"open", "view"}:
+                # The concrete IPC Gateway already bounded and strictly decoded
+                # the envelope, including duplicate keys and nonfinite numbers.
+                data = self.view_exchange(canonical(request), timeout)
+            else:
+                raw = self.exchange(canonical(request), timeout)
+                limit = {"open": MAX_VIEW, "view": MAX_VIEW,
+                         "image": (MAX_IMAGE + 2) // 3 * 4 + 16384}.get(operation, 65536 if self.direct_content and operation == "handoff" else 16384)
+                if not isinstance(raw, bytes) or not 0 < len(raw) <= limit:
+                    raise ValueError("Invalid mixed response size")
+                data = json.loads(raw, object_pairs_hook=unique_object,
+                                  parse_constant=lambda _: (_ for _ in ()).throw(ValueError("Nonfinite JSON")))
             if (not isinstance(data, dict) or data.get("version") != VERSION
                     or not isinstance(data.get("result"), str)):
                 raise ValueError("Invalid mixed response")
