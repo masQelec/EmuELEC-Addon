@@ -1280,3 +1280,11 @@ Use already decoded IPC bulk views, reuse unchanged same-session native
 runtime proof, and combine frontend locale/label imports. New timings
 separate index/sidecar, Kodi stop command, and frontend dispatcher.
 Physical R32-FIX2, package NG/NE and production remain HOLD.
+
+## R32-FIX3 (1.0.50) — overlap clean Kodi stop with startup work
+[Physical measurements and coordination](R32-FIX3-OVERLAP.md): 1.0.49
+~53 s versus ~86 s in 1.0.48. Overlap LOCAL port discovery and optional media
+pin with synchronous clean Kodi stop; no concurrent gaming worker. Prevent
+repeat optional attempts, keep USB ownership, release early pin on failed
+handoff, log precise IPC failure. Cloud pin still requires Cloud-side profiling;
+no Cloud changes or longer deadline. Candidate HELD for physical testing.

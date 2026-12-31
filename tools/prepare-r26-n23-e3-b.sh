@@ -50,16 +50,16 @@ LSHA=$(sha256sum "$OUT/native-galaxy-launch" | cut -d' ' -f1)
 sdk_run_host "$HOST_PYTHON" tools/repackage-r29.py ng "$NG" "$OUT/ng" --frontend-build "$FRONT/ng" \
  --es-source "$ES" --iconic-theme "$THEME" --native-launcher "$OUT/native-galaxy-launch" \
  --native-launcher-sha256 "$LSHA"
-unzip -tq "$OUT/ng/script.emuelec.masqelec-1.0.49.zip"
-sha256sum "$OUT/ng/script.emuelec.masqelec-1.0.49.zip"
+unzip -tq "$OUT/ng/script.emuelec.masqelec-1.0.50.zip"
+sha256sum "$OUT/ng/script.emuelec.masqelec-1.0.50.zip"
 if [[ -n "${NE_BASE:-}" ]]; then
     printf '%s  %s\n' \
       191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc "$NE_BASE" \
       20175555bde3c99ad9b021ed20dc7cf42fd743856301ba32a2a20a10e4c363c9 "$FRONT/ne/emulationstation" | sha256sum -c -
     sdk_run_host "$HOST_PYTHON" tools/repackage-r29.py ne "$NE_BASE" "$OUT/ne" --frontend-build "$FRONT/ne" \
      --es-source "$ES" --iconic-theme "$THEME"
-    unzip -tq "$OUT/ne/script.emuelec.masqelec-1.0.49.zip"
-    sha256sum "$OUT/ne/script.emuelec.masqelec-1.0.49.zip"
+    unzip -tq "$OUT/ne/script.emuelec.masqelec-1.0.50.zip"
+    sha256sum "$OUT/ne/script.emuelec.masqelec-1.0.50.zip"
 else
     echo "E3B_NE_PACKAGE=PENDING_EXPLICIT_BASE"
 fi

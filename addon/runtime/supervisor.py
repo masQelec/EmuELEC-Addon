@@ -46,13 +46,13 @@ HISTORICAL_RETRY_EXIT = 75
 
 
 @contextlib.contextmanager
-def perf_phase(name):
-    start, cpu = time.monotonic(), time.process_time()
+def perf_phase(name, *, cpu_clock=time.process_time):
+    start, cpu = time.monotonic(), cpu_clock()
     try:
         yield
     finally:
         print(f"R32 PERF phase={name} elapsed_ms={(time.monotonic()-start)*1000:.1f} "
-              f"cpu_ms={(time.process_time()-cpu)*1000:.1f}", flush=True)
+              f"cpu_ms={(cpu_clock()-cpu)*1000:.1f}", flush=True)
 
 
 class Journal:
@@ -349,6 +349,10 @@ class Supervisor:
                         self.gate.publish("FAILED", cloud_reason=error.code)
                     else:
                         self.gate.publish("FAILED")
+            # A startup pin can now be acquired before a frontend exists.
+            # Never keep it on a failed handoff with no frontend to release it.
+            if isinstance(self.platform, Systemd) and not self.journal.state["frontend_pending"]:
+                self.platform.release_media()
             with perf_phase("restore"):
                 return self.restore(failed, defer_release=defer_release)
 
@@ -452,6 +456,9 @@ class Systemd:
         self.download_pilot = None
         self.download_journal = None
         self.media_pin = None
+        self.media_bind_option = None
+        self.media_attempted = False
+        self.local_native_attempted = False
         self.pvr_pids = {}
         self.admitted_source = None
         self.diagnostic = diagnostic
@@ -791,8 +798,23 @@ class Systemd:
         if self.kodi_state() != "active":
             raise RuntimeError("Kodi cambió antes de la parada")
         print(f"R26 VISUAL KODI_STOP_BEGIN mono={time.monotonic():.3f}", flush=True)
-        with perf_phase("kodi_stop_command"):
-            self.call("systemctl", "stop", KODI, timeout=40)
+        # Kodi's normal stop is mostly waiting. Prepare only CPU/IPC work
+        # independent of its graphics devices, then join before checking Kodi.
+        # No worker survives the transition or changes the game lifecycle.
+        def stop():
+            with perf_phase("kodi_stop_command", cpu_clock=time.thread_time):
+                self.call("systemctl", "stop", KODI, timeout=40)
+
+        if self.local_native_needed() or self.editorial_pin_needed():
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="kodi-stop") as worker:
+                pending = worker.submit(stop)
+                with perf_phase("startup_overlap", cpu_clock=time.thread_time):
+                    self.prepare_local_native()
+                    self.prepare_editorial_pin()
+                pending.result()
+        else:
+            stop()
         deadline = time.monotonic() + 8
         while self.kodi_state() != "stopped":
             if time.monotonic() >= deadline:
@@ -862,6 +884,50 @@ class Systemd:
         exited(self)
         retire_transients(self.call, (UNIT,))
 
+    def local_native_needed(self):
+        return (not self.local_native_attempted and self.native_session is None
+                and (self.admitted_source == "LOCAL"
+                     or (self.admitted_source == "USB" and not self.offline_usb))
+                and (self.root / "native-runtime/receipt.json").is_file())
+
+    def prepare_local_native(self):
+        if not self.local_native_needed():
+            return
+        from native_session import NativeSession
+
+        self.local_native_attempted = True
+        with perf_phase("native_discover", cpu_clock=time.thread_time):
+            runtime = self.native_runtime_snapshot
+            options = {"verified_runtime": runtime} if runtime is not None else {}
+            self.native_session = NativeSession.discover(self.root, **options)
+
+    def editorial_pin_needed(self):
+        navigation = self.navigation_view
+        return (not self.media_attempted and navigation is not None
+                and self.media_gateway is not None and self.media_gateway.supports_media_ro()
+                and (self.mixed_session is None or self.mixed_session.navigation is navigation))
+
+    def prepare_editorial_pin(self):
+        if not self.editorial_pin_needed():
+            return
+        from media_ro import MediaPin
+
+        self.media_attempted = True
+        navigation = self.navigation_view
+        pin = MediaPin(self.media_gateway, navigation.generation,
+                       Path("/proc/sys/kernel/random/boot_id").read_text().strip())
+        try:
+            with perf_phase("editorial_pin", cpu_clock=time.thread_time):
+                self.media_bind_option = pin.acquire()
+        except (OSError, ValueError, RuntimeError) as error:
+            # One optional attempt, never replay a mutation with uncertain outcome.
+            code = getattr(error, "code", None) or type(error).__name__
+            print("EmuELEC: editorial RO unavailable: " + code, flush=True)
+        else:
+            self.media_pin = pin
+            navigation.media_ro = True
+            print("EmuELEC: editorial media RO pinned", flush=True)
+
     def start_frontend(self):
         scope = []
         if self.admitted_source in {"LOCAL", "USB"}:
@@ -921,7 +987,7 @@ class Systemd:
                 credentials[CREDENTIAL] = self.usb_service.enter_context(Broker(
                     endpoint, available, games=games, download_pilot=self.download_pilot,
                     refresh_library=refresh_library if self.download_pilot is not None else None))
-                if self.native_session is not None:
+                if self.native_session is not None and self.native_session.usb_source is not None:
                     try:
                         self.native_session.attach_usb(available, credentials[CREDENTIAL])
                     except (OSError, ValueError, RuntimeError) as error:
@@ -935,15 +1001,7 @@ class Systemd:
                 and self.native_session.usb_source is not None
                 and self.native_session.usb_credential is None):
             self.native_session = None
-        if (self.native_session is None and (self.admitted_source == "LOCAL"
-                or (self.admitted_source == "USB" and not self.offline_usb))
-                and (self.root / "native-runtime/receipt.json").is_file()):
-            from native_session import NativeSession
-
-            with perf_phase("native_discover"):
-                runtime = self.native_runtime_snapshot
-                options = {"verified_runtime": runtime} if runtime is not None else {}
-                self.native_session = NativeSession.discover(self.root, **options)
+        self.prepare_local_native()
         if self.mixed_session is not None and self.admitted_source == "USB":
             try:
                 with perf_phase("native_admission"):
@@ -990,25 +1048,9 @@ class Systemd:
                         file.flush()
                         command.append(f"--property=LoadCredential=storage-view:{file.name}")
                 provider = self.mixed_session if self.mixed_session is not None else self.navigation_view
-                navigation = self.navigation_view
-                if (navigation is not None and self.media_gateway is not None
-                        and self.media_gateway.supports_media_ro()
-                        and (self.mixed_session is None or self.mixed_session.navigation is navigation)):
-                    from media_ro import MediaPin
-                    pin = MediaPin(self.media_gateway, navigation.generation,
-                                   Path("/proc/sys/kernel/random/boot_id").read_text().strip())
-                    try:
-                        with perf_phase("editorial_pin"):
-                            option = pin.acquire()
-                    except (OSError, ValueError, RuntimeError) as error:
-                        # Keep legacy projection if no verified pin was received.
-                        # An uncertain pin is left to Cloud's process reconciliation.
-                        print("EmuELEC: editorial RO unavailable: " + type(error).__name__, flush=True)
-                    else:
-                        self.media_pin = pin
-                        navigation.media_ro = True
-                        command.append(option)
-                        print("EmuELEC: editorial media RO pinned", flush=True)
+                self.prepare_editorial_pin()
+                if self.media_bind_option is not None:
+                    command.append(self.media_bind_option)
                 if provider is not None:
                     with perf_phase("catalog_projection"):
                         catalog = self.usb_service.enter_context(provider.projection())
@@ -1147,6 +1189,9 @@ class Systemd:
                       + type(error).__name__, flush=True)
             else:
                 self.media_pin = None
+                self.media_bind_option = None
+                if self.navigation_view is not None:
+                    self.navigation_view.media_ro = False
 
     def cleanup(self):
         # No firmware settings are altered. Process-local environment dies with the unit.
