@@ -172,6 +172,11 @@ class Session:
                        and navigation.generation == pinned.generation)
         if "REMOTE_READ" in client.preparation and not self.remote:
             raise ProtocolError("Generación de navegación y admisión Cloud distinta")
+        if (navigation is not None and not getattr(navigation, "offline_cache", False)
+                and navigation.library == pinned.library and navigation.generation == pinned.generation):
+            # Only the fresh session pin observes storage; navigation status
+            # and changes certify catalogue metadata, never launch rights.
+            navigation.storage = pinned.storage
         self.tokens = {}
         if navigation is None:
             # Only GBA uses the legacy local-preparation bridge. Avoid

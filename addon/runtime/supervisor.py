@@ -1471,13 +1471,10 @@ def main():
                 if live is None:
                     raise OSError("Cloud IPC offline")
                 with perf_phase("navigation_index"):
-                    response = live.navigation_view()
-                    view = Navigation(live.navigation, response)
-                if cache is not None:
-                    try:
-                        cache.save_view(response)
-                    except (OSError, ValueError):
-                        print("R32 NAVIGATION_CACHE=WRITE_FAILED", flush=True)
+                    if cache is not None:
+                        view = cache.sync(live)
+                    else:
+                        view = Navigation(live.navigation, live.navigation_view())
             except (OSError, ValueError, RuntimeError, TypeError, KeyError):
                 if cache is None:
                     raise

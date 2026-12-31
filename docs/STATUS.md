@@ -1297,3 +1297,23 @@ offline catalog display-only. Existing USB/live-origin/personal routes and
 Cloud contracts remain. Generation-only IPC and remote revision deltas
 await Cloud coordination. MASTER NG candidate packaging and physical
 measurement pending; NE and production HOLD.
+
+## R32-FIX5 (1.0.52) — negotiated incremental navigation
+
+[R32-FIX5-INCREMENTAL-IPC.md](R32-FIX5-INCREMENTAL-IPC.md): adopt Cloud
+fa1d539d's status/changes/conditional view over existing IPC. Reuse the
+private catalogue and exact inode receipt on unchanged status, verify
+canonical delta/snapshot before atomic commit, retain legacy and offline
+fallback, and distinguish catalog metadata, storage and mixed authority.
+Preserve existing native signature and revision binding, USB/LOCAL/CLOUD
+ownership and persistent per-system projection. No SquashFS V3 hypothetical
+IPC; await Cloud R01-G/H/I/J. No Cloud or firmware changes.
+
+Lab full regression: 726 tests reported, 16 skipped, 16 errors and one
+failure, exact same failure/error identifiers as FIX4 baseline (710
+tests). Targeted R32: 37 PASS (16 new); N23: 57 PASS; downloads: 154 tests,
+2 skipped, zero failures; R29: 38 PASS; IPC: 13 tests, 8 skipped due to
+root socket requirement, zero failures. Restricted lab mount/build
+fixtures remain; full Ubuntu PASS is the package gate. No real NG/NE ZIP
+or physical performance evidence in this workspace; clients/production
+HOLD.

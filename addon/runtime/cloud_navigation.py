@@ -22,14 +22,27 @@ LIMIT = 8 * 1024**2
 GAME = re.compile(r"gc-[a-f0-9]{32}")
 OPTIONAL = set(EDITORIAL) | {"resource_revision", "release_date", "rating"}
 
+def validate_manifest(manifest):
+    if (not isinstance(manifest, dict)
+            or set(manifest) != {"schema", "library", "revision", "bytes", "generation"}
+            or manifest["schema"] != VERSION or not uuid_text(manifest["library"])
+            or type(manifest["revision"]) is not int or not 1 <= manifest["revision"] <= 2**53-1
+            or type(manifest["bytes"]) is not int or not 0 < manifest["bytes"] <= LIMIT
+            or not matches(SHA256, manifest["generation"])):
+        raise ValueError("Invalid navigation manifest")
+    return manifest
+
+
 class Navigation:
-    def __init__(self, command, response):
+    def __init__(self, command, response, *, _committed=False):
         self.command = command
         self.media_ro = False
         self.offline_cache = False
         self.image_cache = None
         self.native_binding = None
         self.authenticated_native = None
+        self.native_status_known = False
+        self.native_status_revision = None
         self.native_admitted = None
         self.native_pending = None
         self.native_request_live = lambda: False
@@ -41,21 +54,24 @@ class Navigation:
         self.storage = response["storage"]
         view = response["view"]
         manifest, index = view["manifest"], view["index"]
-        raw = canonical(index)
+        validate_manifest(manifest)
         if (set(view) != {"manifest", "index"}
-                or set(manifest) != {"schema", "library", "revision", "bytes", "generation"}
                 or set(index) != {"schema", "library", "games"}
                 or manifest["schema"] != VERSION or index["schema"] != VERSION
                 or not uuid_text(index["library"]) or manifest["library"] != index["library"]
-                or type(manifest["revision"]) is not int or manifest["revision"] < 1
-                or type(manifest["bytes"]) is not int or manifest["bytes"] != len(raw)
-                or len(raw) > LIMIT or hashlib.sha256(raw).hexdigest() != manifest["generation"]
                 or not isinstance(index["games"], dict) or len(index["games"]) > 85000):
             raise ValueError("Vista de navegación Cloud inválida")
         self.library, self.generation = index["library"], manifest["generation"]
         self.revision = manifest["revision"]
         self._native_binding = dict(manifest)
         self.games = index["games"]
+        # Only Cache.load_view may reuse a receipt for the exact private inode
+        # previously validated by this code. Network responses always verify.
+        if _committed:
+            return
+        raw = canonical(index)
+        if len(raw) != manifest["bytes"] or hashlib.sha256(raw).hexdigest() != self.generation:
+            raise ValueError("Navigation index digest/size mismatch")
         for game, row in self.games.items():
             if (not matches(GAME, game) or not isinstance(row, dict)
                     or set(row) - OPTIONAL != {
@@ -90,18 +106,25 @@ class Navigation:
         from native_library import bind_catalog
         self.native_binding = None
         self.authenticated_native = None
+        if self.native_status_known and self.native_status_revision is None:
+            return self
+        def check_revision(catalog):
+            if (catalog is not None and self.native_status_known
+                    and catalog.revision != self.native_status_revision):
+                raise ValueError("Native sidecar status revision mismatch")
+            return catalog
         if any(row["platform"] == "ports" and row["format"] == "native" for row in self.games.values()):
             catalog = None
             if cache is not None:
                 try:
-                    candidate = cache.native(dict(self._native_binding))
+                    candidate = check_revision(cache.native(dict(self._native_binding)))
                     self.native_binding = bind_catalog(self, candidate)
                     catalog = candidate
                     print("R32 NATIVE_SIDECAR=CACHE_HIT", flush=True)
                 except (OSError, ValueError, RuntimeError, TypeError, KeyError):
                     pass
             if catalog is None and gateway is not None:
-                catalog = self.native_catalog(gateway)
+                catalog = check_revision(self.native_catalog(gateway))
                 self.native_binding = bind_catalog(self, catalog)
                 if catalog is not None and cache is not None:
                     try:

@@ -26,6 +26,8 @@ REQUIRED = {
     'gaming-mixed/1': {'capabilities', 'open', 'view', 'image', 'prepare', 'status', 'handoff', 'attach', 'cancel', 'release', 'reconcile'},
     'gaming-navigation/1': {'editorial-capabilities', 'view', 'image', 'resolve'},
 }
+NAVIGATION = 'gaming-navigation/1'
+NAVIGATION_INCREMENTAL = {'status', 'changes'}
 DOWNLOAD = 'gaming-download/1'
 DOWNLOAD_OPS = {'capabilities', 'manifest', 'start', 'read', 'status', 'pause', 'resume', 'cancel', 'reconcile', 'complete'}
 DOWNLOAD_NAVIGATION = 'navigation-admission/1'
@@ -41,10 +43,10 @@ READ_ONLY = {
     'transport/1': {'capabilities', 'role'},
     'gaming/1': {'capabilities', 'status'},
     'gaming-mixed/1': {'capabilities', 'open', 'view', 'image', 'status'},
-    'gaming-navigation/1': {'editorial-capabilities', 'view', 'image', 'resolve'},
+    'gaming-navigation/1': REQUIRED[NAVIGATION] | NAVIGATION_INCREMENTAL,
 }
 BULK = {('gaming-mixed/1', op) for op in ('open', 'view', 'image')} | {
-    ('gaming-navigation/1', op) for op in ('view', 'image')} | {(DOWNLOAD, 'read'), (NATIVE_CATALOG, 'manifest')}
+    ('gaming-navigation/1', op) for op in ('view', 'image', 'changes')} | {(DOWNLOAD, 'read'), (NATIVE_CATALOG, 'manifest')}
 
 
 def _json(raw):
@@ -171,7 +173,8 @@ class Lane:
     def request(self, protocol, request, timeout):
         operation = request.get('operation')
         if operation not in REQUIRED.get(protocol, OPTIONAL.get(protocol, ())) and not (
-                protocol == DOWNLOAD and operation in DOWNLOAD_NAV_OPS):
+                protocol == DOWNLOAD and operation in DOWNLOAD_NAV_OPS) and not (
+                protocol == NAVIGATION and operation in NAVIGATION_INCREMENTAL):
             raise ProtocolError('Unsupported Cloud IPC operation', code='PROTOCOL_UNAVAILABLE')
         # A long-lived bulk transfer cannot delay CONTROL. Each lane is serialized.
         with self.lock:
@@ -184,6 +187,11 @@ class Lane:
                 if protocol in OPTIONAL and (not self.supports(protocol) or
                         operation not in self.capabilities['protocols'][protocol]):
                     raise ProtocolError('Optional Cloud IPC protocol unavailable', code='PROTOCOL_UNAVAILABLE')
+                if protocol == NAVIGATION and (operation in NAVIGATION_INCREMENTAL or
+                        (operation == 'view' and 'generation' in request)):
+                    operations = (self.capabilities or {}).get('protocols', {}).get(NAVIGATION, ())
+                    if not NAVIGATION_INCREMENTAL <= set(operations):
+                        raise ProtocolError('Incremental navigation unavailable', code='PROTOCOL_UNAVAILABLE')
                 started = time.monotonic()
                 try:
                     result = self._roundtrip(protocol, request, timeout)
@@ -242,8 +250,22 @@ class Gateway:
             raise ValueError("Invalid mixed bulk view operation")
         return self.bulk.request("gaming-mixed/1", request, timeout)
 
-    def navigation_view(self):
-        return self.bulk.request("gaming-navigation/1", {"operation": "view"}, 30)
+    def supports_navigation_incremental(self):
+        return all(NAVIGATION_INCREMENTAL <= set(
+            (lane.capabilities or {}).get('protocols', {}).get(NAVIGATION, ()))
+                   for lane in (self.control, self.bulk))
+
+    def navigation_status(self):
+        return self.control.request(NAVIGATION, {"operation": "status"}, 2)
+
+    def navigation_changes(self, generation):
+        return self.bulk.request(NAVIGATION, {"operation": "changes", "generation": generation}, 30)
+
+    def navigation_view(self, generation=None):
+        request = {"operation": "view"}
+        if generation is not None:
+            request["generation"] = generation
+        return self.bulk.request(NAVIGATION, request, 30)
 
     def navigation(self, operation, *args):
         if operation in ('view', 'editorial-capabilities') and not args:
