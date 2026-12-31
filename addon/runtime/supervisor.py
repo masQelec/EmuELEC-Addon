@@ -130,7 +130,8 @@ class Supervisor:
         before = self.platform.kodi_invocation()
         client = self.gaming(self.journal.boot_id, None)
         mixed = None
-        if self.mixed is not None and source == "USB" and self.gate is not None:
+        if (self.mixed is not None and source == "USB" and self.gate is not None
+                and getattr(self.navigation_view, "offline_cache", False) is not True):
             from gaming_v1 import ProtocolError
 
             try:
@@ -904,6 +905,7 @@ class Systemd:
     def editorial_pin_needed(self):
         navigation = self.navigation_view
         return (not self.media_attempted and navigation is not None
+                and getattr(navigation, "offline_cache", False) is not True
                 and self.media_gateway is not None and self.media_gateway.supports_media_ro()
                 and (self.mixed_session is None or self.mixed_session.navigation is navigation))
 
@@ -1051,6 +1053,18 @@ class Systemd:
                 self.prepare_editorial_pin()
                 if self.media_bind_option is not None:
                     command.append(self.media_bind_option)
+                elif self.navigation_view is not None:
+                    # Stable, bounded legacy artwork cache. Cloud's own RO
+                    # editorial root is preferred whenever its pin succeeds.
+                    cache = getattr(self.navigation_view, "persistent_cache", None)
+                    if cache is not None:
+                        try:
+                            option = cache.bind_media()
+                        except (OSError, ValueError):
+                            pass
+                        else:
+                            self.navigation_view.image_cache = cache
+                            command.append(option)
                 if provider is not None:
                     with perf_phase("catalog_projection"):
                         catalog = self.usb_service.enter_context(provider.projection())
@@ -1417,19 +1431,6 @@ def main():
 
             if (root / "platform.txt").read_text().strip() == "Amlogic-ng.arm":
                 mixed = historical_mixed
-        if gateway is not None and gate is not None and (root / "runtime/cloud_navigation.py").is_file():
-            from cloud_navigation import Navigation
-
-            def navigation():
-                with perf_phase("navigation_index"):
-                    view = Navigation(gateway.navigation, gateway.navigation_view())
-                try:
-                    with perf_phase("navigation_sidecar"):
-                        view.bind_native(gateway)
-                except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
-                    # Optional native sidecar cannot break ordinary navigation.
-                    print("EmuELEC: native catalog HOLD: " + type(error).__name__, flush=True)
-                return view
         gaming_options = ("--gaming-cloud-addon", str(args.gaming_cloud_addon), "--gaming-source", args.gaming_source)
     elif args.action == "recover" and not args.diagnostic and not args.offline_usb:
         # No IPC connection is needed when the boot journal has no Cloud session.
@@ -1455,6 +1456,42 @@ def main():
         gaming_options = ("--diagnostic",)
     elif args.offline_usb:
         gaming_options = ("--offline-usb", "--gaming-source", "USB")
+    if gate is not None and args.action == "run" and (root / "runtime/cloud_navigation.py").is_file():
+        from cloud_navigation import Navigation
+        from navigation_cache import Cache
+
+        def navigation():
+            cache = None
+            try:
+                cache = Cache()
+            except (OSError, ValueError, RuntimeError):
+                print("R32 NAVIGATION_CACHE=UNAVAILABLE", flush=True)
+            live = gateway if args.gaming_cloud_addon else None
+            try:
+                if live is None:
+                    raise OSError("Cloud IPC offline")
+                with perf_phase("navigation_index"):
+                    response = live.navigation_view()
+                    view = Navigation(live.navigation, response)
+                if cache is not None:
+                    try:
+                        cache.save_view(response)
+                    except (OSError, ValueError):
+                        print("R32 NAVIGATION_CACHE=WRITE_FAILED", flush=True)
+            except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+                if cache is None:
+                    raise
+                view = cache.offline()
+                view.persistent_cache = cache
+                print("R32 NAVIGATION_CACHE=OFFLINE", flush=True)
+                return view
+            try:
+                with perf_phase("navigation_sidecar"):
+                    view.bind_native(live, cache=cache)
+            except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
+                print("EmuELEC: native catalog HOLD: " + type(error).__name__, flush=True)
+            view.persistent_cache = cache
+            return view
     if args.action == "launch":
         CONTROL.mkdir(mode=0o700, exist_ok=True)
         with control_lock(CONTROL, "launch.lock", wait=15):

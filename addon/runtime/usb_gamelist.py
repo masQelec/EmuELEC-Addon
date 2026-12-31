@@ -124,11 +124,14 @@ def update(rows, directory):
     return XML.tostring(document, encoding="utf-8", xml_declaration=True), previous
 
 
-def reconcile(entries, sources, runtime, credential, key_for, *, history=None):
+def reconcile(entries, sources, runtime, credential, key_for, *, history=None, catalog_root=None):
+    from persistent_library import baseline_path as projected_baseline, projection_unchanged
     writable = {source.identity: source for source in sources if not source.readonly}
     for system in sorted({entry.system for entry in entries if entry.source in writable}):
-        section = runtime / "catalog" / system
-        baseline_path = runtime / ("catalog-baseline-" + system + ".xml")
+        if projection_unchanged(catalog_root, system):
+            continue
+        section = (catalog_root or runtime / "catalog") / system
+        baseline_path = projected_baseline(runtime, system, catalog_root)
         gamelist_path = section / "gamelist.xml"
         # A published download can introduce an entirely new system after
         # this renderer started. There are no edits to reconcile for it.

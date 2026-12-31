@@ -192,7 +192,7 @@ export MASQELEC_R29_GENERATION=$runtime/r29-catalog-generation
 unset MASQELEC_FRONTEND_PID MASQELEC_PILOT_RESUME
 unset MASQELEC_CATALOG MASQELEC_CATALOG_RESUME
 if [ "$mode" != --diagnostic ]; then
-    export MASQELEC_CATALOG="$XDG_RUNTIME_DIR/catalog"
+    export MASQELEC_CATALOG="$(readlink -f "$state")/.r32-library/catalog"
     dispatch="$root/runtime/dispatcher.py"
     /usr/bin/python3 -IB "$root/runtime/arcade_progress.py" STARTING || :
     printf 'R32 FRONTEND phase=dispatcher_prepare_begin monotonic=%s\n' "$(cut -d' ' -f1 /proc/uptime)"

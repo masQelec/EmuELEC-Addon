@@ -1288,3 +1288,12 @@ pin with synchronous clean Kodi stop; no concurrent gaming worker. Prevent
 repeat optional attempts, keep USB ownership, release early pin on failed
 handoff, log precise IPC failure. Cloud pin still requires Cloud-side profiling;
 no Cloud changes or longer deadline. Candidate HELD for physical testing.
+
+## R32-FIX4 (1.0.51) — persistent incremental ES presentation
+
+See [R32-FIX4-PERSISTENT-LIBRARY.md](R32-FIX4-PERSISTENT-LIBRARY.md).
+Reuse durable derived XML, stable markers and authenticated sidecar; keep
+offline catalog display-only. Existing USB/live-origin/personal routes and
+Cloud contracts remain. Generation-only IPC and remote revision deltas
+await Cloud coordination. MASTER NG candidate packaging and physical
+measurement pending; NE and production HOLD.

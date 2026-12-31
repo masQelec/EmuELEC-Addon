@@ -3,6 +3,7 @@ import contextlib
 from base64 import b64decode
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -25,6 +26,8 @@ class Navigation:
     def __init__(self, command, response):
         self.command = command
         self.media_ro = False
+        self.offline_cache = False
+        self.image_cache = None
         self.native_binding = None
         self.authenticated_native = None
         self.native_admitted = None
@@ -82,13 +85,29 @@ class Navigation:
         """Authenticated sidecar inspection, not an entry or launch selection."""
         return gateway.native_catalog(dict(self._native_binding))
 
-    def bind_native(self, gateway):
-        """Optional G7 metadata; never grants native-tree/1."""
+    def bind_native(self, gateway, *, cache=None):
+        """Reuse only a locally signed sidecar matching this exact view."""
         from native_library import bind_catalog
         self.native_binding = None
+        self.authenticated_native = None
         if any(row["platform"] == "ports" and row["format"] == "native" for row in self.games.values()):
-            catalog = self.native_catalog(gateway)
-            self.native_binding = bind_catalog(self, catalog)
+            catalog = None
+            if cache is not None:
+                try:
+                    candidate = cache.native(dict(self._native_binding))
+                    self.native_binding = bind_catalog(self, candidate)
+                    catalog = candidate
+                    print("R32 NATIVE_SIDECAR=CACHE_HIT", flush=True)
+                except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+                    pass
+            if catalog is None and gateway is not None:
+                catalog = self.native_catalog(gateway)
+                self.native_binding = bind_catalog(self, catalog)
+                if catalog is not None and cache is not None:
+                    try:
+                        cache.save_native(catalog)
+                    except (OSError, ValueError):
+                        print("R32 NATIVE_SIDECAR=CACHE_UNAVAILABLE", flush=True)
             self.authenticated_native = catalog
         return self
 
@@ -127,14 +146,15 @@ class Navigation:
             if row["description"]:
                 metadata["desc"] = row["description"]
             for name, image in row["images"].items():
-                if self.media_ro:
+                if self.media_ro or self.image_cache is not None:
                     from media_ro import image_path
                     path = image_path(image["sha256"])
                 else:
                     path = directory / (image["sha256"] + EXTENSION[image["type"]])
                 metadata[ART[name]] = str(path)
                 if not self.media_ro:
-                    assets[path] = image
+                    target = self.image_cache.media / path.name if self.image_cache is not None else path
+                    assets[target] = image
             signed = pinned.platforms.get(system, {}).get(game, {}) if pinned else {}
             direct = bool(pinned is not None and pinned.direct)
             direct_ok = (direct and signed.get("format") == row["format"]
@@ -181,6 +201,7 @@ class Navigation:
                             and (granted or pending)
                             and allowed is not None and native_token in allowed else None)
                 status = ("" if granted and strategy else "Se comprobará al iniciar" if strategy
+                          else "Port nativo Cloud · sin conexión" if self.offline_cache
                           else "Port nativo Cloud · pendiente de homologación")
             systems.setdefault(system, {})[game] = {
                 "title": row["title"], "status": status,
@@ -193,10 +214,26 @@ class Navigation:
 
     def images(self, assets, done, paused=None):
         budget = 128 * 1024**2  # Legacy IPC fallback only.
+        if self.image_cache is not None:
+            try:
+                budget = self.image_cache.media_remaining()
+            except OSError:
+                return
         for target, image in assets.items():
             if not artwork_ready(done, paused):
                 return
-            if image["bytes"] > budget:
+            if self.image_cache is not None:
+                try:
+                    info = target.lstat()
+                    # Files here are written only after digest verification by
+                    # the root supervisor; the frontend receives a RO bind.
+                    if (target.is_file() and not target.is_symlink()
+                            and info.st_uid == os.geteuid()
+                            and info.st_size == image["bytes"] and not info.st_mode & 0o222):
+                        continue
+                except OSError:
+                    pass
+            if image["bytes"] > budget or self.offline_cache:
                 continue
             try:
                 response = json.loads(self.command("image", image["sha256"]))
@@ -230,7 +267,7 @@ class Navigation:
             catalog.chmod(0o444)
             done = Event()
             worker = None
-            if assets:
+            if assets and not self.offline_cache:
                 worker = Thread(target=self.images, args=(assets, done, paused), daemon=True)
                 worker.start()
             try:

@@ -734,8 +734,8 @@ def completed_game(home, entry, status):
     return status
 
 
-def projection(entries, run_dir, home, *, only=None):
-    root = run_dir / "catalog"
+def projection(entries, run_dir, home, *, only=None, catalog_root=None):
+    root = catalog_root if catalog_root is not None else run_dir / "catalog"
     root.mkdir(mode=0o700, exist_ok=True)
     # Production systems are exclusively the admitted USB and Cloud projection.
     # Preserve native user configuration on disk, but never execute its commands.
@@ -757,23 +757,22 @@ def projection(entries, run_dir, home, *, only=None):
     for entry in entries:
         grouped.setdefault(entry.system, []).append(entry)
     platforms = set(grouped)
+    updated, changed = 0, 0
     for system in sorted(platforms):
         section = root / system
         if only is None or system in only:
             section.mkdir(mode=0o700, exist_ok=True)
+            records = {}
             games = XML.Element("gameList")
             for entry in grouped[system]:
-                marker = key_for(entry) + ".game"
-                os.close(os.open(section / marker, os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600))
-                game = XML.SubElement(games, "game")
-                XML.SubElement(game, "path").text = "./" + marker
+                token = key_for(entry)
+                marker = token + ".game"
                 title = entry.title + " (USB de solo lectura, sin guardado)" if entry.readonly else entry.title
-                XML.SubElement(game, "name").text = title
                 metadata = {k: v for k, v in entry.metadata
                             if k not in {"masqelecSource", "masqelecStatus"}}
                 if personal_entry(entry):
                     metadata = {k: v for k, v in metadata.items() if k not in FIELDS}
-                    metadata.update(personal.get(key_for(entry), {}))
+                    metadata.update(personal.get(token, {}))
                 if entry.source == "cloud":
                     metadata["masqelecSource"] = entry.display_source or "cloud"
                     if entry.cloud_status:
@@ -785,27 +784,33 @@ def projection(entries, run_dir, home, *, only=None):
                         metadata["masqelecStatus"] = "usb-scrape"
                 elif entry.source in {"local", "native-local"}:
                     metadata["masqelecSource"] = "local"
-                if legacy_token(entry):
-                    metadata = merge_history(metadata, history.get(legacy_token(entry)))
-                metadata = merge_history(metadata, history.get(key_for(entry)))
-                for name, value in metadata.items():
-                    if name == "scrap":
-                        XML.SubElement(game, "scrap", name="ScreenScraper", date=value)
-                    else:
-                        XML.SubElement(game, name).text = value
-            gamelist = XML.tostring(games, encoding="utf-8")
-            target = section / "gamelist.xml"
-            if not target.is_file() or target.read_bytes() != gamelist:
-                durable_replace(target, gamelist)
-            expected = {key_for(entry) + ".game" for entry in grouped[system]}
-            for stale in section.glob("*.game"):
-                if stale.name not in expected and re.fullmatch(r"[a-f0-9]{64}\.game", stale.name):
-                    stale.unlink()
-            if any(personal_entry(entry) or (entry.source.startswith("usb-") and not entry.readonly)
-                   for entry in grouped[system]):
-                baseline = run_dir / ("catalog-baseline-" + system + ".xml")
-                if not baseline.is_file() or baseline.read_bytes() != gamelist:
-                    durable_replace(baseline, gamelist)
+                old_token = legacy_token(entry)
+                if old_token:
+                    metadata = merge_history(metadata, history.get(old_token))
+                metadata = merge_history(metadata, history.get(token))
+                records[marker] = (title, metadata)
+            if catalog_root is not None:
+                from persistent_library import project_system
+                count, written = project_system(root, system, records)
+                changed += count
+                updated += int(written)
+            else:
+                from persistent_library import element
+                for marker, (title, metadata) in records.items():
+                    os.close(os.open(section / marker, os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600))
+                    games.append(element(marker, title, metadata))
+                gamelist = XML.tostring(games, encoding="utf-8")
+                target = section / "gamelist.xml"
+                if not target.is_file() or target.read_bytes() != gamelist:
+                    durable_replace(target, gamelist)
+                for stale in section.glob("*.game"):
+                    if stale.name not in records and re.fullmatch(r"[a-f0-9]{64}\.game", stale.name):
+                        stale.unlink()
+                if any(personal_entry(entry) or (entry.source.startswith("usb-") and not entry.readonly)
+                       for entry in grouped[system]):
+                    baseline = run_dir / ("catalog-baseline-" + system + ".xml")
+                    if not baseline.is_file() or baseline.read_bytes() != gamelist:
+                        durable_replace(baseline, gamelist)
         item = XML.SubElement(systems, "system")
         for key, value in {"name": system, "fullname": "Sega Mega CD" if system == "segacd" else system.upper(), "path": str(section),
                            "extension": ".game", "command": "/bin/false",
@@ -813,7 +818,10 @@ def projection(entries, run_dir, home, *, only=None):
                            "arcade" if system in {"mame", "mame2010", "fbneo"} else system,
                            "theme": system}.items():
             XML.SubElement(item, key).text = value
-    durable_replace(run_dir / "catalog-systems.cfg", XML.tostring(systems, encoding="utf-8"))
+    from persistent_library import put
+    put(run_dir / "catalog-systems.cfg", XML.tostring(systems, encoding="utf-8"))
+    if catalog_root is not None:
+        print(f"R32 LIBRARY systems={len(platforms)} updated={updated} changed_rows={changed}", flush=True)
 
 
 def main():
@@ -821,6 +829,8 @@ def main():
     home = state_directory(os.environ["MASQELEC_DATA"])
     run_dir = Path(os.environ["XDG_RUNTIME_DIR"])
     directory(run_dir, run_dir)
+    from persistent_library import root_for
+    catalog_root = root_for(home) if action in {"prepare", "commit"} else None
     root = Path(__file__).absolute().parents[1]
     profile = home / ".r15/sources.json"
     try:
@@ -918,17 +928,17 @@ def main():
         from presentation import defaults
 
         defaults(home, root)
-        projection(entries, run_dir, home)
+        projection(entries, run_dir, home, catalog_root=catalog_root)
         if admitted == "USB":
             from usb_collections import native_directory, project
 
-            project(entries, available, run_dir, native_directory(home), key_for, home=home)
+            project(entries, available, run_dir, native_directory(home), key_for, home=home, catalog_root=catalog_root)
         return 0
     if action == "commit":
         if admitted == "LOCAL":
             from cloud_personal import persist as persist_cloud
             try:
-                persist_cloud(home, entries, run_dir, key_for)
+                persist_cloud(home, entries, run_dir, key_for, catalog_root=catalog_root)
             except (OSError, ValueError):
                 print("EmuELEC: datos personales nativos conservados", flush=True)
         if admitted == "USB":
@@ -939,7 +949,7 @@ def main():
             from usb_gamelist import reconcile
             from cloud_personal import persist as persist_cloud
             try:
-                persist_cloud(home, entries, run_dir, key_for)
+                persist_cloud(home, entries, run_dir, key_for, catalog_root=catalog_root)
             except (OSError, ValueError):
                 print("EmuELEC: no se actualizaron los datos personales Cloud", flush=True)
             if any(not source.readonly for source in available):
@@ -948,8 +958,8 @@ def main():
                     history = load_history(home)
                 except (OSError, ValueError):
                     history = {}
-                reconcile(entries, available, run_dir, usb_credential, key_for, history=history)
-            persist(entries, available, run_dir, native_directory(home), usb_credential, key_for, home=home)
+                reconcile(entries, available, run_dir, usb_credential, key_for, history=history, catalog_root=catalog_root)
+            persist(entries, available, run_dir, native_directory(home), usb_credential, key_for, home=home, catalog_root=catalog_root)
         return 0
     if action != "run" or len(options) != 1:
         raise ValueError("Unknown R09 dispatch action")

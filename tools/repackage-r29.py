@@ -12,7 +12,7 @@ import package as pkg
 import iconic_theme_final
 
 ROOT = "script.emuelec.masqelec"
-VERSION = "1.0.50"
+VERSION = "1.0.51"
 BASES = {
     "ng": ("1.0.36", "f2ef98d6670490338bb69c952be3accddd816392379001b091fa10f84399babc"),
     "ne": ("1.0.31", "191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc"),

@@ -52,8 +52,9 @@ def load(home):
             raise ValueError("Invalid Cloud personal entry")
     return rows
 
-def persist(home, entries, runtime, key_for):
+def persist(home, entries, runtime, key_for, *, catalog_root=None):
     from usb_gamelist import read_gamelist, projected_marker
+    from persistent_library import baseline_path, projection_unchanged
     from native_library import personal_entry
     groups = {}
     for entry in entries:
@@ -64,8 +65,10 @@ def persist(home, entries, runtime, key_for):
     rows = load(home)
     original = json.dumps(rows, sort_keys=True)
     for system, keys in groups.items():
-        section = runtime / "catalog" / system
-        before, _ = read_gamelist(runtime / ("catalog-baseline-" + system + ".xml"))
+        if projection_unchanged(catalog_root, system):
+            continue
+        section = (catalog_root or runtime / "catalog") / system
+        before, _ = read_gamelist(baseline_path(runtime, system, catalog_root))
         after, _ = read_gamelist(section / "gamelist.xml")
         old = {projected_marker(row, section): row for row in before.findall("game")}
         for row in after.findall("game"):

@@ -63,10 +63,10 @@ def native_directory(home):
     return path
 
 
-def catalog_paths(entries, runtime, key_for):
+def catalog_paths(entries, runtime, key_for, *, catalog_root=None):
     from native_library import personal_entry
     return {key_for(entry): ("cloud" if personal_entry(entry) else entry.source,
-                             runtime / "catalog" / entry.system / (key_for(entry) + ".game"))
+                             (catalog_root or runtime / "catalog") / entry.system / (key_for(entry) + ".game"))
             for entry in entries if entry.source.startswith("usb-") or personal_entry(entry)}
 
 
@@ -92,8 +92,8 @@ def load_cloud(home):
         return collection_data(stream.read(COLLECTION_LIMIT + 1))
 
 
-def project(entries, sources, runtime, native, key_for, *, home=None):
-    visible = catalog_paths(entries, runtime, key_for)
+def project(entries, sources, runtime, native, key_for, *, home=None, catalog_root=None):
+    visible = catalog_paths(entries, runtime, key_for, catalog_root=catalog_root)
     merged = {}
     baseline = {}
     for source in sources:
@@ -113,11 +113,13 @@ def project(entries, sources, runtime, native, key_for, *, home=None):
             for name, members in collections.items():
                 merged.setdefault(name, []).extend(str(visible[key][1]) for key in members
                     if key in visible and visible[key][0] == "cloud")
+    from persistent_library import put
     for file in native.glob("custom-*.cfg"):
-        file.unlink()
+        if file.name[7:-4] not in merged:
+            file.unlink()
     for name, members in merged.items():
-        durable_replace(native / ("custom-" + name + ".cfg"), "".join(row + "\n" for row in members).encode())
-    durable_replace(runtime / "usb-collections.json", json.dumps({
+        put(native / ("custom-" + name + ".cfg"), "".join(row + "\n" for row in members).encode())
+    put(runtime / "usb-collections.json", json.dumps({
         "volumes": baseline, "visible": {key: identity for key, (identity, _) in visible.items()},
     }).encode())
 
@@ -142,11 +144,11 @@ def native_members(native, paths):
     return resolved
 
 
-def persist(entries, sources, runtime, native, credential, key_for, *, home=None):
+def persist(entries, sources, runtime, native, credential, key_for, *, home=None, catalog_root=None):
     from usb_persistence import Personal
 
     baseline = json.loads((runtime / "usb-collections.json").read_bytes())
-    paths = {str(path): key for key, (identity, path) in catalog_paths(entries, runtime, key_for).items()
+    paths = {str(path): key for key, (identity, path) in catalog_paths(entries, runtime, key_for, catalog_root=catalog_root).items()
              if baseline["visible"].get(key) == identity}
     current = native_members(native, paths)
     present = set(paths.values())
