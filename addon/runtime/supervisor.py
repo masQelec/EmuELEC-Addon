@@ -855,6 +855,16 @@ class Systemd:
                 command.append(f"--property=TemporaryFileSystem={collections}:size=4M,mode=1777,nosuid,nodev,noexec")
         if self.source_preferences is not None:
             credentials[SOURCE_PREFERENCES.name] = self.source_preferences
+        if (self.native_session is not None and self.admitted_source == "USB"
+                and self.native_session.usb_source is not None
+                and self.native_session.usb_credential is None):
+            self.native_session = None
+        if (self.native_session is None and (self.admitted_source == "LOCAL"
+                or (self.admitted_source == "USB" and not self.offline_usb))
+                and (self.root / "native-runtime/receipt.json").is_file()):
+            from native_session import NativeSession
+
+            self.native_session = NativeSession.discover(self.root)
         if self.mixed_session is not None and self.admitted_source == "USB":
             try:
                 self.mixed_session.admit_native(self, available, credentials.get("usb-persistence"))
@@ -864,15 +874,6 @@ class Systemd:
                 print("R26 NATIVE_ADMISSION=HOLD reason=" + code, flush=True)
         if self.mixed_session is not None:
             credentials["mixed-socket"] = self.usb_service.enter_context(self.mixed_session.socket())
-        if (self.native_session is None and self.admitted_source == "LOCAL"
-                and (self.root / "native-runtime/receipt.json").is_file()):
-            from native_session import NativeSession
-
-            self.native_session = NativeSession.discover(self.root)
-        if (self.native_session is not None and self.admitted_source == "USB"
-                and self.native_session.usb_source is not None
-                and self.native_session.usb_credential is None):
-            self.native_session = None
         if self.native_session is not None and self.admitted_source in {"USB", "LOCAL"}:
             if self.mixed_session is not None:
                 self.native_session.artwork_paused = self.mixed_session.artwork_paused

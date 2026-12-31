@@ -1250,3 +1250,15 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
 - Lab: 53 N23 PASS, 38 R29 PASS, 154 download tests (152 PASS, 2 skipped).
   Full 676 tests: same 16 error and one failure identifiers as FIX2's
   baseline, 16 skipped; real Ubuntu full suite required before ZIP.
+
+## SQUASHFS-R01 (1.0.47, source candidate)
+
+- MASTER NG kernel SquashFS/LOOP and inventory verified by the operator;
+  1.0.46 blocked the exact LOCAL native root mount.
+- Explicit data-only mount admission, full descriptor walk, pinned projection
+  and live revalidation; auxiliary ARM64 launcher checks LOCAL SquashFS only.
+  Packaged Galaxy engine and firmware unchanged. Runtime/USB/Cloud trust and
+  private save ownership unchanged.
+- See docs/SQUASHFS-R01.md for reproducible NG build and physical acceptance.
+  Source candidate only; Ubuntu package, physical LOCAL play, remote Cloud LOOP,
+  NE native qualification and distribution remain pending/HOLD.

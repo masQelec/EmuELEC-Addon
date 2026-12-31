@@ -8,6 +8,7 @@
 #undef main
 #include <sys/vfs.h>
 #include "native-cloud-gate.h"
+#include "native-squashfs-policy.h"
 
 #define LIB "/storage/.kodi/addons/script.emuelec.masqelec/native-runtime/lib"
 #define SELF "/storage/.kodi/addons/script.emuelec.masqelec/runtime/native-galaxy-launch"
@@ -23,6 +24,45 @@ static bool lane_name(const char *path)
 static bool readonly_entry(const char *path, bool directory)
 {
     return immutable(path, directory) && read_only(path);
+}
+
+/* LOCAL only. The supervisor already validated the full image and pinned
+   its data roots; independently verify the kernel filesystem/flags here. */
+static bool squashfs_data_entry(const char *path, bool directory, dev_t *device)
+{
+    struct stat info;
+    struct statfs kind;
+    struct statvfs flags;
+    if (lstat(path, &info) || statfs(path, &kind) || statvfs(path, &flags)
+        || !squashfs_data_policy((unsigned long)kind.f_type, flags.f_flag,
+                                info.st_mode, directory))
+        return false;
+    *device = info.st_dev;
+    return true;
+}
+
+static bool readonly_data(bool local)
+{
+    dev_t data, embedded, marker;
+    if (local) {
+        struct statfs one, two, three;
+        if (statfs("gamedata", &one) || statfs("embedded", &two)
+            || statfs("gamedata/.prepared", &three))
+            return false;
+        if ((unsigned long)one.f_type == 0x73717368UL
+            || (unsigned long)two.f_type == 0x73717368UL
+            || (unsigned long)three.f_type == 0x73717368UL) {
+            if (!squashfs_data_entry("gamedata", true, &data)
+                || !squashfs_data_entry("embedded", true, &embedded)
+                || !squashfs_data_entry("gamedata/.prepared", false, &marker)
+                || data != embedded || data != marker)
+                return false;
+            fprintf(stderr, "SQUASHFS_R01_LOCAL_DATA_V1\n");
+            return true;
+        }
+    }
+    return readonly_entry("gamedata", true) && readonly_entry("embedded", true)
+        && readonly_entry("gamedata/.prepared", false);
 }
 
 static bool noexec(const char *path)
@@ -129,9 +169,8 @@ int main(int argc, char **argv)
         || !same_node(LIB "/libMali.so", LIB "/libGLESv2.so.2")
         || chdir(argv[1])
         || !readonly_entry("galaxy.aarch64", false) || noexec("galaxy.aarch64")
-        || !readonly_entry("gamedata", true) || !readonly_entry("embedded", true)
-        || !noexec("gamedata") || !noexec("embedded")
-        || !readonly_entry("gamedata/.prepared", false))
+        || !readonly_data(!usb && !cloud)
+        || !noexec("gamedata") || !noexec("embedded"))
         return refuse("Native port: sandbox or projection not accredited");
 
     if (usb) {

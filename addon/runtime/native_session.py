@@ -245,30 +245,40 @@ def selection(path=CREDENTIAL, *, available=(), runtime_dir=None, stable=False):
 
 
 def content_tree(path, *, packaged=False):
+    path = Path(path)
     required = ("gamedata/.prepared",) if packaged else ("galaxy.aarch64", "gamedata/.prepared")
     tree = TrustedTree(path, required,
-                       scan=("gamedata", "embedded"))
-    expected = tree.verify()
-    if any(path / name not in expected or not stat.S_ISDIR(expected[path / name][2])
-           for name in ("gamedata", "embedded")):
-        raise ValueError("Missing prepared native subtree")
-    for member, snapshot in expected.items():
-        if member.is_relative_to(path):
-            mode = snapshot[2]
-            if stat.S_ISDIR(mode) and mode & 0o005 != 0o005:
-                raise PermissionError("Prepared native directory is not readable by the game")
-            if stat.S_ISREG(mode) and not mode & 0o004:
-                raise PermissionError("Prepared native file is not readable by the game")
-    marker = path / "gamedata/.prepared"
-    if marker.stat().st_size > 64:
-        raise ValueError("Invalid prepared Galaxy marker")
-    variant = VARIANTS.get(marker.read_text(encoding="ascii").strip())
-    if not variant:
-        raise ValueError("Unaccredited Galaxy data revision")
-    if not packaged:
-        binary = path / "galaxy.aarch64"
-        with binary.open("rb") as stream:
-            verify_executable(stream)
+                       scan=("gamedata", "embedded"), squashfs_content=packaged)
+    with tree.open() as (fd, expected):
+        if any(path / name not in expected or not stat.S_ISDIR(expected[path / name][2])
+               for name in ("gamedata", "embedded")):
+            raise ValueError("Missing prepared native subtree")
+        for member, snapshot in expected.items():
+            if member.is_relative_to(path):
+                mode = snapshot[2]
+                if stat.S_ISDIR(mode) and mode & 0o005 != 0o005:
+                    raise PermissionError("Prepared native directory is not readable by the game")
+                if stat.S_ISREG(mode) and not mode & 0o004:
+                    raise PermissionError("Prepared native file is not readable by the game")
+        data_fd = os.open("gamedata", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        try:
+            marker_fd = os.open(".prepared", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=data_fd)
+            with os.fdopen(marker_fd, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                snap = expected[path / "gamedata/.prepared"]
+                if (descriptor_mount(stream.fileno()) != snap[0].mount_id or info.st_ino != snap[1]
+                        or not stat.S_ISREG(info.st_mode)):
+                    raise PermissionError("Prepared Galaxy marker changed")
+                marker = stream.read(65)
+        finally:
+            os.close(data_fd)
+        variant = VARIANTS.get(marker.decode("ascii").strip()) if len(marker) <= 64 else None
+        if not variant:
+            raise ValueError("Unaccredited Galaxy data revision")
+        if not packaged:
+            binary_fd = os.open("galaxy.aarch64", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            with os.fdopen(binary_fd, "rb") as stream:
+                verify_executable(stream)
     tree.verify(expected)
     return tree, expected, variant
 
@@ -678,6 +688,16 @@ class NativeSession(Session):
         try:
             runtime = bundle(root, restore_modes=True)
             tree, expected, variant = content_tree(content, packaged=root / ENGINE in runtime[1])
+            mount = expected[tree.root][0]
+            if mount.fs == "squashfs" and mount.target == tree.root:
+                with runtime[0].open() as (fd, current):
+                    if current != runtime[1]:
+                        raise PermissionError("Native runtime changed")
+                    with os.fdopen(os.open(LAUNCHER, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd), "rb") as stream:
+                        launcher = stream.read(8 * 1024**2 + 1)
+                    if len(launcher) > 8 * 1024**2 or b"SQUASHFS_R01_LOCAL_DATA_V1" not in launcher:
+                        raise PermissionError("SQUASHFS_R01 auxiliary launcher not built")
+                print("SQUASHFS_R01_LOCAL_ADMISSION=PASS mount_id=" + str(mount.mount_id), flush=True)
         except (OSError, ValueError, RuntimeError) as error:
             print("EmuELEC: R22 native port unavailable: " + str(error), flush=True)
             return None
@@ -756,6 +776,8 @@ class NativeSession(Session):
             raise ProtocolError("Native frontend no longer admitted")
         if self.usb_source is not None:
             self.content.check_live()
+        elif isinstance(self.content, TrustedTree):
+            self.content.verify_content_root(self.content_snapshot)
 
     def start_native(self, platform, lane, binds, *, cloud_variant=None):
         if cloud_variant is not None and (cloud_variant not in VARIANTS.values() or self.usb_source is not None):

@@ -12,7 +12,7 @@ import package as pkg
 import iconic_theme_final
 
 ROOT = "script.emuelec.masqelec"
-VERSION = "1.0.46"
+VERSION = "1.0.47"
 BASES = {
     "ng": ("1.0.36", "f2ef98d6670490338bb69c952be3accddd816392379001b091fa10f84399babc"),
     "ne": ("1.0.31", "191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc"),
@@ -64,8 +64,9 @@ def replace_native_launcher(out, records, registry, arch, path, digest):
     print("NATIVE_ENGINE_PROVENANCE=PASS release=R26_PAUSE sha256=" + R26_PACKAGED_SHA256, flush=True)
     data = read_checked(path.absolute(), digest)
     static_arm64(data)
-    if not all(marker in data for marker in (b"R26_N23_NATIVE_ATTACH_V1", b"R26_N23_INTERNAL_STATE_V1")):
-        raise ValueError("Launcher lacks the native attach and internal-state gates")
+    if not all(marker in data for marker in (b"R26_N23_NATIVE_ATTACH_V1", b"R26_N23_INTERNAL_STATE_V1",
+                                             b"SQUASHFS_R01_LOCAL_DATA_V1")):
+        raise ValueError("Launcher lacks native attach, internal-state or SquashFS data gates")
     pkg.install_data(out, records, LAUNCHER, data)
     (out / LAUNCHER).chmod(0o755)
     receipt["files"][LAUNCHER] = records[LAUNCHER]
