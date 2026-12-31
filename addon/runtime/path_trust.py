@@ -204,19 +204,22 @@ class TrustedTree:
                 raise PermissionError("Trusted installation changed")
             return current
 
+    def immutable_content(self, expected):
+        mount = expected[self.root][0]
+        return (self.squashfs_content and mount.fs == "squashfs"
+                and mount.target == self.root and mount.root == "/"
+                and mount.readonly and mount.super_readonly
+                and CONTENT_FLAGS <= mount.security_flags)
+
     def verify_content_root(self, expected):
         """Cheap live recheck of the explicitly admitted immutable content root.
 
         Full file validation is required at discovery and before projection.
         The projection holds source descriptors until the game unit is retired.
         """
-        if not self.squashfs_content:
+        if not self.squashfs_content or not self.immutable_content(expected):
             return
-        mount = expected[self.root][0]
-        if mount.fs != "squashfs" or mount.target != self.root:
-            return
-        roots = {path: value for path, value in expected.items()
-                 if path == self.root or path in self.root.parents}
+        roots = {path: expected[path] for path in (self.root, *self.root.parents)}
         with self._open(root_only=True) as (_, current):
             if current != roots:
                 raise PermissionError("SquashFS content root changed")

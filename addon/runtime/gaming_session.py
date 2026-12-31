@@ -32,6 +32,16 @@ FRONTEND_GROUP = "/system.slice/masqelec-retro-frontend.service"
 GAME_GROUP = "/system.slice/" + UNIT
 
 
+def game_running(platform, guard):
+    """Batch read-only observations, never cache across a transition."""
+    poll = getattr(type(platform), "session_poll", None)
+    with poll(platform, game=True) if poll else contextlib.nullcontext():
+        if platform.unit_status(UNIT)[0] not in {"active", "activating", "deactivating"}:
+            return False
+        guard()
+        return True
+
+
 def connection(gateway, boot, session):
     client = Mixed(gateway.mixed, boot, session)
     client.direct_prepare = "prepare-resolves-direct" in gateway.features
@@ -606,12 +616,13 @@ class Session:
                 report("LAUNCHING")
                 platform.verify_graphics_released()
                 self.attach(platform, lane, source, target, selection, expected)
-            while platform.unit_status(UNIT)[0] in {"active", "activating", "deactivating"}:
+            def running_guard():
                 platform.check_pvr()
                 if platform.kodi_state() != "stopped" or platform.unit_status(
                         "masqelec-retro-frontend.service")[0] != "active":
                     raise ProtocolError("La interfaz terminó durante el juego Cloud")
-                # Same supervision cadence as the USB/LOCAL frontend.
+
+            while game_running(platform, running_guard):
                 time.sleep(1)
             exited(platform)
             success = platform.property(UNIT, "Result") == "success"

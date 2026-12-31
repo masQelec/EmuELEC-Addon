@@ -97,9 +97,14 @@ def publish(path, raw):
 
 
 def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, downloads=None, permitted=None,
-            unavailable="unavailable", origins=None):
+            unavailable="unavailable", origins=None, paused=None):
     inventory, inventory_at = None, float("-inf")
     while not done.is_set():
+        if paused is not None and paused():
+            inventory = None
+            if done.wait(interval):
+                return
+            continue
         # Stamp at the START of observation, not after a slow device probe.
         observed = int(clock())
         try:
@@ -124,7 +129,7 @@ def refresh(path, observe, done, *, interval=INTERVAL, clock=time.time, download
 
 @contextmanager
 def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=None, permitted=None,
-                   unavailable="unavailable", origins=None):
+                   unavailable="unavailable", origins=None, paused=None):
     """Use a single existing supervisor thread; never mount or write USB.
 
     A slow/broken USB probe cannot delay frontend startup or session teardown.
@@ -138,7 +143,7 @@ def storage_status(*, protection, parent=Path("/run"), observe=None, downloads=N
         publish(path, document(None, observed=int(time.time())))
         directory.chmod(0o755)
         done = Event()
-        worker = Thread(target=refresh, args=(path, observe, done), kwargs={"downloads":downloads,"permitted":permitted,"unavailable":unavailable,"origins":origins}, daemon=True)
+        worker = Thread(target=refresh, args=(path, observe, done), kwargs={"downloads":downloads,"permitted":permitted,"unavailable":unavailable,"origins":origins,"paused":paused}, daemon=True)
         worker.start()
         try:
             yield path

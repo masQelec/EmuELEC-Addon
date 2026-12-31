@@ -2,6 +2,7 @@
 """Independent supervisor. Tests use an injected platform and never call systemd."""
 import argparse
 import base64
+import builtins
 import contextlib
 import fcntl
 import json
@@ -16,6 +17,7 @@ from shlex import split
 import subprocess
 import sys
 import time
+from threading import local
 
 from path_trust import TrustedTree
 from profile_storage import PROFILE_DATA, CONTROL, control_lock
@@ -41,6 +43,16 @@ PVR_UNITS = ("service.tvheadend43.service", "service.tvheadend42.service")
 CLOUD_ADDON = Path("/storage/.kodi/addons/service.cloud.masqelec")
 MAX_RESTORE_ATTEMPTS = 3
 HISTORICAL_RETRY_EXIT = 75
+
+
+@contextlib.contextmanager
+def perf_phase(name):
+    start, cpu = time.monotonic(), time.process_time()
+    try:
+        yield
+    finally:
+        print(f"R32 PERF phase={name} elapsed_ms={(time.monotonic()-start)*1000:.1f} "
+              f"cpu_ms={(time.process_time()-cpu)*1000:.1f}", flush=True)
 
 
 class Journal:
@@ -283,31 +295,39 @@ class Supervisor:
                                    cloud_exit_failed=None, kodi_handoff=False,
                                    launch_ui=self.gate.identity if self.gate else None)
                 self.journal.write("PREFLIGHT")
-                self.platform.preflight()
+                with perf_phase("preflight"):
+                    self.platform.preflight()
                 has_usb = True
                 if self.gate is not None:
-                    has_usb = self.platform.prepare_usb_library(self.gate)
+                    with perf_phase("usb_library"):
+                        has_usb = self.platform.prepare_usb_library(self.gate)
                     if self.navigation is not None:
                         try:
-                            self.navigation_view = self.navigation()
+                            with perf_phase("navigation"):
+                                self.navigation_view = self.navigation()
                             self.platform.navigation_view = self.navigation_view
                         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError):
                             print("EmuELEC: vista de navegación Cloud no disponible", flush=True)
                     if self.gaming is not None:
                         self.gate.publish("CLOUD_PREPARE")
-                self.admit(has_usb=has_usb)
+                with perf_phase("admission"):
+                    self.admit(has_usb=has_usb)
                 if self.gate is not None:
                     self.gate.publish("STOPPING_KODI")
-                    self.gate.await_handoff()
+                    with perf_phase("handoff"):
+                        self.gate.await_handoff()
                 self.journal.write("STOPPING_KODI", restore_pending=True, kodi_handoff=True)
-                self.platform.stop_kodi()
+                with perf_phase("stop_kodi"):
+                    self.platform.stop_kodi()
                 self.journal.write("PREPARING")
-                self.platform.prepare()
+                with perf_phase("prepare"):
+                    self.platform.prepare()
                 self.journal.write("STARTING_EMULATIONSTATION", frontend_pending=True)
                 if self.gate is not None:
                     self.gate.publish("STARTING_EMULATIONSTATION")
                 try:
-                    self.platform.start_frontend()
+                    with perf_phase("start_frontend"):
+                        self.platform.start_frontend()
                 except BaseException:
                     if isinstance(self.platform, Systemd):
                         self.platform.usb_service.close()
@@ -329,7 +349,8 @@ class Supervisor:
                         self.gate.publish("FAILED", cloud_reason=error.code)
                     else:
                         self.gate.publish("FAILED")
-            return self.restore(failed, defer_release=defer_release)
+            with perf_phase("restore"):
+                return self.restore(failed, defer_release=defer_release)
 
     def reconcile_before_launch(self):
         """Retry an interrupted boot recovery while Kodi is still active."""
@@ -436,6 +457,7 @@ class Systemd:
         self.proc = proc
         self.cgroups = cgroups
         self.kodi_group = "/system.slice/kodi.service"
+        self._poll_local = local()
 
     @staticmethod
     def call(*args, timeout=30, check=True):
@@ -444,13 +466,58 @@ class Systemd:
     def property(self, unit, key):
         return self.call("systemctl", "show", "-p", key, "--value", unit).stdout.strip()
 
+    @builtins.property
+    def _poll_properties(self):
+        return getattr(self._poll_local, "properties", None)
+
+    @contextlib.contextmanager
+    def session_poll(self, *, game=False):
+        """One systemd query per observation; no reuse across commands or sleeps."""
+        from cloud_game import UNIT
+        units = [KODI, FRONTEND, *self.pvr_pids]
+        if game:
+            units.append(UNIT)
+        if self._poll_properties is not None:
+            raise RuntimeError("Nested systemd observation")
+        records = None
+        try:
+            result = self.call("systemctl", "show", "--all", "-p", "Id", "-p", "LoadState",
+                               "-p", "ActiveState", "-p", "SubState", "-p", "MainPID",
+                               "-p", "ControlGroup", *units, check=False)
+            parsed = {}
+            for block in result.stdout.strip().split("\n\n"):
+                props = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+                unit = props.get("Id")
+                if (unit not in units or unit in parsed or
+                        not all(key in props for key in ("LoadState", "ActiveState", "SubState",
+                                                         "MainPID", "ControlGroup"))):
+                    raise ValueError("Incomplete systemd observation")
+                parsed[unit] = props
+            if set(parsed) != set(units) or result.returncode:
+                raise ValueError("Incomplete systemd observation")
+            records = parsed
+        except (OSError, ValueError, subprocess.SubprocessError):
+            # Older systemd versions or unloaded transient units: use the
+            # original individual queries rather than trusting partial output.
+            pass
+        self._poll_local.properties = records
+        try:
+            yield
+        finally:
+            self._poll_local.properties = None
+
     def unit_status(self, unit):
-        result = self.call("systemctl", "show", "-p", "LoadState", "-p",
-                           "ActiveState", "-p", "MainPID", unit, check=False)
-        status = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+        if self._poll_properties is not None and unit in self._poll_properties:
+            status = self._poll_properties[unit]
+            returncode = 0
+        else:
+            result = self.call("systemctl", "show", "-p", "LoadState", "-p",
+                               "ActiveState", "-p", "MainPID", unit, check=False)
+            status = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+            returncode = result.returncode
         if status.get("LoadState") == "not-found":
             return "inactive", "0"
-        if result.returncode or not status.get("ActiveState"):
+        if returncode or not status.get("ActiveState"):
             raise RuntimeError(f"No se pudo consultar {unit}")
         return status["ActiveState"], status.get("MainPID", "0")
 
@@ -489,9 +556,12 @@ class Systemd:
 
     def kodi_state(self):
         try:
-            result = self.call("systemctl", "show", "-p", "LoadState", "-p", "ActiveState",
-                               "-p", "SubState", "-p", "MainPID", "-p", "ControlGroup", KODI)
-            props = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+            if self._poll_properties is not None:
+                props = self._poll_properties[KODI]
+            else:
+                result = self.call("systemctl", "show", "-p", "LoadState", "-p", "ActiveState",
+                                   "-p", "SubState", "-p", "MainPID", "-p", "ControlGroup", KODI)
+                props = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
             if props["LoadState"] != "loaded":
                 return "unknown"
             state, substate, pid = props["ActiveState"], props["SubState"], int(props["MainPID"])
@@ -817,7 +887,8 @@ class Systemd:
         if self.admitted_source == "CLOUD":
             credentials["r22-selection"] = self.pilot_credential
         if self.admitted_source == "USB":
-            mounts = observed_mounts()
+            with perf_phase("usb_inventory"):
+                mounts = observed_mounts()
             credentials[USB_PROTECTION.name] = usb_protection_snapshot(mounts)
             if (self.root / "runtime/usb_persistence.py").is_file():
                 from dispatcher import catalog_entries, sources
@@ -829,7 +900,8 @@ class Systemd:
                 available = sources(self.source_preferences or {}, "USB", mounts=mounts,
                                     protection=credentials[USB_PROTECTION.name])
                 endpoint = Path("/run") / ("masqelec-retro-usb-" + secrets.token_hex(8))
-                games = catalog_entries(available, self.source_preferences or {})
+                with perf_phase("usb_catalog"):
+                    games = catalog_entries(available, self.source_preferences or {})
                 from download_runtime import armed, session as download_session
                 if armed():
                     # Explicit pilot is fail-closed; never silently launch without the barrier.
@@ -864,10 +936,12 @@ class Systemd:
                 and (self.root / "native-runtime/receipt.json").is_file()):
             from native_session import NativeSession
 
-            self.native_session = NativeSession.discover(self.root)
+            with perf_phase("native_discover"):
+                self.native_session = NativeSession.discover(self.root)
         if self.mixed_session is not None and self.admitted_source == "USB":
             try:
-                self.mixed_session.admit_native(self, available, credentials.get("usb-persistence"))
+                with perf_phase("native_admission"):
+                    self.mixed_session.admit_native(self, available, credentials.get("usb-persistence"))
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 from gaming_v1 import reason_code
                 code = reason_code({"reason": getattr(error, "code", None)}, type(error).__name__)
@@ -889,6 +963,10 @@ class Systemd:
                             protection = usb_protection_snapshot(observed_mounts())
                         storage_view = self.usb_service.enter_context(storage_status(
                             protection=protection,
+                            paused=lambda: (any(session is not None and session.artwork_paused.is_set()
+                                                for session in (self.mixed_session, self.native_session))
+                                            or (self.download_pilot is not None
+                                                and self.download_pilot.owner.admission.phase == "GAME")),
                             downloads=self.download_pilot.snapshot if self.download_pilot is not None else None,
                             origins=(lambda native=self.native_session: native.live_origin(self.navigation_view))
                                 if self.native_session is not None else None,
@@ -914,7 +992,8 @@ class Systemd:
                     pin = MediaPin(self.media_gateway, navigation.generation,
                                    Path("/proc/sys/kernel/random/boot_id").read_text().strip())
                     try:
-                        option = pin.acquire()
+                        with perf_phase("editorial_pin"):
+                            option = pin.acquire()
                     except (OSError, ValueError, RuntimeError) as error:
                         # Keep legacy projection if no verified pin was received.
                         # An uncertain pin is left to Cloud's process reconciliation.
@@ -925,12 +1004,14 @@ class Systemd:
                         command.append(option)
                         print("EmuELEC: editorial media RO pinned", flush=True)
                 if provider is not None:
-                    catalog = self.usb_service.enter_context(provider.projection())
+                    with perf_phase("catalog_projection"):
+                        catalog = self.usb_service.enter_context(provider.projection())
                     file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
                     file.write(catalog + "\n")
                     file.flush()
                     command.append(f"--property=LoadCredential=mixed-catalog:{file.name}")
-                token = self.start_scraper(available, temporary)
+                with perf_phase("scraper"):
+                    token = self.start_scraper(available, temporary)
                 if token:
                     file = temporary.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=LOCK_PATH))
                     file.write(token + "\n")
@@ -941,7 +1022,8 @@ class Systemd:
                     json.dump(value, file)
                     file.flush()
                     command.append(f"--property=LoadCredential={name}:{file.name}")
-                self.call(*command, *launch)
+                with perf_phase("frontend_unit"):
+                    self.call(*command, *launch)
         except BaseException:
             self.usb_service.close()
             raise
@@ -1012,14 +1094,16 @@ class Systemd:
     def wait_frontend(self):
         try:
             while True:
-                self.check_pvr()
-                if self.unit_status(FRONTEND)[0] not in {"activating", "active", "deactivating"}:
+                with self.session_poll():
+                    self.check_pvr()
+                    frontend_active = self.unit_status(FRONTEND)[0] in {"activating", "active", "deactivating"}
+                    if frontend_active and self.kodi_state() != "stopped":
+                        raise RuntimeError("Kodi reapareció durante la emulación")
+                if not frontend_active:
                     if self.property(FRONTEND, "Result") != "success":
                         raise RuntimeError("El frontend terminó con error")
                     self.stop_frontend()
                     return
-                if self.kodi_state() != "stopped":
-                    raise RuntimeError("Kodi reapareció durante la emulación")
                 if self.download_pilot is not None:
                     self.download_pilot.tick()
                 if self.mixed_session is not None:

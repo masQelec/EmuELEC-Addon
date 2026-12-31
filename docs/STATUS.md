@@ -1262,3 +1262,11 @@ physical validation pending; see R29-GAMINGCLOUD-OFFLINE.md.
 - See docs/SQUASHFS-R01.md for reproducible NG build and physical acceptance.
   Source candidate only; Ubuntu package, physical LOCAL play, remote Cloud LOOP,
   NE native qualification and distribution remain pending/HOLD.
+
+## R32 (1.0.48) — first performance candidate
+See [R32-PERFORMANCE.md](R32-PERFORMANCE.md). Batch stable systemd observations,
+replace immutable SquashFS full snapshot filtering with O(depth) lookup,
+remove redundant immutable scans while preserving pinned descriptors,
+and suspend display-only status work during admitted play. New phase
+timings and read-only MASTER CPU sampler provided. Physical comparison,
+Ubuntu packaging, NE physical qualification and production remain HOLD.

@@ -23,7 +23,7 @@ from xml.etree import ElementTree as XML
 
 from editorial import durable_replace
 
-from gaming_session import Session, UNIT, bind_property, exited, stop_game
+from gaming_session import Session, UNIT, bind_property, exited, stop_game, game_running
 from gaming_v1 import ProtocolError
 from library import Entry
 from native_registry import GALAXY_ID, GAMES, CLOUD_PROFILES, elf_abi, cloud_engine_release
@@ -279,7 +279,10 @@ def content_tree(path, *, packaged=False):
             binary_fd = os.open("galaxy.aarch64", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
             with os.fdopen(binary_fd, "rb") as stream:
                 verify_executable(stream)
-    tree.verify(expected)
+        if tree.immutable_content(expected):
+            tree.verify_content_root(expected)
+        else:
+            tree.verify(expected)
     return tree, expected, variant
 
 
@@ -645,7 +648,10 @@ def projection(tree, expected, variant, verify_retired, *, usb_state=None, packa
                         or info.st_gid != snap[4]):
                     raise PermissionError("Native subtree changed while pinning")
                 binds.append(bind_property(Path(f"/proc/{os.getpid()}/fd/{member}"), lane / name))
-            tree.verify(expected)
+            if isinstance(tree, TrustedTree) and tree.immutable_content(expected):
+                tree.verify_content_root(expected)
+            else:
+                tree.verify(expected)
             yield lane, binds
     finally:
         # Unit cleanup is performed before reaching here. Never remove an
@@ -833,11 +839,15 @@ class NativeSession(Session):
             return False
         attempted = False
         successful = False
+        admission_at = time.monotonic()
         try:
             self.check_preparing(platform)
             report("VALIDATING")
             self.runtime.verify(self.runtime_snapshot)
-            self.content.verify(self.content_snapshot)
+            if not (isinstance(self.content, TrustedTree)
+                    and self.content.immutable_content(self.content_snapshot)):
+                self.content.verify(self.content_snapshot)
+            # Projection performs the full check before pinning source descriptors.
             if cancelled():
                 report("CANCELLING")
                 return False
@@ -863,12 +873,12 @@ class NativeSession(Session):
                     exited(platform)
                     self.runtime.verify(self.runtime_snapshot)
                     attempted = True
+                    print(f"R32 PERF phase=native_local_prepare elapsed_ms={(time.monotonic()-admission_at)*1000:.1f}", flush=True)
                     print(f"R22 GALAXY_HANDOFF variant={variant} monotonic={time.monotonic():.3f}", flush=True)
                     if personal is not None:
                         (lane / "unsaved-state").write_text(self.usb_source.identity + "\n")
                     self.start_native(platform, lane, binds)
-                    while platform.unit_status(UNIT)[0] in {"active", "activating", "deactivating"}:
-                        self.check_preparing(platform)
+                    while game_running(platform, lambda: self.check_preparing(platform)):
                         time.sleep(1)
                     exited(platform)
                     successful = platform.property(UNIT, "Result") == "success"
@@ -1042,8 +1052,7 @@ class CloudNativeSession(NativeSession):
                         attempted = True
                         self.start_native(platform, lane, binds, cloud_variant=self.selection.variant)
                         accept_attachment(platform, listener, lambda: self.reservation.attach(revalidate))
-                    while platform.unit_status(UNIT)[0] in {"active", "activating", "deactivating"}:
-                        self.check_preparing(platform)
+                    while game_running(platform, lambda: self.check_preparing(platform)):
                         if cancelled():
                             raise ProtocolError("Native frontend disconnected")
                         self.reservation.check_running(revalidate)
