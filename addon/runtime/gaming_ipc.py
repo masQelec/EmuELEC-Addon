@@ -180,7 +180,7 @@ class Lane:
         with self.lock:
             readonly = (operation in READ_ONLY[protocol] and not
                         (protocol == "gaming-mixed/1" and operation == "view"
-                         and request.get("extensions") == ["native-tree/1"]))
+                         and request.get("extensions") in (["native-tree/1"], ["native-tree/1", "native-squashfs/1"])))
             for attempt in range(2 if readonly else 1):
                 if self.socket is None or time.monotonic() - self.last >= 50:
                     self._connect()  # No mutation sent: connecting is safe.

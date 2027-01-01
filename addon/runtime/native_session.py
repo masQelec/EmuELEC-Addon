@@ -789,9 +789,14 @@ class NativeSession(Session):
         elif isinstance(self.content, TrustedTree):
             self.content.verify_content_root(self.content_snapshot)
 
-    def start_native(self, platform, lane, binds, *, cloud_variant=None):
+    def start_native(self, platform, lane, binds, *, cloud_variant=None, squashfs_reservation=None):
         if cloud_variant is not None and (cloud_variant not in VARIANTS.values() or self.usb_source is not None):
             raise PermissionError("Invalid native Cloud adapter variant")
+        if squashfs_reservation is not None:
+            from native_mixed import projection_path, SQUASHFS
+            if cloud_variant is None:
+                raise PermissionError("SquashFS requires a Cloud variant")
+            hidden_projection = projection_path(squashfs_reservation, SQUASHFS).parent
         from native_pause_skin import NAME, RUNTIME, key, stage
         try:
             if (RUNTIME / key(self.secret)).is_file():
@@ -822,6 +827,9 @@ class NativeSession(Session):
         if cloud_variant is not None:
             options = [opt + " -/var/media -/media -/run/masqelec-cloud-quiesce"
                        if opt.startswith("--property=InaccessiblePaths=") else opt for opt in options]
+            if squashfs_reservation is not None:
+                options = [opt + f" -{hidden_projection}" if opt.startswith("--property=InaccessiblePaths=")
+                           else opt for opt in options]
             # Existing LOCAL state is writable only in the private StateDirectory.
             # Set noexec on its existing parent before the adapter creates children.
             state = f" {DATA.parents[1]}"
@@ -835,7 +843,9 @@ class NativeSession(Session):
                       f"--property=NoExecPaths={lane / 'gamedata'} {lane / 'embedded'}{state}",
                       *binds, *aliases,
                       str(root / LAUNCHER), str(lane),
-                      *(("cloud", cloud_variant) if cloud_variant is not None else
+                      *(("cloud-squashfs", cloud_variant, squashfs_reservation.replace("-", ""))
+                        if squashfs_reservation is not None else
+                        ("cloud", cloud_variant) if cloud_variant is not None else
                         ("usb",) if self.usb_source is not None else ()))
 
     def play(self, platform, game, variant, *, report=lambda *_: None, cancelled=lambda: False):
@@ -1005,6 +1015,9 @@ class CloudNativeSession(NativeSession):
             if len(data) > 8 * 1024**2 or not all(marker in data for marker in (
                     b"R26_N23_NATIVE_ATTACH_V1", b"R26_N23_INTERNAL_STATE_V1")):
                 raise PermissionError("Native Cloud internal-state attach launcher is not built")
+            from native_mixed import SQUASHFS
+            if self.selection.transport == SQUASHFS and b"R33_NATIVE_SQUASHFS_V1" not in data:
+                raise PermissionError("Native SquashFS launcher is not built")
 
     def check_preparing(self, platform):
         super().check_preparing(platform)
@@ -1015,24 +1028,36 @@ class CloudNativeSession(NativeSession):
         if not self.enabled:
             return False
         from gaming_session import accept_attachment
+        from native_mixed import SQUASHFS, SQ_LIMITS
+        squashfs = self.selection.transport == SQUASHFS
         self.check_preparing(platform)
         self.verify_launcher()
         platform.retire_game_unit()
         attempted = False
         try:
-            report("PREPARING_CLOUD")
+            report("VALIDATING" if squashfs else "PREPARING_CLOUD")
             phase = self.reservation.prepare()
-            deadline = time.monotonic() + 90
+            deadline = time.monotonic() + (SQ_LIMITS["prepare_timeout_seconds"] if squashfs else 90)
+            def show_progress():
+                if squashfs and self.reservation.progress is not None:
+                    p = self.reservation.progress
+                    print("R33 SQUASHFS_PROGRESS phase={phase} verified={bytes_verified} "
+                          "required={bytes_required} total={bytes_total} background_rate={background_rate}".format(**p), flush=True)
+                    report("SQUASHFS_PREPARING", p)
+            show_progress()
             while phase == "PREPARING":
                 self.check_preparing(platform)
                 if cancelled() or time.monotonic() >= deadline:
+                    report("CANCELLING")
                     self.reservation.retire(platform, operation="cancel")
                     return False
-                time.sleep(0.25)
+                time.sleep(SQ_LIMITS["status_poll_ms"] / 1000 if squashfs else 0.25)
                 phase = self.reservation.poll_preparation()
+                show_progress()
             if phase == "CANCELLED":
+                print("R33 SQUASHFS_CANCELLED reason=" + (self.reservation.reason or "FAILED"), flush=True)
                 self.reservation.retire(platform, operation="cancel")
-                self.return_phase(platform, report, "FAILED")
+                self.return_phase(platform, report, "USB_REQUIRED" if self.reservation.reason == "USB_REQUIRED" else "FAILED")
                 return False
             if cancelled():
                 self.reservation.retire(platform, operation="cancel")
@@ -1042,7 +1067,7 @@ class CloudNativeSession(NativeSession):
             platform.verify_graphics_released()
             offer = self.reservation.handoff()
             if cancelled():
-                self.reservation.retire(platform, operation="reconcile")
+                self.reservation.retire(platform, operation="cancel" if squashfs else "reconcile")
                 return False
             with cloud_projection(offer, self.selection, (self.runtime, self.runtime_snapshot),
                                   lambda: exited(platform)) as (lane, binds, revalidate):
@@ -1057,7 +1082,8 @@ class CloudNativeSession(NativeSession):
                         endpoint.chmod(0o666)
                         listener.listen(1)
                         attempted = True
-                        self.start_native(platform, lane, binds, cloud_variant=self.selection.variant)
+                        self.start_native(platform, lane, binds, cloud_variant=self.selection.variant,
+                                          **({"squashfs_reservation": self.selection.reservation} if squashfs else {}))
                         accept_attachment(platform, listener, lambda: self.reservation.attach(revalidate))
                     while game_running(platform, lambda: self.check_preparing(platform)):
                         if cancelled():
@@ -1073,6 +1099,14 @@ class CloudNativeSession(NativeSession):
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             if attempted:
                 stop_game(platform)
+            if squashfs and self.reservation.phase in {"PREPARING", "PREPARED", "OFFERED"}:
+                self.reservation.retire(platform, operation="cancel")
+                self.return_phase(platform, report, "FAILED")
+                return False
+            if squashfs and self.reservation.phase == "RUNNING":
+                self.reservation.retire(platform, operation="release")
+                self.return_phase(platform, report, "FAILED")
+                return False
             # Do not silently downgrade to a generic ROM/USB reconciliation or
             # clear the journal when Cloud may still own the reservation.
             if self.reservation.journal.state.get("mixed_reservation"):

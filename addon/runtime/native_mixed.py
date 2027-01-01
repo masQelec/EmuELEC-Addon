@@ -23,6 +23,42 @@ from path_trust import descriptor_mount, unescape
 from download_plan import digest
 
 EXTENSION = "native-tree/1"
+SQUASHFS = "native-squashfs/1"
+SQ_LIMITS = {"integrity": ["DM_VERITY"], "readonly": True, "cache_bytes": 6 * 1024**3,
+             "reserve_bytes": 4 * 1024**3, "prepare_timeout_seconds": 600,
+             "status_poll_ms": 1000, "progressive": True}
+
+
+def extensions(transport):
+    if transport == SQUASHFS:
+        return [EXTENSION, SQUASHFS]
+    if transport == EXTENSION:
+        return [EXTENSION]
+    raise ValueError("Unknown native transport")
+
+
+def journal_transport(state):
+    transport = state.get("mixed_native_transport") or EXTENSION
+    extensions(transport)
+    return transport
+
+
+def progress(raw):
+    keys = {"phase", "bytes_verified", "bytes_total", "bytes_required", "background_rate"}
+    phases = {"VALIDATING", "PRELOADING", "READY", "RUNNING", "MEDIA", "FOREGROUND",
+              "PRESSURE", "PRESSURE_UNKNOWN", "THROTTLED", "PAUSED", "COMPLETE"}
+    require(isinstance(raw, dict) and set(raw) == keys and isinstance(raw["phase"], str) and raw["phase"] in phases,
+            "Invalid SquashFS progress")
+    done, total, needed, rate = (raw[k] for k in ("bytes_verified", "bytes_total",
+                                                "bytes_required", "background_rate"))
+    require(type(done) is int and done >= 0 and type(rate) is int and rate >= 0,
+            "Invalid SquashFS progress counts")
+    require((raw["phase"] == "VALIDATING" and (total is None or type(total) is int and total > 0) and needed is None and done == 0)
+            or (type(total) is int and type(needed) is int and 0 <= needed <= total
+                and 0 <= done <= total and total > 0), "Invalid SquashFS progress bounds")
+    return raw.copy()
+
+
 ROOT = Path("/run/masqelec-cloud-quiesce")
 REQUIRED_FLAGS = frozenset({"ro", "noexec", "nosuid", "nodev"})
 CACHE_BYTES = 512 * 1024**2
@@ -60,6 +96,7 @@ class Selection:
     manifest_digest: str
     total_bytes: int
     expires_at: float
+    transport: str = EXTENSION
 
     @property
     def native(self):
@@ -76,7 +113,8 @@ class Selection:
         return native_identity(self.port_id, self.variant)
 
     @classmethod
-    def bind(cls, catalog, navigation, pinned, target, now):
+    def bind(cls, catalog, navigation, pinned, target, now, transport=EXTENSION):
+        extensions(transport)
         require(isinstance(catalog, Catalog) and catalog.plan is not None
                 and catalog.supported_target(target), "Native engine/target not locally registered")
         plan = catalog.plan
@@ -96,11 +134,11 @@ class Selection:
                 and mixed.get("strategy") == "REMOTE_READ"
                 and mixed.get("availability") == "UNVERIFIED",
                 "Missing exact authenticated native navigation selection")
-        require(max(f.size for f in plan.files) <= CACHE_BYTES, "Native file exceeds G3 cache",
+        require(transport == SQUASHFS or max(f.size for f in plan.files) <= CACHE_BYTES, "Native file exceeds G3 cache",
                 "NATIVE_CACHE_LIMIT")
         return cls(plan.library, catalog.generation, game, str(uuid4()), catalog.port_id,
                    catalog.variant, catalog.revision, plan.manifest_sha256, catalog.data_bytes,
-                   pinned.expires_at)
+                   pinned.expires_at, transport)
 
 
 def validate_fields(fields):
@@ -119,10 +157,12 @@ def validate_fields(fields):
     return fields
 
 
-def negotiate(client):
+def negotiate(client, transport=EXTENSION):
+    requested = extensions(transport)
+    limits = SQ_LIMITS if transport == SQUASHFS else LIMITS
     """Explicit draft capability; never infer a grant from G2 or base mixed."""
     try:
-        response = client.call("capabilities", timeout=GRANT_TIMEOUT, extensions=[EXTENSION])
+        response = client.call("capabilities", timeout=GRANT_TIMEOUT, extensions=requested)
     except ProtocolError as error:
         print("R26 NATIVE_GRANT=HOLD reason=" +
               reason_code({"reason": error.code}, "NATIVE_GRANT_IPC_FAILED"), flush=True)
@@ -136,42 +176,42 @@ def negotiate(client):
     advertised = response.get("extensions", [])
     require(isinstance(advertised, list), "Native capability echo malformed",
             "NATIVE_CAPABILITY_UNVERIFIED")
-    if response.get("result") == "OK" and EXTENSION not in advertised:
+    if response.get("result") == "OK" and transport not in advertised:
         print("R26 NATIVE_GRANT=HOLD reason=EXTENSION_NOT_GRANTED", flush=True)
         return False
     caps = response.get("native_limits")
     require(response.get("version") == VERSION and response.get("result") == "OK"
-            and response.get("extensions") == [EXTENSION]
+            and response.get("extensions") == requested
             and response.get("capabilities") == [VERSION]
             and type(response.get("gaming")) is int and response["gaming"] == 1
             and isinstance(response.get("preparation"), list) and "REMOTE_READ" in response["preparation"]
-            and isinstance(caps, dict) and set(caps) == set(LIMITS)
-            and all(type(caps[k]) is type(v) and caps[k] == v for k,v in LIMITS.items()),
+            and isinstance(caps, dict) and set(caps) == set(limits)
+            and all(type(caps[k]) is type(v) and caps[k] == v for k,v in limits.items()),
             "Native-tree capability incompatible", "NATIVE_CAPABILITY_UNVERIFIED")
     print("R26 NATIVE_GRANT=PASS", flush=True)
     return True
 
 
-def explicit_view(client, ordinary, catalog, navigation, target):
+def explicit_view(client, ordinary, catalog, navigation, target, transport=EXTENSION):
     """G8C: separate grant, then extend the existing ROM pin, never reopen it."""
     from gaming_mixed import parse_view
     if not getattr(client, "direct_content", False) or not ordinary.direct:
         print("R26 NATIVE_VIEW=HOLD reason=ORDINARY_PIN_NOT_EXTENDED", flush=True)
         return None
-    if not negotiate(client):
+    if not negotiate(client, transport):
         return None
-    response = client.call("view", timeout=GRANT_TIMEOUT, extensions=[EXTENSION])
+    response = client.call("view", timeout=GRANT_TIMEOUT, extensions=extensions(transport))
     if response.get("result") == "BLOCKED":
         raise ProtocolError("Cloud native view refused",
                             code=reason_code(response, "NATIVE_VIEW_UNAVAILABLE"))
-    require(response.get("version") == VERSION and response.get("extensions") == [EXTENSION]
+    require(response.get("version") == VERSION and response.get("extensions") == extensions(transport)
             and response.get("boot") == client.boot and response.get("session") == client.session,
             "Native view identity mismatch")
     pinned = parse_view(response, client.clock(), extended=True)
     require(pinned.library == ordinary.library and pinned.generation == ordinary.generation
             and pinned.expires_at == ordinary.expires_at,
             "Native view changed the existing ROM pin")
-    selection = Selection.bind(catalog, navigation, pinned, target, client.clock())
+    selection = Selection.bind(catalog, navigation, pinned, target, client.clock(), transport)
     remaining = {system: dict(rows) for system, rows in pinned.platforms.items()}
     del remaining["ports"][selection.game]
     if not remaining["ports"] and "ports" not in ordinary.platforms:
@@ -181,8 +221,10 @@ def explicit_view(client, ordinary, catalog, navigation, target):
     return pinned
 
 
-def projection_path(reservation):
+def projection_path(reservation, transport=EXTENSION):
     require(uuid_text(reservation), "Invalid native reservation UUID")
+    if transport == SQUASHFS:
+        return Path("/run") / ("masqelec-j4-" + reservation.replace("-", "")) / "mount"
     return ROOT / ("projection-" + reservation)
 
 
@@ -199,6 +241,7 @@ class Mount:
     fs: str
     source: str
     options: frozenset
+    super_options: frozenset = frozenset()
 
 
 def parse_mounts(raw):
@@ -208,7 +251,7 @@ def parse_mounts(raw):
         l, r = left.split(), right.split()
         require(sep and len(l) >= 6 and len(r) == 3, "Projection mountinfo invalid")
         rows.append(Mount(int(l[0]), l[2], unescape(l[3]), Path(unescape(l[4])),
-                          r[0], unescape(r[1]), frozenset(l[5].split(","))))
+                          r[0], unescape(r[1]), frozenset(l[5].split(",")), frozenset(r[2].split(","))))
     require(rows and len({m.mount_id for m in rows}) == len(rows), "Projection mountinfo ambiguous")
     return tuple(rows)
 
@@ -221,9 +264,25 @@ def mounts():
 class Offer:
     reservation: str
     mount_id: int
+    transport: str = EXTENSION
+    device: str = ""
+    source: str = ""
 
     @classmethod
     def validate(cls, raw, selection):
+        if selection.transport == SQUASHFS:
+            import re
+            keys = {"root", "mount_id", "device", "source", "integrity",
+                    "readonly", "noexec", "nosuid", "nodev"}
+            require(isinstance(raw, dict) and set(raw) == keys
+                    and raw["root"] == str(projection_path(selection.reservation, SQUASHFS))
+                    and type(raw["mount_id"]) is int and raw["mount_id"] > 0
+                    and isinstance(raw["device"], str) and re.fullmatch(r"[0-9]+:[0-9]+", raw["device"])
+                    and isinstance(raw["source"], str) and raw["source"].startswith("/dev/")
+                    and raw["integrity"] == "DM_VERITY"
+                    and all(raw[k] is True for k in ("readonly", "noexec", "nosuid", "nodev")),
+                    "SquashFS projection descriptor unverified", "NATIVE_PROJECTION_UNVERIFIED")
+            return cls(selection.reservation, raw["mount_id"], SQUASHFS, raw["device"], raw["source"])
         keys = {"root", "mount_id", "integrity", "readonly", "noexec", "nosuid", "nodev",
                 "resource_revision", "manifest_digest"}
         require(isinstance(raw, dict) and set(raw) == keys
@@ -237,6 +296,17 @@ class Offer:
         return cls(selection.reservation, raw["mount_id"])
 
     def verify_mount(self, rows):
+        if self.transport == SQUASHFS:
+            path = projection_path(self.reservation, SQUASHFS)
+            related = [m for m in rows if m.target.is_relative_to(path.parent)
+                       or m.device == self.device or m.source == self.source]
+            require(len(related) == 1, "SquashFS projection absent or aliased", "NATIVE_PROJECTION_UNVERIFIED")
+            m = related[0]
+            require(m.target == path and m.source == self.source and m.device == self.device
+                    and m.mount_id == self.mount_id and m.root == "/" and m.fs == "squashfs"
+                    and REQUIRED_FLAGS <= m.options and "ro" in m.super_options,
+                    "SquashFS mount proof changed", "NATIVE_PROJECTION_UNVERIFIED")
+            return m
         path, source = projection_path(self.reservation), projection_source(self.reservation)
         related = [m for m in rows if m.target.is_relative_to(path) or m.source == source]
         require(len(related) == 1, "Native projection absent or has aliases/submounts",
@@ -249,7 +319,13 @@ class Offer:
         return m
 
 
-def absent(reservation, *, reader=mounts):
+def absent(reservation, *, reader=mounts, transport=EXTENSION):
+    if transport == SQUASHFS:
+        work = projection_path(reservation, SQUASHFS).parent
+        require(not any(m.target.is_relative_to(work) for m in reader()),
+                "SquashFS projection remains mounted", "NATIVE_RECOVERY_PENDING")
+        require(not os.path.lexists(work), "SquashFS work directory remains", "NATIVE_RECOVERY_PENDING")
+        return
     path, source = projection_path(reservation), projection_source(reservation)
     require(not any(m.target.is_relative_to(path) or m.source == source for m in reader()),
             "Native projection remains mounted", "NATIVE_RECOVERY_PENDING")
@@ -267,10 +343,10 @@ def pin(offer, roots, *, reader=mounts):
     require(isinstance(roots, tuple) and roots and all(r in {"gamedata", "embedded"} for r in roots)
             and len(roots) == len(set(roots)), "Unregistered native projection roots")
     flags = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-    path = projection_path(offer.reservation)
+    path = projection_path(offer.reservation, offer.transport)
     with ExitStack() as stack:
         expected = offer.verify_mount(reader())
-        parent = os.open(ROOT, flags)
+        parent = os.open(path.parent, flags)
         stack.callback(os.close, parent)
         info = os.fstat(parent)
         require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077,
@@ -281,7 +357,8 @@ def pin(offer, roots, *, reader=mounts):
         def check(fd):
             info = os.fstat(fd)
             require(descriptor_mount(fd) == expected.mount_id and stat.S_ISDIR(info.st_mode)
-                    and info.st_uid == 0 and not info.st_mode & 0o6222,
+                    and (not info.st_mode & 0o6000 if offer.transport == SQUASHFS
+                         else info.st_uid == 0 and not info.st_mode & 0o6222),
                     "Untrusted native directory descriptor", "NATIVE_PROJECTION_UNVERIFIED")
         check(base)
         for name in roots:
@@ -306,17 +383,35 @@ class Reservation:
         self.client, self.journal, self.selection = client, journal, selection
         self.phase = "NEW"
         self.offer = None
+        self.progress = None
+        self.reason = None
+        self.busy_status = 0
 
     def _call(self, operation):
-        return self.client.call(operation, extensions=[EXTENSION], **self.selection.fields)
+        for attempt in range(3):
+            try:
+                return self.client.call(operation, extensions=extensions(self.selection.transport), **self.selection.fields)
+            except ProtocolError as error:
+                if (self.selection.transport != SQUASHFS or error.code != "BUSY_NOT_DISPATCHED"
+                        or attempt == 2):
+                    raise
+                time.sleep(1)
 
     def _identity(self, response, allowed):
         require(isinstance(response, dict) and response.get("version") == VERSION
-                and response.get("result") in allowed and response.get("extensions") == [EXTENSION]
+                and response.get("result") in allowed and response.get("extensions") == extensions(self.selection.transport)
                 and response.get("boot") == self.client.boot
                 and response.get("session") == self.client.session
                 and all(response.get(k) == v for k,v in self.selection.fields.items()),
                 "Native reservation response changed", "NATIVE_RESERVATION_UNVERIFIED")
+
+    def _progress(self, response):
+        if self.selection.transport == SQUASHFS:
+            self.progress = progress(response.get("progress"))
+            if response["result"] in {"PREPARED", "OFFERED", "RUNNING"}:
+                require(self.progress["bytes_required"] is not None
+                        and self.progress["bytes_verified"] >= self.progress["bytes_required"],
+                        "SquashFS preload incomplete")
 
     def _active(self, response, result):
         self._identity(response, {result})
@@ -325,42 +420,61 @@ class Reservation:
                 and expires(response.get("expires_at"), self.client.clock(), 120),
                 "Native reservation size, strategy or deadline changed", "NATIVE_RESERVATION_UNVERIFIED")
 
+    def _preparation(self, response):
+        self._identity(response, {"PREPARING", "PREPARED", "CANCELLED"})
+        if response["result"] == "PREPARED":
+            self._active(response, "PREPARED")
+        if response["result"] == "CANCELLED":
+            self.reason = reason_code(response, "FAILED")
+        else:
+            self._progress(response)
+        self.phase = response["result"]
+        return self.phase
+
     def prepare(self):
         require(self.phase == "NEW" and not self.journal.state.get("mixed_reservation")
                 and self.journal.state.get("mixed_native") is None,
                 "Another Cloud reservation remains")
+        extensions(self.selection.transport)
         validate_fields(self.selection.fields)
         require(type(self.selection.total_bytes) is int and self.selection.total_bytes > 0
                 and self.client.clock() < self.selection.expires_at, "Native selection expired or invalid")
-        require(negotiate(self.client), "Cloud native capability not active", "NATIVE_CAPABILITY_UNAVAILABLE")
+        # SquashFS was explicitly granted for this pinned view; prepare rechecks
+        # the grant on Cloud. Do not fetch the expensive grant twice.
+        if self.selection.transport != SQUASHFS:
+            require(negotiate(self.client), "Cloud native capability not active", "NATIVE_CAPABILITY_UNAVAILABLE")
         # Persist before any side-effecting IPC. Recovery never guesses unknown.
         require(self.journal.state.get("cloud_boot") == self.client.boot
                 and self.journal.state.get("cloud_session") == self.client.session,
                 "Native reservation outside admitted Cloud session")
         self.journal.write("RUNNING", mixed_reservation=self.selection.reservation,
-                           mixed_native=self.selection.fields)
+                           mixed_native=self.selection.fields,
+                           **({"mixed_native_transport": SQUASHFS} if self.selection.transport == SQUASHFS else {}))
         self.phase = "UNCERTAIN"
-        response = self._call("prepare")
-        self._identity(response, {"PREPARING", "PREPARED"})
-        if response["result"] == "PREPARED":
-            self._active(response, "PREPARED")
-        self.phase = response["result"]
-        return self.phase
+        try:
+            response = self._call("prepare")
+        except ProtocolError as error:
+            if self.selection.transport != SQUASHFS or error.code not in {"IPC_UNCERTAIN", "DISPATCH_UNCERTAIN"}:
+                raise
+            # A lost reply is not a failed prepare. Never allocate a new UUID.
+            response = self._call("status")
+        return self._preparation(response)
 
     def poll_preparation(self):
         require(self.phase == "PREPARING", "Native reservation not preparing")
         response = self._call("status")
-        self._identity(response, {"PREPARING", "PREPARED", "CANCELLED"})
-        if response["result"] == "PREPARED":
-            self._active(response, "PREPARED")
-        self.phase = response["result"]
-        return self.phase
+        if (self.selection.transport == SQUASHFS and response.get("result") == "BLOCKED"
+                and response.get("reason") in {"NATIVE_RECOVERY_PENDING", "BUSY"}):
+            self._identity(response, {"BLOCKED"})
+            return self.phase
+        return self._preparation(response)
 
     def handoff(self):
         require(self.phase == "PREPARED", "Native reservation not prepared")
         self.phase = "UNCERTAIN"
         response = self._call("handoff")
         self._active(response, "OFFERED")
+        self._progress(response)
         self.offer = Offer.validate(response.get("native_projection"), self.selection)
         self.phase = "OFFERED"
         return self.offer
@@ -372,6 +486,7 @@ class Reservation:
         self.phase = "UNCERTAIN"
         response = self._call("attach")
         self._active(response, "RUNNING")
+        self._progress(response)
         require(Offer.validate(response.get("native_projection"), self.selection) == self.offer,
                 "Native projection changed at attach")
         revalidate()
@@ -380,7 +495,15 @@ class Reservation:
     def check_running(self, revalidate):
         require(self.phase == "RUNNING", "Native reservation not running")
         response = self._call("status")
+        if (self.selection.transport == SQUASHFS and response.get("result") == "BLOCKED"
+                and response.get("reason") == "BUSY"):
+            self._identity(response, {"BLOCKED"})
+            self.busy_status += 1
+            require(self.busy_status <= 3, "SquashFS status repeatedly busy", "NATIVE_RECOVERY_PENDING")
+            return
+        self.busy_status = 0
         self._active(response, "RUNNING")
+        self._progress(response)
         require(Offer.validate(response.get("native_projection"), self.selection) == self.offer,
                 "Native projection changed during execution")
         revalidate()
@@ -388,7 +511,7 @@ class Reservation:
     def retire(self, platform, *, operation="reconcile"):
         from gaming_session import exited, clear_handoff
         require((operation == "reconcile" or operation == "release" and self.phase == "RUNNING"
-                 or operation == "cancel" and self.phase in {"PREPARING", "PREPARED", "CANCELLED"}) and
+                 or operation == "cancel" and self.phase in {"PREPARING", "PREPARED", "OFFERED", "CANCELLED"}) and
                 self.journal.state.get("mixed_native") == self.selection.fields
                 and self.journal.state.get("mixed_reservation") == self.selection.reservation
                 and self.journal.state.get("cloud_boot") == self.client.boot
@@ -404,12 +527,13 @@ class Reservation:
             self._identity(response, {"BLOCKED"})
             if time.monotonic() >= deadline:
                 break
-            time.sleep(0.25)
+            time.sleep(1 if self.selection.transport == SQUASHFS else 0.25)
             response = self._call(operation)
         self._identity(response, {"RELEASED", "CANCELLED"})
-        absent(self.selection.reservation)
+        absent(self.selection.reservation, **({"transport": SQUASHFS} if self.selection.transport == SQUASHFS else {}))
         clear_handoff(self.selection.reservation, historical=True)
-        self.journal.write(self.journal.state["phase"], mixed_reservation=None, mixed_native=None)
+        self.journal.write(self.journal.state["phase"], mixed_reservation=None, mixed_native=None,
+                           **({"mixed_native_transport": None} if journal_transport(self.journal.state) == SQUASHFS else {}))
         self.phase = "RETIRED"
 
 
@@ -422,15 +546,17 @@ def recover(client, journal, platform):
             and journal.state.get("cloud_session") == client.session,
             "Native recovery does not match the journal", "NATIVE_RECOVERY_PENDING")
     exited(platform)
-    response = client.call("reconcile", extensions=[EXTENSION], **fields)
+    transport = journal_transport(journal.state)
+    response = client.call("reconcile", extensions=extensions(transport), **fields)
     require(response.get("version") == VERSION and response.get("result") in {"RELEASED", "CANCELLED"}
-            and response.get("extensions") == [EXTENSION]
+            and response.get("extensions") == extensions(transport)
             and response.get("boot") == client.boot and response.get("session") == client.session
             and all(response.get(k) == v for k,v in fields.items()), "Native recovery unconfirmed",
             "NATIVE_RECOVERY_PENDING")
-    absent(fields["reservation"])
+    absent(fields["reservation"], **({"transport": SQUASHFS} if transport == SQUASHFS else {}))
     clear_handoff(fields["reservation"], historical=True)
-    journal.write(journal.state["phase"], mixed_reservation=None, mixed_native=None)
+    journal.write(journal.state["phase"], mixed_reservation=None, mixed_native=None,
+                  **({"mixed_native_transport": None} if transport == SQUASHFS else {}))
 
 
 def preferred(candidates):

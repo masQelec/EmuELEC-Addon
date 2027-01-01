@@ -44,7 +44,7 @@ class R29Package(unittest.TestCase):
             output = folder / "result"
             theme = {"bin/themes/iconic-es/theme.xml":b"<theme/>"}
             native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION DOWNLOAD PILOT NOT ENABLED masqelec-menu/ KodiELEC Gaming"
-            sources = [("addon.xml",b'<addon version="1.0.52"/>',0o644),
+            sources = [("addon.xml",b'<addon version="1.0.53"/>',0o644),
                        ("runtime/download_runtime.py",b"fixture",0o644),
                        ("runtime/play_history.py",b"history",0o644),
                        ("bin/resources/masqelec-menu/circle.svg",b"<svg/>",0o644)]
@@ -59,10 +59,33 @@ class R29Package(unittest.TestCase):
             self.assertEqual((out/pkg.ES_MESSAGES).read_bytes(),original[pkg.ES_MESSAGES])
             self.assertFalse((out/"bin/themes/iconic-es/stale.xml").exists())
             self.assertEqual((out/"bin/themes/iconic-es/theme.xml").read_bytes(),theme["bin/themes/iconic-es/theme.xml"])
-            with ZipFile(output/(r29.ROOT+"-1.0.52.zip")) as result:
+            with ZipFile(output/(r29.ROOT+"-1.0.53.zip")) as result:
                 self.assertIsNone(result.testzip())
                 self.assertEqual(result.read(r29.ROOT+"/runtime/play_history.py"), b"history")
                 self.assertEqual(result.read(r29.ROOT+"/bin/resources/masqelec-menu/circle.svg"), b"<svg/>")
+
+    def test_r33_panels_and_real_preload_counts(self):
+        import zlib
+        from arcade_progress import panel_frame, dimensions
+        from native_i18n import ASSET_LANGUAGES
+        panels = dict(r29.squashfs_panels())
+        self.assertEqual(len(panels), 4 * len(ASSET_LANGUAGES))
+        for name, data in panels.items():
+            raw = zlib.decompress(data) if name.endswith(".z") else data
+            width,height = (1280,720) if "1280x720" in name else (1920,1080)
+            w,h = dimensions(width,height)
+            self.assertEqual(len(raw), w*h*4)
+        w,h = dimensions(1280,720)
+        base=panels["resources/arcade-SQUASHFS_PREPARING-1280x720.bgra"]
+        raw=dict(phase="PRELOADING",bytes_verified=8*1024**2,bytes_required=16*1024**2,
+                 bytes_total=64*1024**2,background_rate=0)
+        frame=panel_frame(base,w,h,raw)
+        self.assertEqual(len(frame),len(base))
+        self.assertNotEqual(frame,base)
+        y=h*7//10
+        x=(w-w*4//5)//2
+        self.assertEqual(frame[(y*w+x)*4:(y*w+x)*4+4],b"\x75\xc9\x29\xff")
+        self.assertEqual(frame[(y*w+x+w*3//5)*4:(y*w+x+w*3//5)*4+4],b"\x45\x45\x45\xff")
 
     def test_native_launcher_overlay_only_changes_launcher_and_receipt(self):
         import struct
@@ -84,7 +107,7 @@ class R29Package(unittest.TestCase):
             struct.pack_into("<Q",data,32,64)
             struct.pack_into("<HH",data,54,56,1)
             struct.pack_into("<I",data,64,1)
-            data.extend(b"R26_N23_NATIVE_ATTACH_V1 R26_N23_INTERNAL_STATE_V1")
+            data.extend(b"R26_N23_NATIVE_ATTACH_V1 R26_N23_INTERNAL_STATE_V1 R33_NATIVE_SQUASHFS_V1")
             launcher.write_bytes(data)
             with self.assertRaises(ValueError):
                 r29.replace_native_launcher(folder,records,registry,"ne",launcher,pkg.sha(launcher))

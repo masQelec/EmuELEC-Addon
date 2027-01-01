@@ -22,7 +22,7 @@ from splash_handoff import (FB_DEVICE, GET_VARIABLE, GET_FIXED, UNBLANK,
                             framebuffer_targets as panel_targets)
 from native_i18n import profile_language
 
-PHASES = {"VALIDATING", "CHECKING_CACHE", "FETCHING", "VERIFYING", "COMMITTING"}
+PHASES = {"VALIDATING", "CHECKING_CACHE", "FETCHING", "VERIFYING", "COMMITTING", "SQUASHFS_PREPARING"}
 
 MESSAGES = {
     "PREPARING_GAME": "Preparing game...",
@@ -45,13 +45,15 @@ MESSAGES = {
     "CACHE_PREPARATION_TIMEOUT": "Preparation timed out",
     "CACHE_IO_FAILED": "Read or write error",
     "FAILED": "Could not prepare game",
+    "USB_REQUIRED": "USB installation required",
+    "SQUASHFS_PREPARING": "Preparing Cloud game...",
 }
 
 # These labels become pre-rendered BGRA panels, not native ES translations.
 SPLASH_MESSAGES = {"handoff": "Starting EmulationStation...", "return": "Returning to Kodi..."}
 CANCEL_HINT = "ESC or SELECT to cancel"
 ERRORS = {"CACHE_ENOSPC", "CACHE_INTEGRITY_FAILED", "CACHE_PREPARATION_TIMEOUT",
-          "CACHE_IO_FAILED", "FAILED"}
+          "CACHE_IO_FAILED", "FAILED", "USB_REQUIRED"}
 INPUT = struct.Struct("@llHHi")
 
 
@@ -59,11 +61,50 @@ def dimensions(width, height):
     return width, height // 4
 
 
+# Numeric-only bitmap, no external process or font dependency during preload.
+_DIGITS = {
+    "0": ("111","101","101","101","111"), "1": ("010","110","010","010","111"),
+    "2": ("111","001","111","100","111"), "3": ("111","001","111","001","111"),
+    "4": ("101","101","111","001","001"), "5": ("111","100","111","001","111"),
+    "6": ("111","100","111","101","111"), "7": ("111","001","010","010","010"),
+    "8": ("111","101","111","101","111"), "9": ("111","101","111","001","111"),
+    "/": ("001","001","010","100","100"), ".": ("000","000","000","000","010"),
+    "M": ("101","111","111","101","101"), "i": ("010","000","010","010","010"),
+    "B": ("110","101","110","101","110"), " ": ("000",) * 5,
+}
+
+
+def squashfs_counts(frame, width, height, verified, required, color):
+    def mib(n):
+        tenth = n * 10 // (1024**2)
+        return f"{tenth // 10}.{tenth % 10}"
+    label = f"{mib(min(verified, required))} / {mib(required)} MiB"
+    scale = max(1, height // 45)
+    x = (width - len(label) * 4 * scale) // 2
+    if x < 0:
+        return
+    y = height // 6
+    for char in label:
+        for dy, row in enumerate(_DIGITS[char]):
+            for dx, bit in enumerate(row):
+                if bit == "1":
+                    for line in range(scale):
+                        offset = ((y + dy * scale + line) * width + x + dx * scale) * 4
+                        frame[offset:offset+scale*4] = color * scale
+        x += 4 * scale
+
+
 def panel_frame(image, width, height, progress, palette=None):
     if len(image) != width * height * 4:
         raise ValueError("Panel arcade inválido")
     from pause_theme import bgra, tint_panel
     mutable = tint_panel(image, palette) if palette else bytearray(image)
+    if progress is not None and "bytes_verified" in progress:
+        total = progress["bytes_required"]
+        if total is not None:
+            squashfs_counts(mutable, width, height, progress["bytes_verified"], total, b"\xff\xff\xff\xff")
+        progress = ({"bytes_total": total, "bytes_ready": min(progress["bytes_verified"], total),
+                     "bytes_inflight": 0} if total else None)
     if progress is not None and progress["bytes_total"]:
         done = progress["bytes_ready"] + progress["bytes_inflight"]
         track = width * 4 // 5
@@ -104,7 +145,10 @@ class Display:
             return
         if progress is not None:
             # Cloud negotiation is NG-only; local/USB NE needs no Cloud module.
-            from arcade_cache import validate_progress
+            if phase == "SQUASHFS_PREPARING":
+                from native_mixed import progress as validate_progress
+            else:
+                from arcade_cache import validate_progress
             progress = validate_progress(progress)
         key = (phase, progress)
         if key == self.last:

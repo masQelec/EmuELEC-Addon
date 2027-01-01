@@ -1317,3 +1317,20 @@ root socket requirement, zero failures. Restricted lab mount/build
 fixtures remain; full Ubuntu PASS is the package gate. No real NG/NE ZIP
 or physical performance evidence in this workspace; clients/production
 HOLD.
+
+## R33 (1.0.53) — experimental native SquashFS consumer
+
+[R33-SQUASHFS-CONSUMER.md](R33-SQUASHFS-CONSUMER.md): integrate Cloud
+bb38062's existing mixed native-squashfs/1 DM_VERITY contract. Exact
+grant/view and reservation, verified initial progress, pre-attach
+cancel, authenticated mount proof, existing ARM64 engine and attach gate,
+session release/reconcile including historical transport. Preserve R32
+incremental catalogue and save ownership. No Cloud cache or content
+validation duplicate. No image installation IPC invented.
+
+Directed integration 65 PASS, R29 39 PASS, R32 37 PASS, downloads
+154 tests/2 skipped, local SquashFS 9 PASS. Full lab 735 tests, 16 skipped,
+16 errors and one failure; identical failure/error names to R32-FIX5
+baseline, not a full pass. Ubuntu full regression and actual static
+ARM64 launcher/package still required. MASTER NG physical HOLD until
+joint gates, NE physical/clients/production HOLD.

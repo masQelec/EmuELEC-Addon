@@ -154,6 +154,7 @@ def clear(journal, reservation):
 
 
 class Session:
+    native_transport = "native-squashfs/1"
     def __init__(self, client, pinned, journal, *, navigation=None, engine_records=None):
         self.client = client
         self.pinned = pinned
@@ -264,10 +265,10 @@ class Session:
         def guard():
             return self.native_launch_guard(platform)
 
-        pinned = explicit_view(self.client, self.pinned, catalog, navigation, target)
+        pinned = explicit_view(self.client, self.pinned, catalog, navigation, target, self.native_transport)
         if pinned is None:
             return False
-        selection = Selection.bind(catalog, navigation, pinned, target, self.client.clock())
+        selection = Selection.bind(catalog, navigation, pinned, target, self.client.clock(), self.native_transport)
         try:
             runtime = getattr(platform, "native_runtime_snapshot", None)
             options = {"verified_runtime": runtime} if runtime is not None else {}
@@ -357,7 +358,7 @@ class Session:
                 return local_result
             return self.native_candidate.play_candidate(platform, report=report, cancelled=cancelled)
         selection = Selection.bind(self.native_catalog, self.navigation, self.native_pinned,
-                    (platform.root / "platform.txt").read_text().strip(), self.client.clock())
+                    (platform.root / "platform.txt").read_text().strip(), self.client.clock(), self.native_transport)
         runtime = getattr(platform, "native_runtime_snapshot", None)
         options = {"verified_runtime": runtime} if runtime is not None else {}
         candidate = CloudNativeSession.discover_candidate(platform.root, self.client, self.journal,

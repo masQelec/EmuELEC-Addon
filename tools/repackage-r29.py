@@ -12,7 +12,7 @@ import package as pkg
 import iconic_theme_final
 
 ROOT = "script.emuelec.masqelec"
-VERSION = "1.0.52"
+VERSION = "1.0.53"
 BASES = {
     "ng": ("1.0.36", "f2ef98d6670490338bb69c952be3accddd816392379001b091fa10f84399babc"),
     "ne": ("1.0.31", "191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc"),
@@ -65,7 +65,7 @@ def replace_native_launcher(out, records, registry, arch, path, digest):
     data = read_checked(path.absolute(), digest)
     static_arm64(data)
     if not all(marker in data for marker in (b"R26_N23_NATIVE_ATTACH_V1", b"R26_N23_INTERNAL_STATE_V1",
-                                             b"SQUASHFS_R01_LOCAL_DATA_V1")):
+                                             b"SQUASHFS_R01_LOCAL_DATA_V1", b"R33_NATIVE_SQUASHFS_V1")):
         raise ValueError("Launcher lacks native attach, internal-state or SquashFS data gates")
     pkg.install_data(out, records, LAUNCHER, data)
     (out / LAUNCHER).chmod(0o755)
@@ -75,6 +75,34 @@ def replace_native_launcher(out, records, registry, arch, path, digest):
         if name in registry["sha256"]:
             registry["sha256"][name] = records[name]
     return {LAUNCHER, RECEIPT}
+
+
+def squashfs_panels():
+    """Only R33 presentation additions; do not rebuild unrelated assets."""
+    import zlib
+    from arcade_progress import MESSAGES, CANCEL_HINT, dimensions
+    from native_i18n import ASSET_LANGUAGES, translator
+    for width, height in ((1280, 720), (1920, 1080)):
+        w, h = dimensions(width, height)
+        for language in sorted(ASSET_LANGUAGES):
+            translate = translator(language)
+            for phase in ("USB_REQUIRED", "SQUASHFS_PREPARING"):
+                panel = pkg.Image.new("RGBA", (w, h), (0, 0, 0, 255))
+                draw = pkg.ImageDraw.Draw(panel)
+                font = pkg.ImageFont.load_default(size=h // 7)
+                label = translate(MESSAGES[phase])
+                if draw.textlength(label, font=font) > w * 9 // 10:
+                    raise ValueError("R33 panel text too long")
+                draw.text((w // 2, h // 2), label, font=font, fill="white", anchor="mm")
+                if phase == "SQUASHFS_PREPARING":
+                    draw.text((w // 2, h * 9 // 10), translate(CANCEL_HINT),
+                              font=pkg.ImageFont.load_default(size=h // 12), fill="#aaaaaa", anchor="mm")
+                name = f"arcade-{phase}-{width}x{height}.bgra"
+                raw = panel.tobytes("raw", "BGRA")
+                if language == "es":
+                    yield "resources/" + name, raw
+                else:
+                    yield f"resources/locale/{language}/{name}.z", zlib.compress(raw, 6)
 
 
 def repackage(base, output, arch, frontend_build, es_source, theme_zip, *, native_launcher=None, native_launcher_sha256=None):
@@ -147,6 +175,10 @@ def repackage(base, output, arch, frontend_build, es_source, theme_zip, *, nativ
         registry["sha256"]["bin/emulationstation"] = records["bin/emulationstation"]
     if native_launcher is not None:
         changed.update(replace_native_launcher(out, records, registry, arch, native_launcher, native_launcher_sha256))
+        for name, data in squashfs_panels():
+            pkg.install_data(out, records, name, data)
+            (out / name).chmod(0o644)
+            changed.add(name)
     pkg.install_data(out, records, "engines.json", (json.dumps(registry, sort_keys=True) + "\n").encode())
     for name, data in (*locales.items(), *theme.items()):
         if name in original_engines:

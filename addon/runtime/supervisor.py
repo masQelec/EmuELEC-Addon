@@ -212,8 +212,9 @@ class Supervisor:
             # No intermediate journal write: keep both identifiers until local
             # cleanup and verification succeed, including after a lost response.
             if state.get("mixed_native") is not None:
-                from native_mixed import absent
-                absent(reservation)
+                from native_mixed import absent, journal_transport
+                absent(reservation, **({"transport": journal_transport(state)}
+                                      if state.get("mixed_native_transport") else {}))
             clear_handoff(reservation, historical=True)
             if self.platform.verify_boot_recovery(state.get("kodi_before")) != kodi:
                 raise RuntimeError("Kodi cambió durante la limpieza histórica")
@@ -225,7 +226,8 @@ class Supervisor:
                            cloud_retirement="historical_recovered", cloud_exit_failed=True,
                            error="Previous boot interrupted Gaming",
                            **({"mixed_cache": False} if state.get("mixed_cache") is True else {}),
-                           **({"mixed_native": None} if state.get("mixed_native") is not None else {}))
+                           **({"mixed_native": None} if state.get("mixed_native") is not None else {}),
+                           **({"mixed_native_transport": None} if state.get("mixed_native_transport") else {}))
 
     def retire_cloud(self):
         state = self.journal.state

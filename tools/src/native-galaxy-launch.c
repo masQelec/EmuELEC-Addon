@@ -26,8 +26,8 @@ static bool readonly_entry(const char *path, bool directory)
     return immutable(path, directory) && read_only(path);
 }
 
-/* LOCAL only. The supervisor already validated the full image and pinned
-   its data roots; independently verify the kernel filesystem/flags here. */
+/* Data-only policy for LOCAL or explicitly negotiated Cloud SquashFS.
+   The provider owns integrity; verify kernel filesystem/flags here. */
 static bool squashfs_data_entry(const char *path, bool directory, dev_t *device)
 {
     struct stat info;
@@ -41,15 +41,15 @@ static bool squashfs_data_entry(const char *path, bool directory, dev_t *device)
     return true;
 }
 
-static bool readonly_data(bool local)
+static bool readonly_data(bool local, bool squashfs)
 {
     dev_t data, embedded, marker;
-    if (local) {
+    if (local || squashfs) {
         struct statfs one, two, three;
         if (statfs("gamedata", &one) || statfs("embedded", &two)
             || statfs("gamedata/.prepared", &three))
             return false;
-        if ((unsigned long)one.f_type == 0x73717368UL
+        if (squashfs || (unsigned long)one.f_type == 0x73717368UL
             || (unsigned long)two.f_type == 0x73717368UL
             || (unsigned long)three.f_type == 0x73717368UL) {
             if (!squashfs_data_entry("gamedata", true, &data)
@@ -156,7 +156,14 @@ int main(int argc, char **argv)
     char self[PATH_MAX], revision[64], saves[PATH_MAX], shader[PATH_MAX], xdg[PATH_MAX + 32];
     ssize_t length = readlink("/proc/self/exe", self, sizeof(self) - 1);
     bool usb = argc == 3 && !strcmp(argv[2], "usb");
-    bool cloud = argc == 4 && !strcmp(argv[2], "cloud");
+    bool squashfs = argc == 5 && !strcmp(argv[2], "cloud-squashfs");
+    bool cloud = squashfs || (argc == 4 && !strcmp(argv[2], "cloud"));
+    char projection[PATH_MAX];
+    if (squashfs) {
+        if (strlen(argv[4]) != 32 || strspn(argv[4], "0123456789abcdef") != 32
+            || snprintf(projection, sizeof(projection), "/run/masqelec-j4-%s", argv[4]) >= (int)sizeof(projection))
+            return refuse("Native port: invalid SquashFS reservation");
+    }
     if ((argc != 2 && !usb && !cloud) || !lane_name(argv[1]) || length <= 0 ||
         (size_t)length == sizeof(self) - 1)
         return refuse("Native port: invalid launch request");
@@ -169,7 +176,7 @@ int main(int argc, char **argv)
         || !same_node(LIB "/libMali.so", LIB "/libGLESv2.so.2")
         || chdir(argv[1])
         || !readonly_entry("galaxy.aarch64", false) || noexec("galaxy.aarch64")
-        || !readonly_data(!usb && !cloud)
+        || !readonly_data(!usb && !cloud, squashfs)
         || !noexec("gamedata") || !noexec("embedded"))
         return refuse("Native port: sandbox or projection not accredited");
 
@@ -192,9 +199,12 @@ int main(int argc, char **argv)
             if (access(hidden[i], R_OK) == 0 || (errno != EACCES && errno != ENOENT))
                 return refuse("Native port: original Cloud/USB path not isolated");
         }
+        if (squashfs && (access(projection, R_OK) == 0 || (errno != EACCES && errno != ENOENT)))
+            return refuse("Native port: original SquashFS projection not isolated");
         if (!native_cloud_attach(argv[1]))
             return refuse("Native port: Cloud attach unconfirmed");
         fprintf(stderr, "R26_N23_NATIVE_ATTACH_V1\n");
+        if (squashfs) fprintf(stderr, "R33_NATIVE_SQUASHFS_V1\n");
     }
     FILE *marker = fopen("gamedata/.prepared", "re");
     if (!marker)

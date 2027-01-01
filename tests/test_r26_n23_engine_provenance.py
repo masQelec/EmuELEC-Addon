@@ -50,7 +50,7 @@ class Provenance(unittest.TestCase):
                 finally:
                     os.close(fd)
             tree.open.side_effect = opened
-            selection = SimpleNamespace(port_id=reg.GALAXY_ID, variant="RMGE01-r0-s1")
+            selection = SimpleNamespace(port_id=reg.GALAXY_ID, variant="RMGE01-r0-s1", transport="native-tree/1")
             for digest in (OBSERVED, "a"*64):
                 (root / "SHA256SUMS").write_text(f"{digest}  {rt.ENGINE}\n")
                 with patch.object(ns, "bundle", return_value=(tree, snap)) as bundle, patch("builtins.print") as log:

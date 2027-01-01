@@ -160,6 +160,7 @@ class Contract(unittest.TestCase):
         self.nav.native_binding = bind_catalog(self.nav,self.catalog)
         self.nav.authenticated_native = self.catalog
         session = Session(client,ordinary,self.journal(),navigation=self.nav,engine_records={})
+        session.native_transport = nm.EXTENSION
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root/"platform.txt").write_text("Amlogic-ng.arm")
@@ -212,6 +213,7 @@ class Contract(unittest.TestCase):
         gateway.native_catalog.return_value = self.catalog
         self.nav.bind_native(gateway)
         session = Session(client, ordinary, self.journal(), navigation=self.nav, engine_records={})
+        session.native_transport = nm.EXTENSION
         token = hashlib.sha256(self.selection.identity.encode()).hexdigest()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -260,6 +262,7 @@ class Contract(unittest.TestCase):
                 self.nav.authenticated_native = self.catalog
                 self.nav.native_admitted = None
                 session = Session(client, ordinary, self.journal(), navigation=self.nav, engine_records={})
+                session.native_transport = nm.EXTENSION
                 root = Path(tmp)
                 (root/"platform.txt").write_text("Amlogic-ng.arm")
                 (root/LAUNCHER).parent.mkdir()
@@ -311,6 +314,7 @@ class Contract(unittest.TestCase):
         self.nav.native_binding = bind_catalog(self.nav,self.catalog)
         self.nav.authenticated_native = self.catalog
         session = Session(client,ordinary,self.journal(),navigation=self.nav,engine_records={})
+        session.native_transport = nm.EXTENSION
         before = dict(session.tokens)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -372,7 +376,9 @@ class Contract(unittest.TestCase):
 
     def test_r32_deferred_remote_grant_at_selection_once(self):
         _, reply = self.g8c_view()
-        client = self.client([self.caps(), reply])
+        reply["extensions"] = nm.extensions(nm.SQUASHFS)
+        caps = dict(self.caps(), extensions=nm.extensions(nm.SQUASHFS), native_limits=nm.SQ_LIMITS)
+        client = self.client([caps, reply])
         with tempfile.TemporaryDirectory() as tmp:
             session, platform = self._deferred_fixture(Path(tmp), client)
             self.assertTrue(session.stage_native(platform))
@@ -382,6 +388,7 @@ class Contract(unittest.TestCase):
                  patch.object(native_session.NativeSession, "discover", return_value=None):
                 self.assertTrue(session.play(platform, "ports", self.game))
                 discover.assert_called_once()
+                self.assertEqual(discover.call_args.args[3].transport, nm.SQUASHFS)
             self.assertEqual(client.call.call_count, 2)
             self.assertEqual(self.nav.native_admitted, self.game)
             self.assertIsNone(self.nav.native_pending)
@@ -669,6 +676,165 @@ class Contract(unittest.TestCase):
         self.assertEqual(nm.preferred([rows[0],rows[3]])[key],("CLOUD","gc"))
         with self.assertRaises(ProtocolError):
             nm.preferred(rows+[rows[2]])
+
+
+    def squash_fixture(self):
+        from dataclasses import replace
+        self.selection = replace(self.selection, transport=nm.SQUASHFS)
+        progress = dict(phase="PRELOADING", bytes_verified=8, bytes_total=64,
+                        bytes_required=16, background_rate=0)
+        projection = dict(root=str(nm.projection_path(self.selection.reservation, nm.SQUASHFS)),
+                          mount_id=42, device="253:1", source="/dev/dm-1", integrity="DM_VERITY",
+                          readonly=True, noexec=True, nosuid=True, nodev=True)
+        def reply(result, **extra):
+            data = self.active(result) if result in {"PREPARED", "OFFERED", "RUNNING"} else self.reply(result)
+            data["extensions"] = nm.extensions(nm.SQUASHFS)
+            if result in {"PREPARING", "PREPARED", "OFFERED", "RUNNING"}:
+                data["progress"] = dict(progress, bytes_verified=8 if result == "PREPARING" else 16)
+            if result in {"OFFERED", "RUNNING"}:
+                data["native_projection"] = projection
+            return dict(data, **extra)
+        return reply, projection
+
+    def test_r33_exact_grant_no_silent_downgrade(self):
+        caps = dict(self.caps(), extensions=nm.extensions(nm.SQUASHFS), native_limits=nm.SQ_LIMITS)
+        self.assertTrue(nm.negotiate(self.client([caps]), nm.SQUASHFS))
+        self.assertFalse(nm.negotiate(self.client([self.caps()]), nm.SQUASHFS))
+        caps["native_limits"] = dict(nm.SQ_LIMITS, integrity=["FILE_SHA256"])
+        with self.assertRaises(ProtocolError):
+            nm.negotiate(self.client([caps]), nm.SQUASHFS)
+
+    def test_r33_prepare_progress_attach_release_without_full_image(self):
+        reply, _ = self.squash_fixture()
+        client = self.client([reply("PREPARING"), reply("PREPARED"), reply("OFFERED"),
+                              reply("RUNNING"), reply("RUNNING"), reply("RELEASED")])
+        j = self.journal()
+        r = nm.Reservation(client, j, self.selection)
+        self.assertEqual(r.prepare(), "PREPARING")
+        self.assertEqual(j.state["mixed_native_transport"], nm.SQUASHFS)
+        self.assertEqual(r.progress["bytes_verified"], 8)
+        self.assertEqual(r.poll_preparation(), "PREPARED")
+        self.assertLess(r.progress["bytes_verified"], r.progress["bytes_total"])
+        self.assertEqual(r.handoff().transport, nm.SQUASHFS)
+        r.attach(Mock())
+        r.check_running(Mock())
+        with patch("gaming_session.exited"), patch.object(nm, "absent") as absent, patch("gaming_session.clear_handoff"):
+            r.retire(Mock(), operation="release")
+        absent.assert_called_once_with(self.selection.reservation, transport=nm.SQUASHFS)
+        self.assertIsNone(j.state["mixed_native_transport"])
+        for call in client.call.call_args_list:
+            self.assertEqual(call.kwargs, dict(extensions=nm.extensions(nm.SQUASHFS), **self.selection.fields))
+
+    def test_r33_lost_prepare_reply_uses_exact_status(self):
+        reply, _ = self.squash_fixture()
+        client = self.client([ProtocolError("lost",code="DISPATCH_UNCERTAIN"), reply("PREPARING")])
+        j = self.journal()
+        r = nm.Reservation(client, j, self.selection)
+        self.assertEqual(r.prepare(), "PREPARING")
+        self.assertEqual([x.args[0] for x in client.call.call_args_list], ["prepare", "status"])
+        self.assertEqual(client.call.call_args_list[0].kwargs, client.call.call_args_list[1].kwargs)
+
+    def test_r33_usb_required_and_cancel_before_attach(self):
+        reply, _ = self.squash_fixture()
+        for ready in (False, True):
+            with self.subTest(ready=ready):
+                responses = ([reply("PREPARED"), reply("OFFERED"), reply("CANCELLED")]
+                             if ready else [reply("CANCELLED", reason="USB_REQUIRED"),
+                                            reply("CANCELLED", reason="USB_REQUIRED")])
+                client = self.client(responses)
+                j = self.journal()
+                r = nm.Reservation(client, j, self.selection)
+                r.prepare()
+                if ready:
+                    r.handoff()
+                else:
+                    self.assertEqual(r.reason, "USB_REQUIRED")
+                with patch("gaming_session.exited"), patch.object(nm,"absent"), patch("gaming_session.clear_handoff"):
+                    r.retire(Mock(), operation="cancel")
+                self.assertIsNone(j.state["mixed_reservation"])
+                self.assertEqual(client.call.call_args.args[0], "cancel")
+
+    def test_r33_mount_proof_alias_and_rw_superblock(self):
+        _, projection = self.squash_fixture()
+        offer = nm.Offer.validate(projection, self.selection)
+        path = projection["root"]
+        row = f"42 1 253:1 / {path} ro,nosuid,nodev,noexec - squashfs /dev/dm-1 ro"
+        raw = "1 0 0:1 / / rw - ext4 root rw\n" + row
+        self.assertEqual(offer.verify_mount(nm.parse_mounts(raw)).fs, "squashfs")
+        for bad in (raw[:-2]+"rw", raw.replace("253:1", "253:2"),
+                    raw+"\n43 1 253:1 / /other ro - squashfs /dev/dm-1 ro",
+                    raw+"\n43 42 0:5 / "+path+"/embedded ro - tmpfs tmpfs ro",
+                    raw.replace("noexec", "exec")):
+            with self.assertRaises(ProtocolError):
+                offer.verify_mount(nm.parse_mounts(bad))
+
+    def test_r33_recovery_does_not_downgrade(self):
+        reply, _ = self.squash_fixture()
+        client = self.client([reply("RELEASED")])
+        j = self.journal()
+        j.state.update(mixed_reservation=self.selection.reservation,
+                       mixed_native=self.selection.fields, mixed_native_transport=nm.SQUASHFS)
+        with patch("gaming_session.exited"), patch.object(nm,"absent"), patch("gaming_session.clear_handoff"):
+            nm.recover(client, j, Mock())
+        client.call.assert_called_once_with("reconcile", extensions=nm.extensions(nm.SQUASHFS),
+                                            **self.selection.fields)
+        self.assertIsNone(j.state["mixed_native_transport"])
+
+    def test_r33_play_candidate_progressive_and_usb_required(self):
+        reply, _ = self.squash_fixture()
+        for usb_required in (False, True):
+            with self.subTest(usb_required=usb_required), tempfile.TemporaryDirectory() as work:
+                root = Path(work)
+                lane = root/"lane"
+                lane.mkdir()
+                responses = ([reply("PREPARING"), reply("CANCELLED", reason="USB_REQUIRED"),
+                              reply("CANCELLED", reason="USB_REQUIRED")] if usb_required else
+                             [reply("PREPARING"), reply("PREPARED"), reply("OFFERED"),
+                              reply("RUNNING"), reply("RELEASED")])
+                client = self.client(responses)
+                j = self.journal()
+                platform = Mock(root=root)
+                platform.kodi_state.return_value = "stopped"
+                platform.unit_status.side_effect = lambda unit: ("active","456") if unit == native_session.FRONTEND else ("inactive","0")
+                platform.property.return_value = "success"
+                candidate = native_session.CloudNativeSession(client, j, self.selection, (Mock(root=root), {}),
+                                     admission_guard=lambda: True, enabled=True)
+                @contextmanager
+                def projection(*args):
+                    yield lane, ["fixture bind"], Mock()
+                @contextmanager
+                def listener():
+                    yield Mock()
+                report = Mock()
+                with patch.object(candidate,"verify_launcher"), patch.object(candidate,"start_native") as start, \
+                     patch.object(native_session,"cloud_projection",side_effect=projection), \
+                     patch.object(native_session.socket,"socket",side_effect=lambda *_:listener()), \
+                     patch.object(Path,"chmod"), patch.object(native_session.time,"sleep"), \
+                     patch("gaming_session.accept_attachment",side_effect=lambda p,l,a:a()), \
+                     patch.object(nm,"absent"), patch("gaming_session.clear_handoff"):
+                    self.assertEqual(candidate.play_candidate(platform,report=report), not usb_required)
+                self.assertEqual(report.call_args_list[0].args[0], "VALIDATING")
+                self.assertTrue(any(c.args[0]=="SQUASHFS_PREPARING" for c in report.call_args_list))
+                if usb_required:
+                    start.assert_not_called()
+                    report.assert_called_with("USB_REQUIRED")
+                else:
+                    start.assert_called_once_with(platform,lane,["fixture bind"],cloud_variant=VARIANT,
+                                                  squashfs_reservation=self.selection.reservation)
+                self.assertIsNone(j.state["mixed_reservation"])
+
+    def test_r33_progress_can_be_unknown_but_cannot_overstate_preload(self):
+        raw = dict(phase="VALIDATING", bytes_total=64, bytes_required=None,
+                   bytes_verified=0, background_rate=0)
+        self.assertEqual(nm.progress(raw), raw)
+        with self.assertRaises(ProtocolError):
+            nm.progress(dict(raw, bytes_verified=1))
+        reply, _ = self.squash_fixture()
+        bad = reply("PREPARED")
+        bad["progress"]["bytes_verified"] = 8
+        r = nm.Reservation(self.client([bad]), self.journal(), self.selection)
+        with self.assertRaises(ProtocolError):
+            r.prepare()
 
 
 class LauncherProbe(unittest.TestCase):
