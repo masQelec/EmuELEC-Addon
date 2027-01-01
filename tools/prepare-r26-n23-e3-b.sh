@@ -21,7 +21,7 @@ bash tools/sdk/validate-native.sh --selected
 sdk_require_packaging
 G="${GITHUB_ROOT:-$HOME/GitHub}"
 ES="${ES_SOURCE:-$G/emuelec-lab/build/r13-es}"
-FRONT="${FRONTEND_BUILD:-$G/emuelec-artifacts/r26-n23-e3-a2-20261230-151212/frontend}"
+FRONT="${FRONTEND_BUILD:?R34 frontend build parent with current patch receipts}"
 THEME="${ICONIC_THEME:-$HOME/Downloads/EmuELEC-Themes/iconic-es.zip}"
 NG="${NG_BASE:-$G/emuelec-artifacts/r28-fix-1.0.36-20261228-190608/ng/script.emuelec.masqelec-1.0.36.zip}"
 # NE base is intentionally explicit: do not select an arbitrary ZIP.
@@ -38,8 +38,7 @@ sdk_run_host "$HOST_PYTHON" -m unittest discover -s tests > "$OUT/regression.log
 tail -n 5 "$OUT/regression.log"
 printf '%s  %s\n' \
  f2ef98d6670490338bb69c952be3accddd816392379001b091fa10f84399babc "$NG" \
- 1981933f1233fee71a9e3e3bbbf164f5455ef6f9742e2d0e34953126cb97eebb "$THEME" \
- 6212a5870c194a47c42452c3963388b5e4e1201f6ee34fdf17bad8c2cc200967 "$FRONT/ng/emulationstation" | sha256sum -c -
+ 1981933f1233fee71a9e3e3bbbf164f5455ef6f9742e2d0e34953126cb97eebb "$THEME" | sha256sum -c -
 # Independently verify the fixed engine against the historical ZIP before
 # launcher reuse/build and repackage. No file is extracted by this probe.
 sdk_run_host "$HOST_PYTHON" tools/audit-native-engine.py 1.0.36 "$NG" | tee "$OUT/native-engine-provenance.log"
@@ -50,16 +49,15 @@ LSHA=$(sha256sum "$OUT/native-galaxy-launch" | cut -d' ' -f1)
 sdk_run_host "$HOST_PYTHON" tools/repackage-r29.py ng "$NG" "$OUT/ng" --frontend-build "$FRONT/ng" \
  --es-source "$ES" --iconic-theme "$THEME" --native-launcher "$OUT/native-galaxy-launch" \
  --native-launcher-sha256 "$LSHA"
-unzip -tq "$OUT/ng/script.emuelec.masqelec-1.0.55.zip"
-sha256sum "$OUT/ng/script.emuelec.masqelec-1.0.55.zip"
+unzip -tq "$OUT/ng/script.emuelec.masqelec-1.0.56.zip"
+sha256sum "$OUT/ng/script.emuelec.masqelec-1.0.56.zip"
 if [[ -n "${NE_BASE:-}" ]]; then
     printf '%s  %s\n' \
-      191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc "$NE_BASE" \
-      20175555bde3c99ad9b021ed20dc7cf42fd743856301ba32a2a20a10e4c363c9 "$FRONT/ne/emulationstation" | sha256sum -c -
+      191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc "$NE_BASE" | sha256sum -c -
     sdk_run_host "$HOST_PYTHON" tools/repackage-r29.py ne "$NE_BASE" "$OUT/ne" --frontend-build "$FRONT/ne" \
      --es-source "$ES" --iconic-theme "$THEME"
-    unzip -tq "$OUT/ne/script.emuelec.masqelec-1.0.55.zip"
-    sha256sum "$OUT/ne/script.emuelec.masqelec-1.0.55.zip"
+    unzip -tq "$OUT/ne/script.emuelec.masqelec-1.0.56.zip"
+    sha256sum "$OUT/ne/script.emuelec.masqelec-1.0.56.zip"
 else
     echo "E3B_NE_PACKAGE=PENDING_EXPLICIT_BASE"
 fi

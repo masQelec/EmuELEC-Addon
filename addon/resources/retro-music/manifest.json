@@ -1,0 +1,42 @@
+{
+  "origin": "Original Sound-generated instrumentals, edited for EmuELEC",
+  "schema": 1,
+  "tracks": {
+    "16bit/Arcade Breeze.ogg": {
+      "bytes": 96042,
+      "sha256": "5af31eccf89fd926e8371947d333a0fd993c43a6b4ddc9b239fdae3a5bef082b"
+    },
+    "16bit/Golden Pixels.ogg": {
+      "bytes": 95089,
+      "sha256": "8bcd835afa48e60d2a4b52f330b46f474ae7fed8ba04dd5aa1e559606ece0d77"
+    },
+    "16bit/Neon Speedway.ogg": {
+      "bytes": 92106,
+      "sha256": "7ff687a2aa34e347e676a1443ad9567117afdfa6ae5fb8437e2a70c888bbd197"
+    },
+    "32bit/Dream Circuit.ogg": {
+      "bytes": 83304,
+      "sha256": "b8a87b7929d9886af2e682f2bb1adf3a5f7b4f5b5f61e09e92f1667d237135d4"
+    },
+    "32bit/Midnight Memory.ogg": {
+      "bytes": 57634,
+      "sha256": "fe5d0f18901d1546dd5b4bf3ea1bc525dac729325a5b2812eb1302216cda2d2e"
+    },
+    "32bit/Quartz City.ogg": {
+      "bytes": 82065,
+      "sha256": "6ab4d81be10615b321697688cbaa3a3745da12dfb1a50835333572f70fcd0ae0"
+    },
+    "8bit/Pixel Sunrise.ogg": {
+      "bytes": 89814,
+      "sha256": "f087cb495e92139d4478dbefa5c56337631780525feb46377daebdab2e1d3d26"
+    },
+    "8bit/Pocket Circuit.ogg": {
+      "bytes": 86813,
+      "sha256": "6eef09db394ce57ae403e4d9ef1ac6950aad168c70b14cf7b229934206e5f4f1"
+    },
+    "8bit/Star Cartridge.ogg": {
+      "bytes": 88829,
+      "sha256": "4ae7ec18f698c1c21530e0c7dba8feff3491b97b3e7f09f0695f6f3e7d24d057"
+    }
+  }
+}

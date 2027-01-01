@@ -61,7 +61,7 @@ class Premium(unittest.TestCase):
         self.assertNotIn("PremiumMenu::iconFor(iconName, label)", additions)
 
     def test_premium_assets_and_labels(self):
-        self.assertEqual(FRONTEND_PATCHES[-4],PATCH)
+        self.assertEqual(FRONTEND_PATCHES[-5],PATCH)
         patch=(ROOT/"tools/src"/PATCH).read_text()
         additions="\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
         assets=ROOT/"addon/bin/resources/masqelec-menu"

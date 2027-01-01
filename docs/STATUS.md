@@ -1364,3 +1364,12 @@ identical error/failure identifiers to the 739-test FIX1 baseline (no new
 failures). Nine added tests passed; native mixed 43 PASS, IPC 15 tests
 (7 PASS, 8 skipped due to root socket requirement). Full Ubuntu PASS and
 actual binary ZIP remain required before physical testing.
+
+## R34 1.0.56 – native history and retro audio (source candidate)
+
+- Managed .game ports now participate in EmulationStation automatic collections
+  while retaining scraper PLATFORM_IGNORE. Persistent identity/history unchanged.
+- Only the two requested audio rows are hidden in addon mode; default firmware
+  Kodi navigation sounds, favorites and three compact original retro playlists.
+- A fresh frontend build receipt is required. See [R34](R34-HISTORY-AUDIO.md).
+- MASTER NG compilation/physical checks pending; NE physical and production HOLD.

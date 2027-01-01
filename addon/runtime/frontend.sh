@@ -64,6 +64,7 @@ if [ "$mode" = --diagnostic ] &&
 fi
 export MASQELEC_LAUNCHER="$root/runtime/retro-kodi-launch"
 export LD_LIBRARY_PATH="$root/lib"
+export MASQELEC_RETRO_MUSIC="$root/resources/retro-music"
 export VLC_PLUGIN_PATH="$root/lib/vlc/plugins"
 export PATH="$root/runtime:/usr/bin:/bin"
 mkdir -p "$state/.emulationstation" "$state/saves" "$state/states" \

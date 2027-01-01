@@ -1,0 +1,316 @@
+diff --git a/es-app/src/CollectionSystemManager.cpp b/es-app/src/CollectionSystemManager.cpp
+--- a/es-app/src/CollectionSystemManager.cpp
++++ b/es-app/src/CollectionSystemManager.cpp
+@@ -1,4 +1,5 @@
+ #include "CollectionSystemManager.h"
++#include <cstdlib>
+ 
+ #include "guis/GuiInfoPopup.h"
+ #include "utils/FileSystemUtil.h"
+@@ -970,7 +971,10 @@
+ 		if (!hiddenSystemsShowGames && std::find(hiddenSystems.cbegin(), hiddenSystems.cend(), system->getName()) != hiddenSystems.cend())
+ 			continue;
+ 
+-		if (system->hasPlatformId(PlatformIds::PLATFORM_IGNORE) || system->hasPlatformId(PlatformIds::IMAGEVIEWER))
++		// Managed ports retain PLATFORM_IGNORE for scraper isolation, not collections.
++        if ((system->hasPlatformId(PlatformIds::PLATFORM_IGNORE)
++             && !(std::getenv("MASQELEC_KODIELEC_MODE") && system->getName() == "ports"))
++            || system->hasPlatformId(PlatformIds::IMAGEVIEWER))
+ 			continue;
+ 
+ 		bool isArcade = system->hasPlatformId(PlatformIds::ARCADE);
+@@ -1487,7 +1491,9 @@
+ 	// we exclude non-game files from collections (i.e. "kodi", entries from non-game systems)
+ 	// if/when there are more in the future, maybe this can be a more complex method, with a proper list
+ 	// but for now a simple string comparison is more performant
+-	if (file->getName() != "kodi" && file->getSystem()->isGameSystem() && !file->getSystem()->hasPlatformId(PlatformIds::PLATFORM_IGNORE))
++	if (file->getName() != "kodi" && file->getSystem()->isGameSystem() && (!file->getSystem()->hasPlatformId(PlatformIds::PLATFORM_IGNORE)
++            || (std::getenv("MASQELEC_KODIELEC_MODE") && file->getSystem()->getName() == "ports"
++                && Utils::FileSystem::getExtension(file->getFileName()) == ".game")))
+ 		return true;
+ 
+ 	return false;
+diff --git a/es-app/src/guis/GuiFavoriteMusicSelector.cpp b/es-app/src/guis/GuiFavoriteMusicSelector.cpp
+--- a/es-app/src/guis/GuiFavoriteMusicSelector.cpp
++++ b/es-app/src/guis/GuiFavoriteMusicSelector.cpp
+@@ -9,12 +9,14 @@
+ #include "renderers/Renderer.h"
+ #include <set>
+ #include <algorithm>
++#include <cstdlib>
+ 
+ GuiFavoriteMusicSelector::GuiFavoriteMusicSelector(Window* window) : GuiComponent(window)
+ {
+     auto s = new GuiSettings(window, _("FAVORITE SONGS"));
+     s->setCloseButton("select"); 
+     
++    std::set<std::string> scannedSongs;
+     std::function<void(const std::string&)> scan = [&](const std::string& path) {
+         if (!Utils::FileSystem::exists(path)) return;
+         for (auto& file : Utils::FileSystem::getDirContent(path, false)) {
+@@ -25,12 +27,13 @@
+                 if (lastDot != std::string::npos) {
+                     fileName = fileName.substr(0, lastDot);
+                 }
+-                mFiles.emplace_back(file, fileName);
++                if (scannedSongs.insert(file).second) mFiles.emplace_back(file, fileName);
+             }
+         }
+     };
+     if (!Paths::getUserMusicPath().empty()) scan(Paths::getUserMusicPath());
+     if (!Paths::getMusicPath().empty()) scan(Paths::getMusicPath());
++    if (const char* bundled = std::getenv("MASQELEC_RETRO_MUSIC")) scan(bundled);
+     std::sort(mFiles.begin(), mFiles.end(), [](auto& a, auto& b) { return a.second < b.second; });
+     
+     std::set<std::string> fav; 
+diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -5385,7 +5385,11 @@
+ 	s->addSwitch(_("FRONTEND MUSIC"), "audio.bgmusic", true, []
+ 	{
+ 		if (Settings::getInstance()->getBool("audio.bgmusic"))
+-			AudioManager::getInstance()->playRandomMusic();
++		{
++			if (std::getenv("MASQELEC_KODIELEC_MODE"))
++				AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true);
++			else AudioManager::getInstance()->playRandomMusic();
++		}
+ 		else
+ 			AudioManager::getInstance()->stopMusic();
+ 	});
+@@ -5401,7 +5405,8 @@
+ 	});
+ 
+ 	if (std::getenv("MASQELEC_KODIELEC_MODE")) s->addGroup(_("MUSIC SOURCES"));
+-	s->addSwitch(_("ONLY PLAY SYSTEM-SPECIFIC MUSIC FOLDER"), "audio.persystem", true, [] { AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true); } );
++	if (!std::getenv("MASQELEC_KODIELEC_MODE"))
++		s->addSwitch(_("ONLY PLAY SYSTEM-SPECIFIC MUSIC FOLDER"), "audio.persystem", true, [] { AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true); } );
+ 	s->addSwitch(_("PLAY SYSTEM-SPECIFIC MUSIC"), "audio.thememusics", true, [] { AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true); });	
+ 	s->addSwitch(_("LOWER MUSIC WHEN PLAYING VIDEO"), "VideoLowersMusic", true);
+ 
+@@ -5429,9 +5434,14 @@
+         {
+             useFavorite = false;
+         }
++        bool changed = useFavorite != Settings::getInstance()->getBool("audio.useFavoriteMusic");
+         Settings::getInstance()->setBool("audio.useFavoriteMusic", useFavorite);
+         Settings::getInstance()->saveFile();
+-        AudioManager::getInstance()->playRandomMusic(useFavorite);
++        if (std::getenv("MASQELEC_KODIELEC_MODE"))
++        {
++            if (changed) AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true);
++        }
++        else AudioManager::getInstance()->playRandomMusic(useFavorite);
+     });
+ 
+     s->addEntry(_("SELECTION OF FAVORITE SONGS"), true, [this] {
+@@ -5441,7 +5451,8 @@
+ 	s->addGroup(_("SOUNDS"));
+ 
+ #ifdef _ENABLEEMUELEC
+-	s->addFileBrowser(_("CUSTOM MENU SCROLL SOUND"), "ee_menuscrollsound", GuiFileBrowser::AUDIO); 
++	if (!std::getenv("MASQELEC_KODIELEC_MODE"))
++		s->addFileBrowser(_("CUSTOM MENU SCROLL SOUND"), "ee_menuscrollsound", GuiFileBrowser::AUDIO); 
+ #endif
+ 	s->addSwitch(_("ENABLE NAVIGATION SOUNDS"), "EnableSounds", true, []
+ 	{
+diff --git a/es-core/src/AudioManager.cpp b/es-core/src/AudioManager.cpp
+--- a/es-core/src/AudioManager.cpp
++++ b/es-core/src/AudioManager.cpp
+@@ -14,6 +14,8 @@
+ #include "Paths.h"
+ 
+ #include <fstream>
++#include <cstdlib>
++#include <algorithm>
+ #include <sstream>
+ #include <vector>
+ #include <string>
+@@ -168,7 +170,7 @@
+ 	if (!Utils::FileSystem::isDirectory(path))
+ 		return;
+ 
+-	bool anySystem = !Settings::getInstance()->getBool("audio.persystem");
++	bool anySystem = std::getenv("MASQELEC_KODIELEC_MODE") || !Settings::getInstance()->getBool("audio.persystem");
+ 
+ 	auto dirContent = Utils::FileSystem::getDirContent(path);
+ 	for (auto it = dirContent.cbegin(); it != dirContent.cend(); ++it)
+@@ -238,6 +240,15 @@
+         else
+         {
+             // Normal favorite playback logic
++            if (std::getenv("MASQELEC_KODIELEC_MODE") && favorites.size() > 1)
++            {
++                auto alternatives = favorites;
++                alternatives.erase(std::remove_if(alternatives.begin(), alternatives.end(),
++                    [&](const std::pair<std::string, std::string>& f) {
++                        return f.first == mCurrentMusicPath;
++                    }), alternatives.end());
++                if (!alternatives.empty()) favorites.swap(alternatives);
++            }
+             int randomIndex = Randomizer::random(favorites.size());
+             std::string chosenSongPath = favorites[randomIndex].first;
+ 
+@@ -269,10 +280,27 @@
+         getMusicIn(Paths::getUserEmulationStationPath() + "/music", musics);
+ 
+     if (musics.empty())
++        if (const char* bundled = std::getenv("MASQELEC_RETRO_MUSIC"))
++            getMusicIn(bundled, musics);
++    if (musics.empty())
+         return;
+ 
++    if (std::getenv("MASQELEC_KODIELEC_MODE"))
++    {
++        // Bound selection even when the previous system filled the history.
++        auto fresh = musics;
++        fresh.erase(std::remove_if(fresh.begin(), fresh.end(), [&](const std::string& song) {
++            return song == mCurrentMusicPath || songWasPlayedRecently(song);
++        }), fresh.end());
++        if (fresh.empty())
++        {
++            fresh = musics;
++            fresh.erase(std::remove(fresh.begin(), fresh.end(), mCurrentMusicPath), fresh.end());
++        }
++        if (!fresh.empty()) musics.swap(fresh);
++    }
+     int randomIndex = Randomizer::random(musics.size());
+-    while (songWasPlayedRecently(musics.at(randomIndex)))
++    while (!std::getenv("MASQELEC_KODIELEC_MODE") && songWasPlayedRecently(musics.at(randomIndex)))
+     {
+         LOG(LogDebug) << "Music "" << musics.at(randomIndex) << "" was played recently, trying again";
+         randomIndex = Randomizer::random(musics.size());
+@@ -541,11 +569,49 @@
+ 	if (!force && mSystemName == theme->getSystemThemeFolder())
+ 		return;
+ 
++	const std::string previousDirectory = mCurrentThemeMusicDirectory;
+ 	mSystemName = theme->getSystemThemeFolder();
+ 	mCurrentThemeMusicDirectory = "";
+ 
+ 	if (!Settings::BackgroundMusic())
+ 		return;
++
++    if (std::getenv("MASQELEC_KODIELEC_MODE"))
++    {
++        // Keep favorites independent of system changes. A forced setting
++        // change can restart, but browsing within a system does not.
++        mPlayingSystemThemeSong.clear();
++        if (Settings::getInstance()->getBool("audio.useFavoriteMusic"))
++        {
++            playRandomMusic(!force);
++            return;
++        }
++        if (Settings::getInstance()->getBool("audio.thememusics"))
++        {
++            // Path components are fixed; never turn a theme identifier into
++            // an unchecked filesystem path.
++            const std::string systems8 = "|nes|famicom|fds|gb|gbc|mastersystem|gamegear|sg1000|atari2600|atari7800|";
++            const std::string systems16 = "|snes|sfc|megadrive|genesis|segacd|32x|gba|pcengine|pcenginecd|neogeo|fbneo|mame|mame2010|";
++            const std::string name = "|" + mSystemName + "|";
++            const char* family = systems8.find(name) != std::string::npos ? "8bit"
++                : systems16.find(name) != std::string::npos ? "16bit" : "32bit";
++            if (const char* bundled = std::getenv("MASQELEC_RETRO_MUSIC"))
++                mCurrentThemeMusicDirectory = std::string(bundled) + "/" + family;
++            // Keep an explicitly configured user's own per-system folder.
++            if (!mSystemName.empty() && mSystemName.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos)
++            {
++                const std::string userMusic = Paths::getUserMusicPath();
++                const std::string custom = userMusic.empty() ? "" : userMusic + "/" + mSystemName;
++                std::vector<std::string> available;
++                getMusicIn(custom, available);
++                if (!available.empty()) mCurrentThemeMusicDirectory = custom;
++            }
++            playRandomMusic(!force && previousDirectory == mCurrentThemeMusicDirectory);
++        }
++        else
++            playRandomMusic(!force);
++        return;
++    }
+ 
+ 	const ThemeData::ThemeElement* elem = theme->getElement("system", "directory", "sound");
+ 
+diff --git a/es-core/src/Sound.cpp b/es-core/src/Sound.cpp
+--- a/es-core/src/Sound.cpp
++++ b/es-core/src/Sound.cpp
+@@ -1,4 +1,5 @@
+ #include "Sound.h"
++#include <cstdlib>
+ 
+ #include "AudioManager.h"
+ #include "Log.h"
+@@ -29,7 +30,14 @@
+ 
+ std::shared_ptr<Sound> Sound::getFromTheme(const std::shared_ptr<ThemeData>& theme, const std::string& view, const std::string& element)
+ {
+-	LOG(LogInfo) << " req sound [" << view << "." << element << "]";
++	if (std::getenv("MASQELEC_KODIELEC_MODE"))
++    {
++        const std::string base = "/usr/share/kodi/addons/resource.uisounds.kodi/resources/";
++        if (element == "scrollSound") return get(base + "cursor.wav");
++        if (element == "launchSound" || element == "selectSound") return get(base + "click.wav");
++        if (element == "backSound") return get(base + "back.wav");
++    }
++    LOG(LogInfo) << " req sound [" << view << "." << element << "]";
+ 
+ 	const ThemeData::ThemeElement* elem = theme->getElement(view, element, "sound");
+ 	if (!elem || !elem->has("path"))
+@@ -67,10 +75,12 @@
+ 	if (mPath.empty() || !Utils::FileSystem::exists(mPath))
+ 		return;
+ 
+-	if (!Settings::getInstance()->getBool("EnableSounds"))
+-		return;
++	if (!Settings::getInstance()->getBool("EnableSounds") &&
++        !(std::getenv("MASQELEC_KODIELEC_MODE") &&
++          mPath.find("/usr/share/kodi/addons/resource.uisounds.kodi/resources/") == 0))
++        return;
+ 
+-	//load wav file via SDL
++    //load wav file via SDL
+ 	mSampleData = Mix_LoadWAV(mPath.c_str());
+ 	if (mSampleData == nullptr)
+ 	{
+diff --git a/es-core/src/components/ComponentList.cpp b/es-core/src/components/ComponentList.cpp
+--- a/es-core/src/components/ComponentList.cpp
++++ b/es-core/src/components/ComponentList.cpp
+@@ -1,4 +1,5 @@
+ #include "components/ComponentList.h"
++#include <cstdlib>
+ #include "components/PremiumMenu.h"
+ #include "LocaleES.h"
+ #include "TextToSpeech.h"
+@@ -14,6 +15,8 @@
+ #include "SystemConf.h"
+ 
+ static std::string getMenuNavSoundPath() {
++    if (std::getenv("MASQELEC_KODIELEC_MODE"))
++        return "/usr/share/kodi/addons/resource.uisounds.kodi/resources/cursor.wav";
+ 	
+ 	auto scrollSoundfile = SystemConf::getInstance()->get("ee_menuscrollsound");
+ 	
+diff --git a/es-core/src/components/TextListComponent.h b/es-core/src/components/TextListComponent.h
+--- a/es-core/src/components/TextListComponent.h
++++ b/es-core/src/components/TextListComponent.h
+@@ -10,6 +10,7 @@
+ #include <memory>
+ #include <functional>
+ #include <algorithm>
++#include <cstdlib>
+ #include "components/ScrollbarComponent.h"
+ #include "Settings.h"
+ #include "Window.h"
+@@ -133,7 +134,11 @@
+ 	Delegate<ILongMouseClickEvent> longMouseClick;
+ 
+ protected:
+-	virtual void onScroll(int /*amt*/) { if (!mScrollSound.empty()) Sound::get(mScrollSound)->play(); }
++	virtual void onScroll(int /*amt*/) {
++        if (std::getenv("MASQELEC_KODIELEC_MODE"))
++            Sound::get("/usr/share/kodi/addons/resource.uisounds.kodi/resources/cursor.wav")->play();
++        else if (!mScrollSound.empty()) Sound::get(mScrollSound)->play();
++    }
+ 	virtual void onCursorChanged(const CursorState& state);
+ 
+ private:
