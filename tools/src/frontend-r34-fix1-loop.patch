@@ -1,0 +1,433 @@
+diff --git a/es-app/src/guis/GuiFavoriteMusicSelector.cpp b/es-app/src/guis/GuiFavoriteMusicSelector.cpp
+--- a/es-app/src/guis/GuiFavoriteMusicSelector.cpp
++++ b/es-app/src/guis/GuiFavoriteMusicSelector.cpp
+@@ -4,6 +4,7 @@
+ #include "Window.h"
+ #include "Paths.h"
+ #include "FavoriteMusicManager.h"
++#include "AudioManager.h"
+ #include "utils/FileSystemUtil.h"
+ #include "LocaleES.h"
+ #include "renderers/Renderer.h"
+@@ -73,6 +74,7 @@
+     std::set<std::string> currentFavPaths;
+     for (auto& fav : currentFavorites) currentFavPaths.insert(fav.first);
+     
++    bool changed = false;
+     for (size_t i = 0; i < mFiles.size() && i < mSwitches.size(); i++)
+     {
+         std::string filePath = mFiles[i].first;
+@@ -81,12 +83,14 @@
+         bool isInFavorites = currentFavPaths.count(filePath) > 0;
+         
+         if (isChecked && !isInFavorites) {
+-            FavoriteMusicManager::getInstance().saveSongToFavorites(filePath, fileName, mWindow);
++            changed = FavoriteMusicManager::getInstance().saveSongToFavorites(filePath, fileName, mWindow) || changed;
+         }
+         else if (!isChecked && isInFavorites) {
+-            FavoriteMusicManager::getInstance().removeSongFromFavorites(filePath, fileName, mWindow);
++            changed = FavoriteMusicManager::getInstance().removeSongFromFavorites(filePath, fileName, mWindow) || changed;
+         }
+     }
++    if (changed && std::getenv("MASQELEC_KODIELEC_MODE"))
++        AudioManager::getInstance()->playRandomMusic();
+ }
+ 
+ void GuiFavoriteMusicSelector::openSelectFavoriteSongs(Window* window, bool, bool) { 
+diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -5385,11 +5385,7 @@
+ 	s->addSwitch(_("FRONTEND MUSIC"), "audio.bgmusic", true, []
+ 	{
+ 		if (Settings::getInstance()->getBool("audio.bgmusic"))
+-		{
+-			if (std::getenv("MASQELEC_KODIELEC_MODE"))
+-				AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true);
+-			else AudioManager::getInstance()->playRandomMusic();
+-		}
++			AudioManager::getInstance()->playRandomMusic();
+ 		else
+ 			AudioManager::getInstance()->stopMusic();
+ 	});
+@@ -5407,7 +5403,30 @@
+ 	if (std::getenv("MASQELEC_KODIELEC_MODE")) s->addGroup(_("MUSIC SOURCES"));
+ 	if (!std::getenv("MASQELEC_KODIELEC_MODE"))
+ 		s->addSwitch(_("ONLY PLAY SYSTEM-SPECIFIC MUSIC FOLDER"), "audio.persystem", true, [] { AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true); } );
+-	s->addSwitch(_("PLAY SYSTEM-SPECIFIC MUSIC"), "audio.thememusics", true, [] { AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true); });	
++	if (!std::getenv("MASQELEC_KODIELEC_MODE"))
++		s->addSwitch(_("PLAY SYSTEM-SPECIFIC MUSIC"), "audio.thememusics", true, [] { AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true); });
++    // A concrete song, independent of the selected console. All tracks remain
++    // available; explicit selection outside favorites clears the filter.
++    std::shared_ptr<OptionListComponent<std::string>> backgroundSong;
++    std::string initialBackgroundSong;
++    if (std::getenv("MASQELEC_KODIELEC_MODE"))
++    {
++        auto audio = AudioManager::getInstance();
++        initialBackgroundSong = audio->backgroundSongSelection();
++        const auto choices = audio->backgroundSongChoices(false);
++        if (!choices.empty())
++        {
++            backgroundSong = std::make_shared<OptionListComponent<std::string>>(mWindow, _("BACKGROUND SONG"), false);
++            const bool found = std::any_of(choices.begin(), choices.end(), [&](const std::pair<std::string, std::string>& item) {
++                return item.first == initialBackgroundSong;
++            });
++            for (const auto& item : choices)
++                backgroundSong->add(item.second, item.first, found ? item.first == initialBackgroundSong : item.first == choices.front().first, false);
++            initialBackgroundSong = backgroundSong->getSelected();
++            s->addWithLabel(_("BACKGROUND SONG"), backgroundSong);
++        }
++    }
++
+ 	s->addSwitch(_("LOWER MUSIC WHEN PLAYING VIDEO"), "VideoLowersMusic", true);
+ 
+ 
+@@ -5427,10 +5446,12 @@
+     }
+     favoriteSwitch->setState(shouldUseFavorites);
+     s->addWithDescription(_("PLAY ONLY SONGS FROM YOUR FAVORITES PLAYLIST"), "", favoriteSwitch, nullptr);
+-    s->addSaveFunc([favoriteSwitch, hasFavorites]() 
++    s->addSaveFunc([favoriteSwitch, backgroundSong, initialBackgroundSong, shouldUseFavorites]()
+     {
+         bool useFavorite = favoriteSwitch->getState();
+-        if (useFavorite && !hasFavorites)
++        if (std::getenv("MASQELEC_KODIELEC_MODE") && useFavorite == shouldUseFavorites)
++            useFavorite = Settings::getInstance()->getBool("audio.useFavoriteMusic");
++        if (useFavorite && FavoriteMusicManager::loadFavoriteSongs(FavoriteMusicManager::getFavoriteMusicFilePath()).empty())
+         {
+             useFavorite = false;
+         }
+@@ -5439,7 +5460,11 @@
+         Settings::getInstance()->saveFile();
+         if (std::getenv("MASQELEC_KODIELEC_MODE"))
+         {
+-            if (changed) AudioManager::getInstance()->changePlaylist(ViewController::get()->getState().getSystem()->getTheme(), true);
++            auto audio = AudioManager::getInstance();
++            if (backgroundSong && backgroundSong->getSelected() != initialBackgroundSong)
++                audio->selectBackgroundSong(backgroundSong->getSelected());
++            else if (changed)
++                audio->playRandomMusic();
+         }
+         else AudioManager::getInstance()->playRandomMusic(useFavorite);
+     });
+@@ -5622,7 +5647,10 @@
+                                           [s, window]()
+                                           {
+                                               Window* w = window;
+-                                              AudioManager::getInstance()->playRandomMusic(false);
++                                              if (std::getenv("MASQELEC_KODIELEC_MODE"))
++                                                  AudioManager::getInstance()->nextBackgroundSong();
++                                              else
++                                                  AudioManager::getInstance()->playRandomMusic(false);
+                                               delete s;
+                                               GuiMenu::openQuitMenu_static(w, true, false);
+                                           },
+diff --git a/es-app/src/views/ViewController.cpp b/es-app/src/views/ViewController.cpp
+--- a/es-app/src/views/ViewController.cpp
++++ b/es-app/src/views/ViewController.cpp
+@@ -995,7 +995,10 @@
+ 	if (((mState.viewing != GAME_LIST && config->isMappedTo("l3", input)) || config->isMappedTo("r3", input)) && input.value != 0)
+ #endif    
+ 	{		
+-		AudioManager::getInstance()->playRandomMusic(false);
++        if (std::getenv("MASQELEC_KODIELEC_MODE"))
++            AudioManager::getInstance()->nextBackgroundSong();
++        else
++            AudioManager::getInstance()->playRandomMusic(false);
+ 		return true;
+ 	}
+ 
+diff --git a/es-core/src/AudioManager.cpp b/es-core/src/AudioManager.cpp
+--- a/es-core/src/AudioManager.cpp
++++ b/es-core/src/AudioManager.cpp
+@@ -221,10 +221,128 @@
+ 	return false;
+ }
+ 
++// Default and bundled assets live inside the installed addon. Favorites keep
++// their existing configuration and explicit song selections use es_settings.cfg.
++static std::string defaultBackgroundSong()
++{
++    const char* bundled = std::getenv("MASQELEC_RETRO_MUSIC");
++    return bundled ? std::string(bundled) + "/8bit/Pixel Sunrise.ogg" : "";
++}
++
++static bool availableBackgroundSong(const std::string& path)
++{
++    return !path.empty() && Utils::FileSystem::isRegularFile(path)
++        && Utils::FileSystem::isAudio(path);
++}
++
++std::vector<std::pair<std::string, std::string>> AudioManager::backgroundSongChoices(bool favoritesOnly)
++{
++    std::vector<std::pair<std::string, std::string>> choices;
++    auto add = [&](const std::string& path, const std::string& title) {
++        if (availableBackgroundSong(path) &&
++            std::none_of(choices.begin(), choices.end(), [&](const std::pair<std::string, std::string>& item) {
++                return item.first == path;
++            }))
++            choices.emplace_back(path, title);
++    };
++    if (favoritesOnly)
++    {
++        for (const auto& item : FavoriteMusicManager::loadFavoriteSongs(FavoriteMusicManager::getFavoriteMusicFilePath()))
++            add(item.first, item.second);
++        if (!choices.empty())
++        {
++            std::sort(choices.begin(), choices.end());
++            return choices;
++        }
++    }
++    const auto fallback = defaultBackgroundSong();
++    add(fallback, "Pixel Sunrise");
++    for (const auto& item : FavoriteMusicManager::loadFavoriteSongs(FavoriteMusicManager::getFavoriteMusicFilePath()))
++        add(item.first, item.second);
++    const auto stored = Settings::getInstance()->getString("masqelec.backgroundSong");
++    add(stored, Utils::FileSystem::getStem(stored));
++    std::vector<std::string> paths;
++    if (const char* bundled = std::getenv("MASQELEC_RETRO_MUSIC"))
++        getMusicIn(bundled, paths);
++    getMusicIn(Paths::getUserMusicPath(), paths);
++    getMusicIn(Paths::getMusicPath(), paths);
++    getMusicIn(Paths::getUserEmulationStationPath() + "/music", paths);
++    std::sort(paths.begin(), paths.end());
++    for (const auto& path : paths)
++        add(path, Utils::FileSystem::getStem(path.c_str()));
++    return choices;
++}
++
++std::string AudioManager::backgroundSongSelection()
++{
++    const auto selected = Settings::getInstance()->getString("masqelec.backgroundSong");
++    // No directory walk when the saved path or factory default is available.
++    if (!Settings::getInstance()->getBool("audio.useFavoriteMusic"))
++    {
++        if (availableBackgroundSong(selected)) return selected;
++        const auto fallback = defaultBackgroundSong();
++        if (availableBackgroundSong(fallback)) return fallback;
++    }
++    const auto choices = backgroundSongChoices(Settings::getInstance()->getBool("audio.useFavoriteMusic"));
++    for (const auto& item : choices)
++        if (item.first == selected) return selected;
++    return choices.empty() ? "" : choices.front().first;
++}
++
++void AudioManager::selectBackgroundSong(const std::string& path)
++{
++    if (!availableBackgroundSong(path))
++        return;
++    auto settings = Settings::getInstance();
++    // An explicit choice outside the favorites is allowed; it supersedes
++    // the favorites-only filter rather than silently playing another song.
++    if (settings->getBool("audio.useFavoriteMusic"))
++    {
++        const auto favorites = FavoriteMusicManager::loadFavoriteSongs(FavoriteMusicManager::getFavoriteMusicFilePath());
++        if (std::none_of(favorites.begin(), favorites.end(), [&](const std::pair<std::string, std::string>& item) {
++                return item.first == path;
++            }))
++            settings->setBool("audio.useFavoriteMusic", false);
++    }
++    settings->setString("masqelec.backgroundSong", path);
++    settings->saveFile();
++    playRandomMusic();
++}
++
++void AudioManager::nextBackgroundSong()
++{
++    const auto choices = backgroundSongChoices(Settings::getInstance()->getBool("audio.useFavoriteMusic"));
++    if (choices.empty()) return;
++    const auto selected = backgroundSongSelection();
++    auto it = std::find_if(choices.begin(), choices.end(), [&](const std::pair<std::string, std::string>& item) {
++        return item.first == selected;
++    });
++    if (it == choices.end() || ++it == choices.end()) it = choices.begin();
++    selectBackgroundSong(it->first);
++}
++
+ void AudioManager::playRandomMusic(bool continueIfPlaying)
+ {
+     if (!Settings::BackgroundMusic())
+         return;
++
++    if (std::getenv("MASQELEC_KODIELEC_MODE"))
++    {
++        const auto chosen = backgroundSongSelection();
++        if (chosen.empty() || (mCurrentMusic && Mix_PlayingMusic() && mCurrentMusicPath == chosen))
++            return;
++        mPlayingSystemThemeSong.clear();
++        playMusic(chosen);
++        if (!mCurrentMusic)
++        {
++            const auto fallback = defaultBackgroundSong();
++            if (fallback != chosen && availableBackgroundSong(fallback))
++                playMusic(fallback);
++        }
++        if (mCurrentMusic)
++            playSong(mCurrentMusicPath);
++        return;
++    }
+ 
+     if (Settings::getInstance()->getBool("audio.useFavoriteMusic"))
+     {
+@@ -240,15 +358,6 @@
+         else
+         {
+             // Normal favorite playback logic
+-            if (std::getenv("MASQELEC_KODIELEC_MODE") && favorites.size() > 1)
+-            {
+-                auto alternatives = favorites;
+-                alternatives.erase(std::remove_if(alternatives.begin(), alternatives.end(),
+-                    [&](const std::pair<std::string, std::string>& f) {
+-                        return f.first == mCurrentMusicPath;
+-                    }), alternatives.end());
+-                if (!alternatives.empty()) favorites.swap(alternatives);
+-            }
+             int randomIndex = Randomizer::random(favorites.size());
+             std::string chosenSongPath = favorites[randomIndex].first;
+ 
+@@ -280,27 +389,10 @@
+         getMusicIn(Paths::getUserEmulationStationPath() + "/music", musics);
+ 
+     if (musics.empty())
+-        if (const char* bundled = std::getenv("MASQELEC_RETRO_MUSIC"))
+-            getMusicIn(bundled, musics);
+-    if (musics.empty())
+         return;
+ 
+-    if (std::getenv("MASQELEC_KODIELEC_MODE"))
+-    {
+-        // Bound selection even when the previous system filled the history.
+-        auto fresh = musics;
+-        fresh.erase(std::remove_if(fresh.begin(), fresh.end(), [&](const std::string& song) {
+-            return song == mCurrentMusicPath || songWasPlayedRecently(song);
+-        }), fresh.end());
+-        if (fresh.empty())
+-        {
+-            fresh = musics;
+-            fresh.erase(std::remove(fresh.begin(), fresh.end(), mCurrentMusicPath), fresh.end());
+-        }
+-        if (!fresh.empty()) musics.swap(fresh);
+-    }
+     int randomIndex = Randomizer::random(musics.size());
+-    while (!std::getenv("MASQELEC_KODIELEC_MODE") && songWasPlayedRecently(musics.at(randomIndex)))
++    while (songWasPlayedRecently(musics.at(randomIndex)))
+     {
+         LOG(LogDebug) << "Music "" << musics.at(randomIndex) << "" was played recently, trying again";
+         randomIndex = Randomizer::random(musics.size());
+@@ -334,14 +426,15 @@
+ 		return;
+ 	}
+ 
+-	if (Mix_FadeInMusic(mCurrentMusic, 1, 1000) == -1)
++	const bool fixedLoop = std::getenv("MASQELEC_KODIELEC_MODE") != nullptr;
++    if (Mix_FadeInMusic(mCurrentMusic, fixedLoop ? -1 : 1, 1000) == -1)
+ 	{
+ 		stopMusic();
+ 		return;
+ 	}
+ 
+ 	mCurrentMusicPath = path;
+-	Mix_HookMusicFinished(AudioManager::musicEnd_callback);
++	Mix_HookMusicFinished(fixedLoop ? nullptr : AudioManager::musicEnd_callback);
+ }
+ 
+ void AudioManager::musicEnd_callback()
+@@ -563,55 +656,26 @@
+ 
+ void AudioManager::changePlaylist(const std::shared_ptr<ThemeData>& theme, bool force)
+ {
++    if (std::getenv("MASQELEC_KODIELEC_MODE"))
++    {
++        // Navigation does not even resolve the selected path while music is
++        // playing. Forced refreshes after a setting change are idempotent.
++        if (Settings::BackgroundMusic() && (force || !mCurrentMusic))
++            playRandomMusic();
++        return;
++    }
+ 	if (theme == nullptr)
+ 		return;
+ 
+ 	if (!force && mSystemName == theme->getSystemThemeFolder())
+ 		return;
+ 
+-	const std::string previousDirectory = mCurrentThemeMusicDirectory;
+ 	mSystemName = theme->getSystemThemeFolder();
+ 	mCurrentThemeMusicDirectory = "";
+ 
+ 	if (!Settings::BackgroundMusic())
+ 		return;
+ 
+-    if (std::getenv("MASQELEC_KODIELEC_MODE"))
+-    {
+-        // Keep favorites independent of system changes. A forced setting
+-        // change can restart, but browsing within a system does not.
+-        mPlayingSystemThemeSong.clear();
+-        if (Settings::getInstance()->getBool("audio.useFavoriteMusic"))
+-        {
+-            playRandomMusic(!force);
+-            return;
+-        }
+-        if (Settings::getInstance()->getBool("audio.thememusics"))
+-        {
+-            // Path components are fixed; never turn a theme identifier into
+-            // an unchecked filesystem path.
+-            const std::string systems8 = "|nes|famicom|fds|gb|gbc|mastersystem|gamegear|sg1000|atari2600|atari7800|";
+-            const std::string systems16 = "|snes|sfc|megadrive|genesis|segacd|32x|gba|pcengine|pcenginecd|neogeo|fbneo|mame|mame2010|";
+-            const std::string name = "|" + mSystemName + "|";
+-            const char* family = systems8.find(name) != std::string::npos ? "8bit"
+-                : systems16.find(name) != std::string::npos ? "16bit" : "32bit";
+-            if (const char* bundled = std::getenv("MASQELEC_RETRO_MUSIC"))
+-                mCurrentThemeMusicDirectory = std::string(bundled) + "/" + family;
+-            // Keep an explicitly configured user's own per-system folder.
+-            if (!mSystemName.empty() && mSystemName.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos)
+-            {
+-                const std::string userMusic = Paths::getUserMusicPath();
+-                const std::string custom = userMusic.empty() ? "" : userMusic + "/" + mSystemName;
+-                std::vector<std::string> available;
+-                getMusicIn(custom, available);
+-                if (!available.empty()) mCurrentThemeMusicDirectory = custom;
+-            }
+-            playRandomMusic(!force && previousDirectory == mCurrentThemeMusicDirectory);
+-        }
+-        else
+-            playRandomMusic(!force);
+-        return;
+-    }
+ 
+ 	const ThemeData::ThemeElement* elem = theme->getElement("system", "directory", "sound");
+ 
+diff --git a/es-core/src/AudioManager.h b/es-core/src/AudioManager.h
+--- a/es-core/src/AudioManager.h
++++ b/es-core/src/AudioManager.h
+@@ -5,6 +5,7 @@
+ #include <SDL_audio.h>
+ #include <memory>
+ #include <vector>
++#include <utility>
+ #include "SDL_mixer.h"
+ #include <string> 
+ #include <iostream> 
+@@ -51,6 +52,12 @@
+ 	void stop();
+ 
+ 	void playRandomMusic(bool continueIfPlaying = true);
++    // KodiELEC: one persistent background track, explicit selection only.
++    std::vector<std::pair<std::string, std::string>> backgroundSongChoices(bool favoritesOnly);
++    std::string backgroundSongSelection();
++    void selectBackgroundSong(const std::string& path);
++    void nextBackgroundSong();
++
+ 	void stopMusic(bool fadeOut=true);
+ 	
+ 	inline const std::string getSongName() const { return mCurrentSong; }
+diff --git a/es-core/src/Settings.cpp b/es-core/src/Settings.cpp
+--- a/es-core/src/Settings.cpp
++++ b/es-core/src/Settings.cpp
+@@ -377,6 +377,7 @@
+ 
+ 	// Audio settings
+ 	mBoolMap["audio.bgmusic"] = Settings::_BackgroundMusic;
++	mStringMap["masqelec.backgroundSong"] = "";
+ 	mBoolMap["audio.persystem"] = false;
+ 	mBoolMap["audio.display_titles"] = true;
+ 	mBoolMap["audio.thememusics"] = true;

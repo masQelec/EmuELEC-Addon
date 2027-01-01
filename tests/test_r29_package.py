@@ -43,8 +43,8 @@ class R29Package(unittest.TestCase):
             archive = folder / (r29.ROOT + "-1.0.36.zip")
             output = folder / "result"
             theme = {"bin/themes/iconic-es/theme.xml":b"<theme/>"}
-            native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION DOWNLOAD PILOT NOT ENABLED masqelec-menu/ KodiELEC Gaming MASQELEC_RETRO_MUSIC"
-            sources = [("addon.xml",b'<addon version="1.0.56"/>',0o644),
+            native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION DOWNLOAD PILOT NOT ENABLED masqelec-menu/ KodiELEC Gaming MASQELEC_RETRO_MUSIC masqelec.backgroundSong"
+            sources = [("addon.xml",b'<addon version="1.0.57"/>',0o644),
                        ("runtime/download_runtime.py",b"fixture",0o644),
                        ("runtime/play_history.py",b"history",0o644),
                        ("bin/resources/masqelec-menu/circle.svg",b"<svg/>",0o644)]
@@ -59,7 +59,7 @@ class R29Package(unittest.TestCase):
             self.assertEqual((out/pkg.ES_MESSAGES).read_bytes(),original[pkg.ES_MESSAGES])
             self.assertFalse((out/"bin/themes/iconic-es/stale.xml").exists())
             self.assertEqual((out/"bin/themes/iconic-es/theme.xml").read_bytes(),theme["bin/themes/iconic-es/theme.xml"])
-            with ZipFile(output/(r29.ROOT+"-1.0.56.zip")) as result:
+            with ZipFile(output/(r29.ROOT+"-1.0.57.zip")) as result:
                 self.assertIsNone(result.testzip())
                 self.assertEqual(result.read(r29.ROOT+"/runtime/play_history.py"), b"history")
                 self.assertEqual(result.read(r29.ROOT+"/bin/resources/masqelec-menu/circle.svg"), b"<svg/>")
@@ -165,7 +165,7 @@ class R29Package(unittest.TestCase):
             info.external_attr = (stat.S_IFREG | 0o664) << 16
             with ZipFile(base, "w") as archive:
                 archive.writestr(info, b"")
-            native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION DOWNLOAD PILOT NOT ENABLED masqelec-menu/ KodiELEC Gaming MASQELEC_RETRO_MUSIC"
+            native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION DOWNLOAD PILOT NOT ENABLED masqelec-menu/ KodiELEC Gaming MASQELEC_RETRO_MUSIC masqelec.backgroundSong"
             with patch.dict(r29.BASES, ng=("1.0.36", pkg.sha(base))), \
                  patch.object(pkg,"frontend_bytes",return_value=native), \
                  patch.object(pkg,"frontend_locales",return_value={pkg.ES_MESSAGES:b"not target"}), \

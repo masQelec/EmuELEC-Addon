@@ -1373,3 +1373,11 @@ actual binary ZIP remain required before physical testing.
   Kodi navigation sounds, favorites and three compact original retro playlists.
 - A fresh frontend build receipt is required. See [R34](R34-HISTORY-AUDIO.md).
 - MASTER NG compilation/physical checks pending; NE physical and production HOLD.
+
+## R34-FIX1 — 1.0.57 (source candidate)
+
+Fixed background track across navigation, persistent explicit selection,
+nine overlap-mastered original Ogg loops, no frontend end-of-song callback
+in addon mode. Kodi sounds, history, favorites, R32/R33 and other runtime
+behavior retained. See [R34-FIX1-LOOP.md](R34-FIX1-LOOP.md). Ubuntu cross
+build and physical listening on MASTER NG pending; NE and production HOLD.

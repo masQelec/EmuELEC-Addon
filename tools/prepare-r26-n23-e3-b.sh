@@ -26,7 +26,18 @@ THEME="${ICONIC_THEME:-$HOME/Downloads/EmuELEC-Themes/iconic-es.zip}"
 NG="${NG_BASE:-$G/emuelec-artifacts/r28-fix-1.0.36-20261228-190608/ng/script.emuelec.masqelec-1.0.36.zip}"
 # NE base is intentionally explicit: do not select an arbitrary ZIP.
 OUT="${OUT:-$G/emuelec-artifacts/r26-n23-e3-b-$(date +%Y%m%d-%H%M%S)}"
-test ! -e "$OUT"
+if [[ -e "$OUT" ]]; then
+    echo "Output already exists: $OUT (use a new OUT separate from FRONTEND_BUILD)" >&2
+    exit 1
+fi
+for target in ng ${NE_BASE:+ne}; do
+    for input in emulationstation frontend-build.json; do
+        if [[ ! -s "$FRONT/$target/$input" ]]; then
+            echo "Missing frontend build input: $FRONT/$target/$input" >&2
+            exit 1
+        fi
+    done
+done
 mkdir -p "$OUT"
 export PYTHONPATH="$R/addon:$R/addon/runtime:$R/tools:$R/tests"
 export PYTHONDONTWRITEBYTECODE=1
@@ -49,15 +60,15 @@ LSHA=$(sha256sum "$OUT/native-galaxy-launch" | cut -d' ' -f1)
 sdk_run_host "$HOST_PYTHON" tools/repackage-r29.py ng "$NG" "$OUT/ng" --frontend-build "$FRONT/ng" \
  --es-source "$ES" --iconic-theme "$THEME" --native-launcher "$OUT/native-galaxy-launch" \
  --native-launcher-sha256 "$LSHA"
-unzip -tq "$OUT/ng/script.emuelec.masqelec-1.0.56.zip"
-sha256sum "$OUT/ng/script.emuelec.masqelec-1.0.56.zip"
+unzip -tq "$OUT/ng/script.emuelec.masqelec-1.0.57.zip"
+sha256sum "$OUT/ng/script.emuelec.masqelec-1.0.57.zip"
 if [[ -n "${NE_BASE:-}" ]]; then
     printf '%s  %s\n' \
       191428e0d0195ffe1ced4f7d27623bcd07fbc1a262f1ea6e11276669aceb2efc "$NE_BASE" | sha256sum -c -
     sdk_run_host "$HOST_PYTHON" tools/repackage-r29.py ne "$NE_BASE" "$OUT/ne" --frontend-build "$FRONT/ne" \
      --es-source "$ES" --iconic-theme "$THEME"
-    unzip -tq "$OUT/ne/script.emuelec.masqelec-1.0.56.zip"
-    sha256sum "$OUT/ne/script.emuelec.masqelec-1.0.56.zip"
+    unzip -tq "$OUT/ne/script.emuelec.masqelec-1.0.57.zip"
+    sha256sum "$OUT/ne/script.emuelec.masqelec-1.0.57.zip"
 else
     echo "E3B_NE_PACKAGE=PENDING_EXPLICIT_BASE"
 fi
