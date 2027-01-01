@@ -1349,3 +1349,18 @@ Full 739 tests: 706 PASS, 16 skipped, 16 errors and one failure;
 same exact failing/error test IDs as R33 baseline in this environment.
 Ubuntu full regression and actual MASTER NG package/physical tests
 remain required; this is a source candidate, not an installed release.
+
+## R33-FIX2 (1.0.55) — authorized adaptive native status
+
+[R33-FIX2-RUNNING-IPC.md](R33-FIX2-RUNNING-IPC.md): owner confirmed FIX1
+normal exit; Cloud R01-O8 authorized MASTER NG SquashFS only. Separate
+native local supervision from one serialized remote status worker:
+5 s incomplete, 10 s verified complete, ~1 s transient retry, confirmed
+lease/30 s uncertainty fence, no extra status on normal exit. Existing
+release/recovery and legacy cadence preserved. Ubuntu package and joint
+physical performance validation pending; production and clients HOLD.
+Lab: full 748 tests, 715 passed, 16 skipped, 16 errors and one failure;
+identical error/failure identifiers to the 739-test FIX1 baseline (no new
+failures). Nine added tests passed; native mixed 43 PASS, IPC 15 tests
+(7 PASS, 8 skipped due to root socket requirement). Full Ubuntu PASS and
+actual binary ZIP remain required before physical testing.

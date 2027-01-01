@@ -100,11 +100,12 @@ class PinnedView:
 
 
 class Mixed:
-    def __init__(self, exchange, boot, session, *, clock=time.monotonic, view_exchange=None):
+    def __init__(self, exchange, boot, session, *, clock=time.monotonic, view_exchange=None, running_exchange=None):
         if not uuid_text(boot) or not uuid_text(session):
             raise ValueError("Identidad de sesión gaming-mixed inválida")
         self.exchange = exchange
         self.view_exchange = view_exchange
+        self.running_exchange = running_exchange
         self.boot = boot
         self.session = session
         self.clock = clock
@@ -113,7 +114,7 @@ class Mixed:
         self.direct_limits = None
         self.arcade_cache = False
 
-    def call(self, operation, *, timeout=None, **fields):
+    def call(self, operation, *, timeout=None, single_status=False, **fields):
         if timeout is None:
             timeout = (30 if operation in {"open", "view", "image"} else
                        20 if operation in {"prepare", "handoff", "attach", "release",
@@ -128,7 +129,10 @@ class Mixed:
                 # the envelope, including duplicate keys and nonfinite numbers.
                 data = self.view_exchange(canonical(request), timeout)
             else:
-                raw = self.exchange(canonical(request), timeout)
+                exchange = self.running_exchange if single_status else self.exchange
+                if exchange is None:
+                    raise ProtocolError("Running status lane unavailable", code="PROTOCOL_UNAVAILABLE")
+                raw = exchange(canonical(request), timeout)
                 limit = {"open": MAX_VIEW, "view": MAX_VIEW,
                          "image": (MAX_IMAGE + 2) // 3 * 4 + 16384}.get(operation, 65536 if self.direct_content and operation == "handoff" else 16384)
                 if not isinstance(raw, bytes) or not 0 < len(raw) <= limit:

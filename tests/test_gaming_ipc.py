@@ -133,6 +133,34 @@ class ProtocolUtilities(unittest.TestCase):
                 self.assertEqual(error.exception.code,code)
                 self.assertEqual(send.call_count,attempts)
 
+    def test_r33_fix2_running_read_single_attempt_and_strict_errors(self):
+        request = {"operation":"status","extensions":["native-tree/1","native-squashfs/1"]}
+        for failure, code in ((TimeoutError, "CONTROLLER_UNAVAILABLE"),
+                              (ConnectionError, "CONTROLLER_UNAVAILABLE"),
+                              (ValueError, "INVALID_RESPONSE"),
+                              (PermissionError, "INVALID_RESPONSE")):
+            lane = Lane(SOCKET)
+            with patch.object(lane,"_connect"), patch.object(lane,"_roundtrip",side_effect=failure) as send:
+                with self.assertRaises(ProtocolError) as error:
+                    lane.request("gaming-mixed/1",request,2,single_status=True)
+                self.assertEqual(error.exception.code,code)
+                send.assert_called_once()
+        lane = Lane(SOCKET)
+        with patch.object(lane,"_connect",side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                lane.request("gaming-mixed/1",request,2,single_status=True)
+
+    def test_r33_fix2_gateway_uses_original_control_lane(self):
+        gateway = Gateway.__new__(Gateway)
+        gateway.control = Lane(SOCKET)
+        request = {"operation":"status","extensions":["native-tree/1","native-squashfs/1"]}
+        from gaming_ipc import _bytes
+        with patch.object(gateway.control,"request",return_value={"result":"RUNNING"}) as request_call:
+            self.assertEqual(_json(gateway.mixed_running_status(_bytes(request),2)),{"result":"RUNNING"})
+            request_call.assert_called_once_with("gaming-mixed/1",request,2,single_status=True)
+        with self.assertRaises(ValueError):
+            gateway.mixed_running_status(_bytes(dict(request,extensions=["native-tree/1"])),2)
+
     def test_nonroot_cannot_use_root_socket(self):
         with patch("gaming_ipc.os.geteuid", return_value=1000):
             with self.assertRaises(PermissionError):

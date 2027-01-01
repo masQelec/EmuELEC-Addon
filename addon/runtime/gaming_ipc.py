@@ -170,7 +170,7 @@ class Lane:
         return (protocol in OPTIONAL and isinstance(operations, list)
                 and OPTIONAL[protocol] <= set(operations))
 
-    def request(self, protocol, request, timeout):
+    def request(self, protocol, request, timeout, *, single_status=False):
         operation = request.get('operation')
         if operation not in REQUIRED.get(protocol, OPTIONAL.get(protocol, ())) and not (
                 protocol == DOWNLOAD and operation in DOWNLOAD_NAV_OPS) and not (
@@ -181,9 +181,14 @@ class Lane:
             readonly = (operation in READ_ONLY[protocol] and not
                         (protocol == "gaming-mixed/1" and operation == "view"
                          and request.get("extensions") in (["native-tree/1"], ["native-tree/1", "native-squashfs/1"])))
-            for attempt in range(2 if readonly else 1):
+            for attempt in range(2 if readonly and not single_status else 1):
                 if self.socket is None or time.monotonic() - self.last >= 50:
-                    self._connect()  # No mutation sent: connecting is safe.
+                    try:
+                        self._connect()  # No mutation sent: connecting is safe.
+                    except (ConnectionError, TimeoutError, FileNotFoundError) as error:
+                        if not single_status:
+                            raise
+                        raise ProtocolError('Cloud IPC disconnected', code='CONTROLLER_UNAVAILABLE') from error
                 if protocol in OPTIONAL and (not self.supports(protocol) or
                         operation not in self.capabilities['protocols'][protocol]):
                     raise ProtocolError('Optional Cloud IPC protocol unavailable', code='PROTOCOL_UNAVAILABLE')
@@ -205,6 +210,10 @@ class Lane:
                     raise
                 except (OSError, TimeoutError, ValueError, UnicodeError, struct.error) as error:
                     self.close()
+                    if single_status:
+                        code = ('CONTROLLER_UNAVAILABLE' if isinstance(error, (ConnectionError, TimeoutError))
+                                else 'INVALID_RESPONSE')
+                        raise ProtocolError('Cloud running status unavailable', code=code) from error
                     if readonly and attempt == 0:
                         continue
                     raise ProtocolError('Cloud IPC exchange uncertain' if not readonly else
@@ -242,6 +251,14 @@ class Gateway:
 
     def mixed(self, payload, timeout):
         return self.call('gaming-mixed/1', payload, timeout)
+
+    def mixed_running_status(self, payload, timeout):
+        """One read, same control lane; no implicit retry or wire changes."""
+        request = _json(payload)
+        if (not isinstance(request, dict) or request.get("operation") != "status"
+                or request.get("extensions") != ["native-tree/1", "native-squashfs/1"]):
+            raise ValueError("Invalid SquashFS running status")
+        return _bytes(self.control.request("gaming-mixed/1", request, timeout, single_status=True))
 
     def mixed_view(self, payload, timeout):
         """Already decoded, bounded and peer-authenticated bulk response."""

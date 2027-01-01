@@ -935,6 +935,174 @@ class Contract(unittest.TestCase):
         self.assertEqual([x.kwargs for x in waiter.wait.call_args_list],[{"timeout":1},{"timeout":5}])
         sleep.assert_not_called()
 
+    def _adaptive_fixture(self, statuses, *, end=21, lease=120, pending=False):
+        from concurrent.futures import Future
+        reply, _ = self.squash_fixture()
+        now = [10.]
+        calls, local, stops = [], [], []
+        client = self.client([])
+        client.clock.side_effect = lambda: now[0]
+        def call(operation, **fields):
+            if operation == "status":
+                self.assertEqual(fields, dict(single_status=True, extensions=nm.extensions(nm.SQUASHFS),
+                                              **self.selection.fields))
+                calls.append(now[0])
+                value = statuses.pop(0) if statuses else "BUSY"
+                if isinstance(value, Exception):
+                    raise value
+                if value == "BUSY":
+                    return reply("BLOCKED", reason="BUSY")
+                if value == "RACE":
+                    return reply("BLOCKED", reason="GAME_EXIT_UNVERIFIED")
+                if value == "BAD":
+                    return reply("RUNNING", expires_at=now[0]+120, game="wrong")
+                if value == "COMPLETE":
+                    return reply("RUNNING", expires_at=now[0]+120,
+                                 progress=dict(phase="COMPLETE", bytes_total=64, bytes_required=16,
+                                               bytes_verified=64, background_rate=0))
+                return reply("RUNNING", expires_at=now[0]+120)
+            return reply(dict(prepare="PREPARED", handoff="OFFERED", attach="RUNNING")[operation],
+                         expires_at=now[0]+lease)
+        client.call.side_effect = call
+        session = native_session.CloudNativeSession(client, self.journal(), self.selection, (None, None),
+                         admission_guard=lambda: True, enabled=True, adaptive_poll=True)
+        r = session.reservation
+        r.prepare(); r.handoff(); r.attach(Mock())
+        class Worker:
+            def __init__(self, **_): pass
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def submit(self, fn):
+                f = Future()
+                if pending:
+                    # A blocked transport must not prevent a local check or stop.
+                    class Delayed:
+                        def done(self): return False
+                        def result(self): return fn()
+                    return Delayed()
+                try: f.set_result(fn())
+                except Exception as error: f.set_exception(error)
+                return f
+        def running(*_):
+            local.append(now[0])
+            return now[0] < end
+        def stop(*_):
+            stops.append(now[0])
+        def advance(seconds):
+            self.assertGreater(seconds, 0)
+            now[0] += seconds
+        with patch.object(native_session, "ThreadPoolExecutor", Worker), \
+             patch.object(native_session, "game_running", side_effect=running), \
+             patch.object(native_session, "stop_game", side_effect=stop), \
+             patch.object(session, "check_preparing"), patch.object(native_session, "exited"), \
+             patch.object(native_session.time, "sleep", side_effect=advance):
+            error = None
+            try:
+                result = session.watch_running(Mock(), Mock(), lambda: False, Mock(**{"wait.return_value":0}))
+                self.assertTrue(result)
+            except ProtocolError as exc:
+                error = exc
+        return calls, local, stops, error, now[0], r
+
+    def test_r33_fix2_five_then_ten_and_no_poll_on_exit(self):
+        calls, local, stops, error, end, r = self._adaptive_fixture(["COMPLETE", "INCOMPLETE"], end=29)
+        self.assertEqual(calls, [15, 26])
+        self.assertEqual(local, list(range(10,30)))
+        self.assertEqual(stops, [])
+        self.assertIsNone(error)
+        self.assertEqual(r.running_interval(), 5)
+
+    def test_r33_fix2_transient_retries_preserve_identity_and_lease(self):
+        calls, _, stops, error, _, r = self._adaptive_fixture(
+            [ProtocolError("lost", code="DISPATCH_UNCERTAIN"), "BUSY", "COMPLETE"], end=24)
+        self.assertEqual(calls, [15,17,19])
+        self.assertEqual(stops, [])
+        self.assertIsNone(error)
+        self.assertEqual(r.running_confirmed_at, 20)
+
+    def test_r33_fix2_uncertainty_never_outlives_lease_or_thirty_seconds(self):
+        for lease, expected in ((120,40),(9,19)):
+            with self.subTest(lease=lease):
+                calls, _, stops, error, _, r = self._adaptive_fixture([], end=60, lease=lease)
+                self.assertEqual(stops,[expected])
+                self.assertEqual(error.code,"NATIVE_RECOVERY_PENDING")
+                self.assertEqual(r.running_confirmed_at,10)
+                self.assertTrue(all(c < expected for c in calls))
+
+    def test_r33_fix2_stalled_status_local_exit_and_deadline(self):
+        calls, local, stops, error, _, _ = self._adaptive_fixture(["RACE"], end=18, pending=True)
+        self.assertEqual(local[:9], list(range(10,19)))
+        self.assertEqual(calls,[18])
+        self.assertEqual(stops,[])
+        self.assertIsNone(error)
+        _, local, stops, error, _, _ = self._adaptive_fixture([], end=60, lease=9, pending=True)
+        self.assertEqual(local,list(range(10,20)))
+        self.assertEqual(stops,[19])
+        self.assertEqual(error.code,"NATIVE_RECOVERY_PENDING")
+
+    def test_r33_fix2_real_worker_does_not_block_local_guard(self):
+        from threading import Event
+        reply, _ = self.squash_fixture()
+        client = self.client([])
+        now = [10.]
+        client.clock.side_effect = lambda: now[0]
+        started, allow_reply, finished = Event(), Event(), Event()
+        status_calls = []
+        def call(operation, **fields):
+            if operation == "status":
+                status_calls.append(fields)
+                started.set()
+                if not allow_reply.wait(2):
+                    raise AssertionError("Local guard blocked by status")
+                finished.set()
+                return reply("BLOCKED", reason="GAME_EXIT_UNVERIFIED")
+            return reply(dict(prepare="PREPARED", handoff="OFFERED", attach="RUNNING")[operation],
+                         expires_at=130)
+        client.call.side_effect = call
+        session = native_session.CloudNativeSession(client, self.journal(),self.selection,(None,None),
+                           admission_guard=lambda:True,enabled=True,adaptive_poll=True)
+        r = session.reservation
+        r.prepare(); r.handoff(); r.attach(Mock())
+        def advance(seconds):
+            if now[0] == 15:
+                self.assertTrue(started.wait(2))
+                self.assertFalse(finished.is_set())
+            now[0] += seconds
+        def running(*_):
+            if now[0] >= 17:
+                self.assertTrue(started.is_set())
+                allow_reply.set()
+                return False
+            if now[0] == 16:
+                self.assertFalse(finished.is_set())
+            return True
+        with patch.object(native_session.time,"sleep",side_effect=advance), \
+             patch.object(native_session,"game_running",side_effect=running), \
+             patch.object(session,"check_preparing"),patch.object(native_session,"exited"), \
+             patch.object(native_session,"stop_game") as stop:
+            self.assertTrue(session.watch_running(Mock(),Mock(),lambda:False,Mock(**{"wait.return_value":0})))
+            self.assertTrue(finished.is_set())
+            stop.assert_not_called()
+        self.assertEqual(len(status_calls),1)
+
+    def test_r33_fix2_invalid_identity_is_not_transient(self):
+        calls, _, stops, error, _, _ = self._adaptive_fixture(["BAD"], end=40)
+        self.assertEqual(calls,[15])
+        self.assertEqual(stops,[16])
+        self.assertEqual(error.code,"NATIVE_RESERVATION_UNVERIFIED")
+
+    def test_r33_fix2_complete_is_not_zero_rate_or_partial(self):
+        reply, _ = self.squash_fixture()
+        client = self.client([reply("PREPARED"),reply("OFFERED"),reply("RUNNING")])
+        r = nm.Reservation(client,self.journal(),self.selection)
+        r.prepare(); r.handoff(); r.attach(Mock())
+        self.assertEqual(r.running_interval(),5)
+        for phase, verified, total, expected in (
+                ("COMPLETE",63,64,5),("RUNNING",64,64,5),
+                ("COMPLETE",64,64,10),("COMPLETE",0,0,5)):
+            r.progress = dict(phase=phase,bytes_verified=verified,bytes_total=total,background_rate=0)
+            self.assertEqual(r.running_interval(),expected)
+
     def test_r33_fix1_squashfs_waiter_preserves_worker_command(self):
         reply, _ = self.squash_fixture()
         session = native_session.NativeSession((None, None), (None, None), VARIANT)

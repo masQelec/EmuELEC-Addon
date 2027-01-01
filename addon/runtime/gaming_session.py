@@ -44,7 +44,8 @@ def game_running(platform, guard):
 
 def connection(gateway, boot, session):
     view_exchange = gateway.mixed_view if getattr(type(gateway), "mixed_view", None) else None
-    client = Mixed(gateway.mixed, boot, session, view_exchange=view_exchange)
+    running_exchange = gateway.mixed_running_status if getattr(type(gateway), "mixed_running_status", None) else None
+    client = Mixed(gateway.mixed, boot, session, view_exchange=view_exchange, running_exchange=running_exchange)
     client.direct_prepare = "prepare-resolves-direct" in gateway.features
     return client
 

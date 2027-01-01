@@ -390,6 +390,8 @@ class Reservation:
         self.progress = None
         self.reason = None
         self.busy_status = 0
+        self.running_confirmed_at = None
+        self.running_expires_at = None
 
     def _call(self, operation):
         for attempt in range(3):
@@ -495,16 +497,43 @@ class Reservation:
                 "Native projection changed at attach")
         revalidate()
         self.phase = "RUNNING"
+        if self.selection.transport == SQUASHFS:
+            self._confirm_lease(response)
 
     def check_running(self):
         require(self.phase == "RUNNING", "Native reservation not running")
-        response = self._call("status")
+        return self.confirm_running(self._call("status"))
+
+    def fetch_running(self):
+        require(self.phase == "RUNNING" and self.selection.transport == SQUASHFS,
+                "Invalid adaptive status reservation")
+        return self.client.call("status", single_status=True, extensions=extensions(SQUASHFS),
+                                **self.selection.fields)
+
+    def _confirm_lease(self, response):
+        now = self.client.clock()
+        require(expires(response.get("expires_at"), now, 120), "Native running lease expired",
+                "NATIVE_RESERVATION_UNVERIFIED")
+        self.running_confirmed_at = now
+        self.running_expires_at = response["expires_at"]
+
+    def running_interval(self):
+        p = self.progress or {}
+        total = p.get("bytes_total")
+        return 10 if (p.get("phase") == "COMPLETE" and type(total) is int and total > 0
+                      and p.get("bytes_verified") == total) else 5
+
+    def running_deadline(self):
+        return min(self.running_expires_at, self.running_confirmed_at + 30)
+
+    def confirm_running(self, response, *, adaptive=False):
         if (self.selection.transport == SQUASHFS and response.get("result") == "BLOCKED"
                 and response.get("reason") == "BUSY"):
             self._identity(response, {"BLOCKED"})
-            self.busy_status += 1
-            require(self.busy_status <= 3, "SquashFS status repeatedly busy", "NATIVE_RECOVERY_PENDING")
-            return
+            if not adaptive:
+                self.busy_status += 1
+                require(self.busy_status <= 3, "SquashFS status repeatedly busy", "NATIVE_RECOVERY_PENDING")
+            return False
         self.busy_status = 0
         if (self.selection.transport == SQUASHFS and response.get("result") == "BLOCKED"
                 and response.get("reason") in {"GAME_INSTANCE_UNVERIFIED", "GAME_EXIT_UNVERIFIED"}):
@@ -514,6 +543,9 @@ class Reservation:
         self._progress(response)
         require(Offer.validate(response.get("native_projection"), self.selection) == self.offer,
                 "Native projection changed during execution")
+        if self.selection.transport == SQUASHFS:
+            self._confirm_lease(response)
+        return True
 
     def retire(self, platform, *, operation="reconcile"):
         from gaming_session import exited, clear_handoff

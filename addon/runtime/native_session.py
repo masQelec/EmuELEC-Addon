@@ -5,6 +5,7 @@ remain responsible for the lifecycle. Neither ES nor local content supplies
 a command, executable path, environment or systemd property.
 """
 from contextlib import contextmanager, ExitStack
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import hashlib
 import json
@@ -971,8 +972,8 @@ class CloudNativeSession(NativeSession):
     Only the root mixed-session owner constructs an enabled candidate after
     explicit capability/view admission; state uses the private LOCAL namespace.
     """
-    def __init__(self, client, journal, selection, runtime, *, admission_guard, enabled=False):
-        from native_mixed import Reservation
+    def __init__(self, client, journal, selection, runtime, *, admission_guard, enabled=False, adaptive_poll=False):
+        from native_mixed import Reservation, SQUASHFS
         # The existing adapter is the only one physically registered.
         if selection.port_id != GALAXY_ID:
             raise ValueError("No native launch adapter registered")
@@ -981,6 +982,7 @@ class CloudNativeSession(NativeSession):
         self.reservation = Reservation(client, journal, selection)
         self.admission_guard = admission_guard
         self.enabled = enabled
+        self.adaptive_poll = adaptive_poll and selection.transport == SQUASHFS
 
     @classmethod
     def discover_candidate(cls, root, client, journal, selection, *, admission_guard, enabled=False,
@@ -990,7 +992,9 @@ class CloudNativeSession(NativeSession):
         runtime = (reuse_bundle(root, verified_runtime) if verified_runtime is not None
                    else bundle(root, restore_modes=True))
         candidate = cls(client, journal, selection, runtime,
-                        admission_guard=admission_guard, enabled=True)
+                        admission_guard=admission_guard, enabled=True,
+                        # SquashFS grant is fenced by Cloud to MASTER NG.
+                        adaptive_poll=True)
         candidate.verify_launcher()
         # The signed catalogue identifies the original adapter, not the
         # locally relinked engine. Check the fixed local release identities
@@ -1030,12 +1034,93 @@ class CloudNativeSession(NativeSession):
         if Path(platform.root) != self.runtime.root or self.admission_guard() is not True:
             raise PermissionError("Native Cloud download/admission barrier revoked")
 
+    def _confirm_remote_status(self, future, platform, revalidate, waiter):
+        from native_mixed import NativeStatusRace
+        try:
+            return self.reservation.confirm_running(future.result(), adaptive=True)
+        except NativeStatusRace as error:
+            if game_running(platform, lambda: self.check_preparing(platform)):
+                if waiter is None or platform.unit_status(UNIT) != ("deactivating", "0"):
+                    raise
+                waiter.wait(timeout=1)
+                if game_running(platform, lambda: self.check_preparing(platform)):
+                    raise
+            revalidate()
+            exited(platform)
+            print("R33 FIX1 STATUS_EXIT_RACE reason=" + error.code, flush=True)
+            return None
+        except ProtocolError as error:
+            if error.code not in {"BUSY_NOT_DISPATCHED", "CONTROLLER_UNAVAILABLE",
+                                   "IPC_UNCERTAIN", "DISPATCH_UNCERTAIN"}:
+                raise
+            return False
+
+    def _watch_adaptive(self, platform, revalidate, cancelled, waiter):
+        """One outstanding status, local guard at 1s, monotonic lease fence."""
+        r = self.reservation
+        clock = r.client.clock
+        interval = r.running_interval()
+        due = r.running_confirmed_at + interval
+        print(f"R33 FIX2 RUNNING_STATUS interval_s={interval}", flush=True)
+        pending = None
+        # The worker owns only the single read; all state changes and local
+        # checks remain on the supervisor thread. Never race release with status.
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="native-status") as worker:
+            try:
+                while game_running(platform, lambda: self.check_preparing(platform)):
+                    if cancelled():
+                        raise ProtocolError("Native frontend disconnected")
+                    revalidate()
+                    now = clock()
+                    if now >= r.running_deadline():
+                        print("R33 FIX2 RUNNING_STATUS lease_unconfirmed", flush=True)
+                        raise ProtocolError("Native running lease unconfirmed", code="NATIVE_RECOVERY_PENDING")
+                    if pending is not None and pending.done():
+                        outcome = self._confirm_remote_status(pending, platform, revalidate, waiter)
+                        pending = None
+                        if outcome is None:
+                            break
+                        next_interval = r.running_interval() if outcome else 1
+                        if next_interval != interval:
+                            print(f"R33 FIX2 RUNNING_STATUS interval_s={next_interval}", flush=True)
+                        interval = next_interval
+                        due = clock() + interval
+                    if pending is None and clock() >= due:
+                        pending = worker.submit(r.fetch_running)
+                    # Observe the motor and projection even while IPC is blocked.
+                    delay = min(1, r.running_deadline() - clock())
+                    if pending is None:
+                        delay = min(delay, due - clock())
+                    if delay > 0:
+                        time.sleep(delay)
+                # No new queries after local terminates. Drain only the one
+                # already submitted, then let the existing release path run.
+                if pending is not None:
+                    self._confirm_remote_status(pending, platform, revalidate, waiter)
+            except BaseException:
+                # Request local stop before joining a potentially stalled IPC.
+                stop_game(platform)
+                raise
+
     def watch_running(self, platform, revalidate, cancelled, waiter=None):
-        """Keep local checks separate from the remote lease (R33 cadence unchanged).
+        """Keep local checks separate from the remote lease (R33-FIX2 for SquashFS).
 
         Only the exact authenticated exit-race denial is eligible for a fresh
         local terminal proof. No transport, identity or integrity error is masked.
         """
+        if self.adaptive_poll:
+            self._watch_adaptive(platform, revalidate, cancelled, waiter)
+        else:
+            self._watch_legacy_running(platform, revalidate, cancelled, waiter)
+        exited(platform)
+        self.check_preparing(platform)
+        if waiter is not None:
+            status = waiter.wait(timeout=5)
+            print("R33 FIX1 NATIVE_EXIT=" + ("SUCCESS" if status == 0 else "FAILED"), flush=True)
+            return status == 0
+        return platform.property(UNIT, "Result") == "success"
+
+    def _watch_legacy_running(self, platform, revalidate, cancelled, waiter):
         from native_mixed import NativeStatusRace
         while game_running(platform, lambda: self.check_preparing(platform)):
             if cancelled():
@@ -1059,15 +1144,6 @@ class CloudNativeSession(NativeSession):
             # This also runs on a bounded BUSY reply, independent of the lease.
             revalidate()
             time.sleep(1)
-        exited(platform)
-        self.check_preparing(platform)
-        if waiter is not None:
-            # The waiter is the systemd-run client of this exact launch, not
-            # a new service. Read its result before requesting any stop.
-            status = waiter.wait(timeout=5)
-            print("R33 FIX1 NATIVE_EXIT=" + ("SUCCESS" if status == 0 else "FAILED"), flush=True)
-            return status == 0
-        return platform.property(UNIT, "Result") == "success"
 
     def play_candidate(self, platform, *, report=lambda *_: None, cancelled=lambda: False):
         if not self.enabled:
