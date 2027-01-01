@@ -533,7 +533,7 @@ class Contract(unittest.TestCase):
         r.handoff()
         r.attach(lambda:None)
         with self.assertRaises(ProtocolError):
-            r.check_running(lambda:None)
+            r.check_running()
         self.assertEqual(j.state["mixed_native"],self.selection.fields)
 
     def test_lost_prepare_and_unknown_recovery_preserve_reservation(self):
@@ -628,7 +628,7 @@ class Contract(unittest.TestCase):
                  patch.object(native_session,"cloud_projection",side_effect=projection), \
                  patch.object(native_session.socket,"socket",side_effect=lambda *_:listener()), \
                  patch.object(Path,"chmod"), \
-                 patch.object(candidate,"start_native") as start, \
+                 patch.object(candidate,"start_native",return_value=None) as start, \
                  patch.object(native_session,"frontend_identity",return_value=(1000,1000)), \
                  patch("gaming_session.accept_attachment",side_effect=gate), \
                  patch.object(nm,"absent"),patch("gaming_session.clear_handoff"):
@@ -717,7 +717,7 @@ class Contract(unittest.TestCase):
         self.assertLess(r.progress["bytes_verified"], r.progress["bytes_total"])
         self.assertEqual(r.handoff().transport, nm.SQUASHFS)
         r.attach(Mock())
-        r.check_running(Mock())
+        r.check_running()
         with patch("gaming_session.exited"), patch.object(nm, "absent") as absent, patch("gaming_session.clear_handoff"):
             r.retire(Mock(), operation="release")
         absent.assert_called_once_with(self.selection.reservation, transport=nm.SQUASHFS)
@@ -806,7 +806,7 @@ class Contract(unittest.TestCase):
                 def listener():
                     yield Mock()
                 report = Mock()
-                with patch.object(candidate,"verify_launcher"), patch.object(candidate,"start_native") as start, \
+                with patch.object(candidate,"verify_launcher"), patch.object(candidate,"start_native",return_value=Mock(**{"wait.return_value":0})) as start, \
                      patch.object(native_session,"cloud_projection",side_effect=projection), \
                      patch.object(native_session.socket,"socket",side_effect=lambda *_:listener()), \
                      patch.object(Path,"chmod"), patch.object(native_session.time,"sleep"), \
@@ -822,6 +822,135 @@ class Contract(unittest.TestCase):
                     start.assert_called_once_with(platform,lane,["fixture bind"],cloud_variant=VARIANT,
                                                   squashfs_reservation=self.selection.reservation)
                 self.assertIsNone(j.state["mixed_reservation"])
+
+    def test_r33_fix1_exit_race_and_failure_fences(self):
+        reply, _ = self.squash_fixture()
+        cases = (
+            ("GAME_INSTANCE_UNVERIFIED", True, 0, False, False, True),
+            ("GAME_EXIT_UNVERIFIED", True, 0, False, False, True),
+            ("GAME_INSTANCE_UNVERIFIED", True, 1, False, False, False),
+            ("GAME_INSTANCE_UNVERIFIED", False, 0, False, False, False),
+            ("GAME_INSTANCE_UNVERIFIED", True, 0, True, False, False),
+            ("NATIVE_PROJECTION_UNVERIFIED", True, 0, False, False, False),
+            ("GAME_INSTANCE_UNVERIFIED", True, 0, False, True, False),
+            ("GAME_INSTANCE_UNVERIFIED", True, None, False, False, False),
+        )
+        for reason, ended, status, wrong_identity, bad_release, expected in cases:
+            with self.subTest(reason=reason, ended=ended, status=status,
+                              wrong_identity=wrong_identity, bad_release=bad_release):
+                with tempfile.TemporaryDirectory() as work:
+                    root = Path(work)
+                    lane = root/"lane"
+                    lane.mkdir()
+                    blocked = reply("BLOCKED", reason=reason)
+                    if wrong_identity:
+                        blocked["reservation"] = str(uuid4())
+                    release = reply("BLOCKED", reason="NATIVE_RECOVERY_PENDING") if bad_release else reply("RELEASED")
+                    client = self.client([reply("PREPARED"), reply("OFFERED"), reply("RUNNING"), blocked, release])
+                    j = self.journal()
+                    platform = Mock(root=root)
+                    platform.kodi_state.return_value = "stopped"
+                    active = [True]
+                    def unit_status(unit):
+                        return ("active","456") if unit == native_session.FRONTEND or active[0] else ("inactive","0")
+                    platform.unit_status.side_effect = unit_status
+                    platform.call.side_effect = lambda *a, **k: active.__setitem__(0, False)
+                    def status_reply(operation, **fields):
+                        if operation == "status" and ended:
+                            active[0] = False
+                        return next(responses)
+                    responses = iter(client.call.side_effect)
+                    client.call.side_effect = status_reply
+                    waiter = Mock(**{"wait.return_value": status})
+                    if status is None:
+                        waiter.wait.side_effect = subprocess.TimeoutExpired("systemd-run", 5)
+                    candidate = native_session.CloudNativeSession(client, j, self.selection, (Mock(root=root), {}),
+                                             admission_guard=lambda: True, enabled=True)
+                    revalidate = Mock()
+                    @contextmanager
+                    def projection(*args):
+                        yield lane, ["fixture bind"], revalidate
+                    @contextmanager
+                    def listener():
+                        yield Mock()
+                    report = Mock()
+                    with patch.object(candidate,"verify_launcher"), patch.object(candidate,"start_native",return_value=waiter), \
+                         patch.object(native_session,"cloud_projection",side_effect=projection), \
+                         patch.object(native_session.socket,"socket",side_effect=lambda *_:listener()), \
+                         patch.object(Path,"chmod"), patch.object(native_session.time,"sleep"), \
+                         patch("gaming_session.accept_attachment",side_effect=lambda p,l,a:a()), \
+                         patch.object(nm,"absent"), patch("gaming_session.clear_handoff"):
+                        if bad_release or status is None:
+                            with self.assertRaises(ProtocolError) as error:
+                                candidate.play_candidate(platform,report=report)
+                            self.assertEqual(error.exception.code, "NATIVE_RECOVERY_PENDING")
+                            self.assertEqual(j.state["mixed_reservation"], self.selection.reservation)
+                            report.assert_called_with("RECOVERY_FAILED")
+                        else:
+                            self.assertEqual(candidate.play_candidate(platform,report=report), expected)
+                            self.assertIsNone(j.state["mixed_reservation"])
+                            report.assert_called_with("RESTORING_CATALOG" if expected else "EXECUTION_FAILED")
+                    self.assertEqual([x.args[0] for x in client.call.call_args_list],
+                                     ["prepare","handoff","attach","status"] + ([] if status is None else ["release"]))
+                    if expected:
+                        platform.call.assert_not_called()
+                    if not ended:
+                        self.assertEqual(platform.call.call_args.args[:2], ("systemctl","stop"))
+
+    def test_r33_fix1_busy_keeps_local_proof_and_cadence(self):
+        reply, _ = self.squash_fixture()
+        client = self.client([reply("PREPARED"), reply("OFFERED"), reply("RUNNING"),
+                              reply("BLOCKED", reason="BUSY")])
+        r = nm.Reservation(client, self.journal(), self.selection)
+        r.prepare(); r.handoff(); r.attach(Mock())
+        session = native_session.CloudNativeSession(client, r.journal, self.selection, (None, None),
+                                                    admission_guard=lambda: True, enabled=True)
+        session.reservation = r
+        guard = Mock()
+        waiter = Mock(**{"wait.return_value":0})
+        with patch.object(native_session, "game_running", side_effect=[True,False]), \
+             patch.object(session,"check_preparing"), patch.object(native_session,"exited"), \
+             patch.object(native_session.time,"sleep") as sleep:
+            self.assertTrue(session.watch_running(Mock(),guard,lambda:False,waiter))
+        guard.assert_called_once()
+        sleep.assert_called_once_with(1)
+        self.assertEqual(r.busy_status,1)
+
+    def test_r33_fix1_status_during_deactivation_waits_for_terminal_receipt(self):
+        reply, _ = self.squash_fixture()
+        client = self.client([reply("PREPARED"), reply("OFFERED"), reply("RUNNING"),
+                              reply("BLOCKED", reason="GAME_EXIT_UNVERIFIED")])
+        r = nm.Reservation(client, self.journal(), self.selection)
+        r.prepare(); r.handoff(); r.attach(Mock())
+        session = native_session.CloudNativeSession(client, r.journal, self.selection, (None, None),
+                                                    admission_guard=lambda: True, enabled=True)
+        session.reservation = r
+        platform = Mock()
+        platform.unit_status.return_value = ("deactivating","0")
+        waiter = Mock(**{"wait.return_value":0})
+        with patch.object(native_session,"game_running",side_effect=[True,True,False]), \
+             patch.object(session,"check_preparing"), patch.object(native_session,"exited"), \
+             patch.object(native_session.time,"sleep") as sleep:
+            self.assertTrue(session.watch_running(platform,Mock(),lambda:False,waiter))
+        self.assertEqual([x.kwargs for x in waiter.wait.call_args_list],[{"timeout":1},{"timeout":5}])
+        sleep.assert_not_called()
+
+    def test_r33_fix1_squashfs_waiter_preserves_worker_command(self):
+        reply, _ = self.squash_fixture()
+        session = native_session.NativeSession((None, None), (None, None), VARIANT)
+        platform = Mock(root=Path("/fixture"))
+        platform.runtime_options.return_value = ["--property=InaccessiblePaths=-/storage/.mnt",
+                                                 "--property=ReadWritePaths=/run/masqelec-retro-runtime"]
+        lane = Path("/run/masqelec-native-1234567890abcdef")
+        with patch.object(native_session.subprocess,"Popen") as start:
+            waiter = session.start_native(platform,lane,[],cloud_variant=VARIANT,
+                                           squashfs_reservation=self.selection.reservation)
+        self.assertIs(waiter,start.return_value)
+        command = start.call_args.args[0]
+        self.assertEqual(command[:2],("/usr/bin/systemd-run","--wait"))
+        self.assertIn("--property=StandardOutput=journal",command)
+        self.assertEqual(command[-3:],("cloud-squashfs",VARIANT,self.selection.reservation.replace("-","")))
+        platform.call.assert_not_called()
 
     def test_r33_progress_can_be_unknown_but_cannot_overstate_preload(self):
         raw = dict(phase="VALIDATING", bytes_total=64, bytes_required=None,

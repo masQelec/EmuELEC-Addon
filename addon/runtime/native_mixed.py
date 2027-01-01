@@ -377,6 +377,10 @@ def pin(offer, roots, *, reader=mounts):
         yield {name: Path(f"/proc/{os.getpid()}/fd/{fd}") for name,fd in fds.items()}, revalidate
 
 
+class NativeStatusRace(ProtocolError):
+    """Authenticated status refusal that may coincide with process exit."""
+
+
 class Reservation:
     """One existing mixed reservation. Never clear a journal on unknown IPC."""
     def __init__(self, client, journal, selection):
@@ -492,7 +496,7 @@ class Reservation:
         revalidate()
         self.phase = "RUNNING"
 
-    def check_running(self, revalidate):
+    def check_running(self):
         require(self.phase == "RUNNING", "Native reservation not running")
         response = self._call("status")
         if (self.selection.transport == SQUASHFS and response.get("result") == "BLOCKED"
@@ -502,11 +506,14 @@ class Reservation:
             require(self.busy_status <= 3, "SquashFS status repeatedly busy", "NATIVE_RECOVERY_PENDING")
             return
         self.busy_status = 0
+        if (self.selection.transport == SQUASHFS and response.get("result") == "BLOCKED"
+                and response.get("reason") in {"GAME_INSTANCE_UNVERIFIED", "GAME_EXIT_UNVERIFIED"}):
+            self._identity(response, {"BLOCKED"})
+            raise NativeStatusRace("Cloud could not prove the running game", code=response["reason"])
         self._active(response, "RUNNING")
         self._progress(response)
         require(Offer.validate(response.get("native_projection"), self.selection) == self.offer,
                 "Native projection changed during execution")
-        revalidate()
 
     def retire(self, platform, *, operation="reconcile"):
         from gaming_session import exited, clear_handoff

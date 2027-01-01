@@ -44,7 +44,7 @@ class R29Package(unittest.TestCase):
             output = folder / "result"
             theme = {"bin/themes/iconic-es/theme.xml":b"<theme/>"}
             native = b"r29-enqueue r29-hold MASQELEC_R29_GENERATION DOWNLOAD PILOT NOT ENABLED masqelec-menu/ KodiELEC Gaming"
-            sources = [("addon.xml",b'<addon version="1.0.53"/>',0o644),
+            sources = [("addon.xml",b'<addon version="1.0.54"/>',0o644),
                        ("runtime/download_runtime.py",b"fixture",0o644),
                        ("runtime/play_history.py",b"history",0o644),
                        ("bin/resources/masqelec-menu/circle.svg",b"<svg/>",0o644)]
@@ -59,7 +59,7 @@ class R29Package(unittest.TestCase):
             self.assertEqual((out/pkg.ES_MESSAGES).read_bytes(),original[pkg.ES_MESSAGES])
             self.assertFalse((out/"bin/themes/iconic-es/stale.xml").exists())
             self.assertEqual((out/"bin/themes/iconic-es/theme.xml").read_bytes(),theme["bin/themes/iconic-es/theme.xml"])
-            with ZipFile(output/(r29.ROOT+"-1.0.53.zip")) as result:
+            with ZipFile(output/(r29.ROOT+"-1.0.54.zip")) as result:
                 self.assertIsNone(result.testzip())
                 self.assertEqual(result.read(r29.ROOT+"/runtime/play_history.py"), b"history")
                 self.assertEqual(result.read(r29.ROOT+"/bin/resources/masqelec-menu/circle.svg"), b"<svg/>")
@@ -69,7 +69,7 @@ class R29Package(unittest.TestCase):
         from arcade_progress import panel_frame, dimensions
         from native_i18n import ASSET_LANGUAGES
         panels = dict(r29.squashfs_panels())
-        self.assertEqual(len(panels), 4 * len(ASSET_LANGUAGES))
+        self.assertEqual(len(panels), 8 * len(ASSET_LANGUAGES))
         for name, data in panels.items():
             raw = zlib.decompress(data) if name.endswith(".z") else data
             width,height = (1280,720) if "1280x720" in name else (1920,1080)

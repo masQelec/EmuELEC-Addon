@@ -1334,3 +1334,18 @@ Directed integration 65 PASS, R29 39 PASS, R32 37 PASS, downloads
 baseline, not a full pass. Ubuntu full regression and actual static
 ARM64 launcher/package still required. MASTER NG physical HOLD until
 joint gates, NE physical/clients/production HOLD.
+
+## R33-FIX1 (1.0.54) — terminal exit and native supervision
+
+R01-O7 physical report: cached Galaxy gameplay is fluid; normal exit
+showed a preparation failure. See [R33-FIX1-TERMINAL.md](R33-FIX1-TERMINAL.md).
+Exact authenticated game-instance/exit race only, fresh local exit
+proof, captured systemd-run completion before cleanup, separate local
+mount checks even on BUSY, stage-specific errors and recovery fencing.
+No cadence change pending Cloud ACK. NG candidate from Ubuntu, no
+deployment, no NE qualification or production publication.
+Lab: 69 N23 (including 4 new FIX1 tests), 39 R29, 37 R32 PASS.
+Full 739 tests: 706 PASS, 16 skipped, 16 errors and one failure;
+same exact failing/error test IDs as R33 baseline in this environment.
+Ubuntu full regression and actual MASTER NG package/physical tests
+remain required; this is a source candidate, not an installed release.

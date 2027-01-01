@@ -45,6 +45,8 @@ MESSAGES = {
     "CACHE_PREPARATION_TIMEOUT": "Preparation timed out",
     "CACHE_IO_FAILED": "Read or write error",
     "FAILED": "Could not prepare game",
+    "EXECUTION_FAILED": "Game execution failed",
+    "RECOVERY_FAILED": "Game recovery pending",
     "USB_REQUIRED": "USB installation required",
     "SQUASHFS_PREPARING": "Preparing Cloud game...",
 }
@@ -53,7 +55,7 @@ MESSAGES = {
 SPLASH_MESSAGES = {"handoff": "Starting EmulationStation...", "return": "Returning to Kodi..."}
 CANCEL_HINT = "ESC or SELECT to cancel"
 ERRORS = {"CACHE_ENOSPC", "CACHE_INTEGRITY_FAILED", "CACHE_PREPARATION_TIMEOUT",
-          "CACHE_IO_FAILED", "FAILED", "USB_REQUIRED"}
+          "CACHE_IO_FAILED", "FAILED", "USB_REQUIRED", "EXECUTION_FAILED", "RECOVERY_FAILED"}
 INPUT = struct.Struct("@llHHi")
 
 

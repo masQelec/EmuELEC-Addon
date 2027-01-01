@@ -835,7 +835,7 @@ class NativeSession(Session):
             state = f" {DATA.parents[1]}"
         if (lane / NAME).is_file():
             state += f" {lane / NAME}"
-        platform.call("/usr/bin/systemd-run", f"--unit={UNIT}", *options,
+        command = ("/usr/bin/systemd-run", f"--unit={UNIT}", *options,
                       *(f"--property=DeviceAllow=/dev/fb{index} rw" for index in (1, 2, 3)),
                       "--property=BindsTo=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
                       "--property=After=masqelec-retro-supervisor.service masqelec-retro-frontend.service",
@@ -847,6 +847,12 @@ class NativeSession(Session):
                         if squashfs_reservation is not None else
                         ("cloud", cloud_variant) if cloud_variant is not None else
                         ("usb",) if self.usb_source is not None else ()))
+        if squashfs_reservation is not None:
+            # systemd-run holds the result even if the successful transient
+            # unit is garbage-collected. The existing worker socket still
+            # proves the actual game PID before any content is authorized.
+            return subprocess.Popen((command[0], "--wait", *command[1:]))
+        platform.call(*command)
 
     def play(self, platform, game, variant, *, report=lambda *_: None, cancelled=lambda: False):
         if game != GALAXY_ID or variant != self.variant:
@@ -1024,17 +1030,62 @@ class CloudNativeSession(NativeSession):
         if Path(platform.root) != self.runtime.root or self.admission_guard() is not True:
             raise PermissionError("Native Cloud download/admission barrier revoked")
 
+    def watch_running(self, platform, revalidate, cancelled, waiter=None):
+        """Keep local checks separate from the remote lease (R33 cadence unchanged).
+
+        Only the exact authenticated exit-race denial is eligible for a fresh
+        local terminal proof. No transport, identity or integrity error is masked.
+        """
+        from native_mixed import NativeStatusRace
+        while game_running(platform, lambda: self.check_preparing(platform)):
+            if cancelled():
+                raise ProtocolError("Native frontend disconnected")
+            try:
+                self.reservation.check_running()
+            except NativeStatusRace as error:
+                if game_running(platform, lambda: self.check_preparing(platform)):
+                    # systemd can be between main-process exit and unit
+                    # retirement. Never wait out a refusal for a live motor.
+                    if waiter is None or platform.unit_status(UNIT) != ("deactivating", "0"):
+                        raise
+                    waiter.wait(timeout=1)
+                    if game_running(platform, lambda: self.check_preparing(platform)):
+                        raise
+                # Revalidate the still-pinned projection even on a racing exit.
+                revalidate()
+                exited(platform)
+                print("R33 FIX1 STATUS_EXIT_RACE reason=" + error.code, flush=True)
+                break
+            # This also runs on a bounded BUSY reply, independent of the lease.
+            revalidate()
+            time.sleep(1)
+        exited(platform)
+        self.check_preparing(platform)
+        if waiter is not None:
+            # The waiter is the systemd-run client of this exact launch, not
+            # a new service. Read its result before requesting any stop.
+            status = waiter.wait(timeout=5)
+            print("R33 FIX1 NATIVE_EXIT=" + ("SUCCESS" if status == 0 else "FAILED"), flush=True)
+            return status == 0
+        return platform.property(UNIT, "Result") == "success"
+
     def play_candidate(self, platform, *, report=lambda *_: None, cancelled=lambda: False):
         if not self.enabled:
             return False
         from gaming_session import accept_attachment
         from native_mixed import SQUASHFS, SQ_LIMITS
         squashfs = self.selection.transport == SQUASHFS
-        self.check_preparing(platform)
-        self.verify_launcher()
-        platform.retire_game_unit()
         attempted = False
+        stage = "preparation"
+        failure = None
+        success = False
+        waiter = None
         try:
+            self.check_preparing(platform)
+            self.verify_launcher()
+            stage = "recovery"
+            platform.retire_game_unit()
+            stage = "preparation"
             report("VALIDATING" if squashfs else "PREPARING_CLOUD")
             phase = self.reservation.prepare()
             deadline = time.monotonic() + (SQ_LIMITS["prepare_timeout_seconds"] if squashfs else 90)
@@ -1047,19 +1098,26 @@ class CloudNativeSession(NativeSession):
             show_progress()
             while phase == "PREPARING":
                 self.check_preparing(platform)
-                if cancelled() or time.monotonic() >= deadline:
+                user_cancel = cancelled()
+                if user_cancel or time.monotonic() >= deadline:
                     report("CANCELLING")
+                    stage = "recovery"
                     self.reservation.retire(platform, operation="cancel")
+                    if not user_cancel:
+                        self.return_phase(platform, report, "CACHE_PREPARATION_TIMEOUT")
                     return False
                 time.sleep(SQ_LIMITS["status_poll_ms"] / 1000 if squashfs else 0.25)
                 phase = self.reservation.poll_preparation()
                 show_progress()
             if phase == "CANCELLED":
                 print("R33 SQUASHFS_CANCELLED reason=" + (self.reservation.reason or "FAILED"), flush=True)
+                stage = "recovery"
                 self.reservation.retire(platform, operation="cancel")
                 self.return_phase(platform, report, "USB_REQUIRED" if self.reservation.reason == "USB_REQUIRED" else "FAILED")
                 return False
             if cancelled():
+                report("CANCELLING")
+                stage = "recovery"
                 self.reservation.retire(platform, operation="cancel")
                 return False
             report("HANDOFF")
@@ -1067,6 +1125,8 @@ class CloudNativeSession(NativeSession):
             platform.verify_graphics_released()
             offer = self.reservation.handoff()
             if cancelled():
+                report("CANCELLING")
+                stage = "recovery"
                 self.reservation.retire(platform, operation="cancel" if squashfs else "reconcile")
                 return False
             with cloud_projection(offer, self.selection, (self.runtime, self.runtime_snapshot),
@@ -1082,36 +1142,46 @@ class CloudNativeSession(NativeSession):
                         endpoint.chmod(0o666)
                         listener.listen(1)
                         attempted = True
-                        self.start_native(platform, lane, binds, cloud_variant=self.selection.variant,
+                        waiter = self.start_native(platform, lane, binds, cloud_variant=self.selection.variant,
                                           **({"squashfs_reservation": self.selection.reservation} if squashfs else {}))
+                        if squashfs and waiter is None:
+                            raise ProtocolError("Missing systemd launch receipt")
                         accept_attachment(platform, listener, lambda: self.reservation.attach(revalidate))
-                    while game_running(platform, lambda: self.check_preparing(platform)):
-                        if cancelled():
-                            raise ProtocolError("Native frontend disconnected")
-                        self.reservation.check_running(revalidate)
-                        time.sleep(1)
-                    exited(platform)
-                    success = platform.property(UNIT, "Result") == "success"
+                    stage = "execution"
+                    success = self.watch_running(platform, revalidate, cancelled, waiter)
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                    failure = stage
+                    print("R33 FIX1 NATIVE_FAILURE stage=" + stage + " type=" + type(error).__name__, flush=True)
                 finally:
+                    stage = "recovery"
                     if attempted:
                         stop_game(platform)
-            self.reservation.retire(platform, operation="release")
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-            if attempted:
-                stop_game(platform)
-            if squashfs and self.reservation.phase in {"PREPARING", "PREPARED", "OFFERED"}:
-                self.reservation.retire(platform, operation="cancel")
-                self.return_phase(platform, report, "FAILED")
-                return False
-            if squashfs and self.reservation.phase == "RUNNING":
+                    if waiter is not None:
+                        # A pending start/stop client is not a retired game.
+                        # If it cannot be reaped, preserve the native journal.
+                        waiter.wait(timeout=5)
+                        exited(platform)
+            # Do not retry an uncertain release as a generic cancellation.
+            if self.reservation.phase == "RUNNING" and (squashfs or failure is None):
                 self.reservation.retire(platform, operation="release")
-                self.return_phase(platform, report, "FAILED")
-                return False
-            # Do not silently downgrade to a generic ROM/USB reconciliation or
-            # clear the journal when Cloud may still own the reservation.
-            if self.reservation.journal.state.get("mixed_reservation"):
-                raise ProtocolError("Native reservation pending reconciliation",
-                                    code="NATIVE_RECOVERY_PENDING") from error
+            elif squashfs and self.reservation.phase in {"PREPARING", "PREPARED", "OFFERED"}:
+                self.reservation.retire(platform, operation="cancel")
+            elif self.reservation.journal.state.get("mixed_reservation"):
+                raise ProtocolError("Native reservation pending reconciliation", code="NATIVE_RECOVERY_PENDING")
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            print("R33 FIX1 NATIVE_FAILURE stage=" + stage + " type=" + type(error).__name__, flush=True)
+            try:
+                if attempted:
+                    stop_game(platform)
+                if stage != "recovery" and squashfs and self.reservation.phase in {"PREPARING", "PREPARED", "OFFERED"}:
+                    self.reservation.retire(platform, operation="cancel")
+                elif self.reservation.journal.state.get("mixed_reservation") or stage == "recovery":
+                    raise ProtocolError("Native reservation pending reconciliation", code="NATIVE_RECOVERY_PENDING")
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as cleanup:
+                self.return_phase(platform, report, "RECOVERY_FAILED")
+                raise ProtocolError("Native recovery unconfirmed", code="NATIVE_RECOVERY_PENDING") from cleanup
+            self.return_phase(platform, report, "FAILED")
             return False
-        self.return_phase(platform, report, "RESTORING_CATALOG" if success else "FAILED")
-        return success
+        self.return_phase(platform, report, "FAILED" if failure == "preparation" else
+                          "RESTORING_CATALOG" if success and failure is None else "EXECUTION_FAILED")
+        return success and failure is None
